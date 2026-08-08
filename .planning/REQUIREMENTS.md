@@ -119,13 +119,68 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| DOCS-01 … MCP-09 | TBD | Pending |
+| DOCS-01 | Phase 2 | Pending |
+| DOCS-02 | Phase 3 | Pending |
+| DOCS-03 | Phase 3 | Pending |
+| DOCS-04 | Phase 3 | Pending |
+| DOCS-05 | Phase 5 | Pending |
+| DOCS-06 | Phase 5 | Pending |
+| DOCS-07 | Phase 5 | Pending |
+| DOCS-08 | Phase 5 | Pending |
+| DOCS-09 | Phase 5 | Pending |
+| REF-01 | Phase 2 | Pending |
+| REF-02 | Phase 2 | Pending |
+| REF-03 | Phase 2 | Pending |
+| REF-04 | Phase 2 | Pending |
+| ONBRD-01 | Phase 1 | Pending |
+| ONBRD-02 | Phase 1 | Pending |
+| ONBRD-03 | Phase 1 | Pending |
+| ONBRD-04 | Phase 1 | Pending |
+| ONBRD-05 | Phase 1 | Pending |
+| ONBRD-06 | Phase 1 | Pending |
+| ONBRD-07 | Phase 1 | Pending |
+| AGENT-01 | Phase 2 | Pending |
+| AGENT-02 | Phase 2 | Pending |
+| AGENT-03 | Phase 2 | Pending |
+| AGENT-04 | Phase 3 | Pending |
+| AGENT-05 | Phase 4 | Pending |
+| AGENT-06 | Phase 8 | Pending |
+| AGENT-07 | Phase 5 | Pending |
+| INTEG-01 | Phase 3 | Pending |
+| INTEG-02 | Phase 3 | Pending |
+| INTEG-03 | Phase 4 | Pending |
+| INTEG-04 | Phase 4 | Pending |
+| INTEG-05 | Phase 4 | Pending |
+| INTEG-06 | Phase 4 | Pending |
+| INTEG-07 | Phase 4 | Pending |
+| MCP-01 | Phase 6 | Pending |
+| MCP-02 | Phase 7 | Pending |
+| MCP-03 | Phase 7 | Pending |
+| MCP-04 | Phase 7 | Pending |
+| MCP-05 | Phase 8 | Pending |
+| MCP-06 | Phase 8 | Pending |
+| MCP-07 | Phase 7 | Pending |
+| MCP-08 | Phase 7 | Pending |
+| MCP-09 | Phase 8 | Pending |
+
+**Per-phase totals:**
+
+| Phase | Requirements | Count |
+|-------|--------------|-------|
+| 1. Unattended Onboarding Path | ONBRD-01 … ONBRD-07 | 7 |
+| 2. Docs Site & Drift-Proof Reference | DOCS-01, REF-01 … REF-04, AGENT-01 … AGENT-03 | 8 |
+| 3. Hero Deployment & Core-Value Proof | DOCS-02, DOCS-03, DOCS-04, AGENT-04, INTEG-01, INTEG-02 | 6 |
+| 4. Language Reference Integrations | INTEG-03 … INTEG-07, AGENT-05 | 6 |
+| 5. Canonical Source of Truth | DOCS-05 … DOCS-09, AGENT-07 | 6 |
+| 6. MCP Threat Model & Design Gate | MCP-01 | 1 |
+| 7. MCP Attributable Admin Surface | MCP-02, MCP-03, MCP-04, MCP-07, MCP-08 | 5 |
+| 8. MCP Destructive-Op Guardrails | MCP-05, MCP-06, MCP-09, AGENT-06 | 4 |
 
 **Coverage:**
 - v1 requirements: 43 total
-- Mapped to phases: 0
-- Unmapped: 43 ⚠️
+- Mapped to phases: 43 ✓
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-08-08*
-*Last updated: 2026-08-08 after initial definition*
+*Last updated: 2026-08-08 after roadmap creation (traceability populated)*

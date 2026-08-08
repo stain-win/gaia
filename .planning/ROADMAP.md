@@ -1,0 +1,189 @@
+# Roadmap: Gaia — Adoption & DX Milestone
+
+## Overview
+
+Gaia's daemon works; picking it up does not. This milestone removes the four places an unattended agent stalls (cert distribution, unlock, entry points, path discovery), then builds a self-hosted docs site whose reference content is mechanically generated so it cannot drift, then proves the whole thing with the actual core-value test — an agent wiring Gaia into a fresh project with no human in the loop — against a single hero deployment before spreading to three more language integrations. Documentation consolidates last, so it describes the final state rather than a moving one. The MCP server, the highest-risk deliverable in the milestone, is sequenced last behind a hard threat-model gate and split so that a full-admin destructive surface never exists without the confirmation and cap that bound it.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Unattended Onboarding Path** - The four friction points fixed in the product, so a machine can get credentials, unlock, and self-diagnose with no human at a terminal
+- [ ] **Phase 2: Docs Site & Drift-Proof Reference** - A self-hosted static site serving CLI/gRPC/config reference generated from source, agent-fetchable, with CI failing on drift
+- [ ] **Phase 3: Hero Deployment & Core-Value Proof** - Docker Compose/systemd deployment plus the quickstart, concepts, and skill an agent needs — validated by the actual core-value test
+- [ ] **Phase 4: Language Reference Integrations** - Copy-ready, CI-verified Go, Rust/Actix, and Next.js integrations with documented failure states and per-integration skills
+- [ ] **Phase 5: Canonical Source of Truth** - Journal mined and deleted, every README reduced to a pointer, search working, skills versioned
+- [ ] **Phase 6: MCP Threat Model & Design Gate** - An approved threat model that defines what the MCP server may do, must refuse, and how each control is proven — before any MCP code
+- [ ] **Phase 7: MCP Attributable Admin Surface** - Opt-in stdio MCP server with a dedicated identity, non-destructive tools only, every call attributable in the audit trail
+- [ ] **Phase 8: MCP Destructive-Op Guardrails** - Destructive tools behind two-call confirmation, a per-session cap, and verified real-host gate behavior
+
+## Phase Details
+
+### Phase 1: Unattended Onboarding Path
+**Goal**: A script or agent with no human at a terminal can obtain working credentials, bring up an unlocked daemon, and confirm for itself that it is ready to serve secrets
+**Mode:** mvp
+**Depends on**: Nothing (first phase)
+**Parallel with**: Phase 2 (no shared files — this phase touches `apps/gaia/`, Phase 2 touches `apps/docs/` and generator scripts)
+**Requirements**: ONBRD-01, ONBRD-02, ONBRD-03, ONBRD-04, ONBRD-05, ONBRD-06, ONBRD-07
+**Success Criteria** (what must be TRUE):
+  1. One command writes `ca.crt`, the client certificate, and the client key into a chosen directory with correct permissions — no separate hunt for the CA cert, no follow-up `chmod`
+  2. A daemon started with only an env var pointing at a passphrase file comes up unlocked, and the passphrase is not recoverable from the process afterward
+  3. `gaia doctor` reports pass/fail plus a remediation hint for daemon reachability, unlock state, certificate presence/validity/permissions, and policy access — and `gaia doctor --json` returns the same verdicts as output an agent can branch on
+  4. `gaia config paths` prints the resolved database, config, certs, log, and audit-log locations for the current platform, so nobody has to read Go source to find a file
+  5. Reading `--help` gives one obvious answer for when to use `init` vs `setup` vs `start` vs `--unsafe` vs ephemeral, and the four-row safe/unsafe database matrix still refuses every disallowed start combination
+**Plans**: TBD
+
+### Phase 2: Docs Site & Drift-Proof Reference
+**Goal**: A human or an agent can fetch accurate CLI, gRPC, and config reference for Gaia from a self-hosted site, and CI blocks any change that makes that reference untrue
+**Mode:** mvp
+**Depends on**: Nothing
+**Parallel with**: Phase 1
+**Requirements**: DOCS-01, REF-01, REF-02, REF-03, REF-04, AGENT-01, AGENT-02, AGENT-03
+**Success Criteria** (what must be TRUE):
+  1. The docs site builds as a static export and serves from a locked URL/slug scheme, with redirects configured so a URL captured today still resolves after a page moves
+  2. CLI, gRPC API, and config reference pages are readable on the site, and every flag, RPC, and config key on them traces back to `apps/gaia/cmd/`, `proto/*.proto`, or `config/config.go` — none is hand-typed
+  3. Removing a Cobra flag, a proto RPC, or a config field and committing without regenerating fails CI with a drift error
+  4. Fetching any docs page as an agent returns clean flat markdown rather than rendered HTML, and `llms.txt` at the docs root lists the current page set and is regenerated on every build
+  5. Following `llms.txt` to a linked page yields a 200 with non-empty content and no unclosed code fences
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 3: Hero Deployment & Core-Value Proof
+**Goal**: An agent handed nothing but the docs site and the shipped skill deploys Gaia via Docker Compose or systemd and wires it into a fresh project, unattended — the milestone's pass/fail test, run against one hero integration before any others are built
+**Mode:** mvp
+**Depends on**: Phase 1 (ONBRD-01/02 must land first, or the integration would encode the friction being removed), Phase 2 (site must exist to host these pages)
+**Requirements**: DOCS-02, DOCS-03, DOCS-04, AGENT-04, INTEG-01, INTEG-02
+**Success Criteria** (what must be TRUE):
+  1. Following the quickstart page from an empty directory ends with a successfully fetched secret, with every command stating its own working directory and restating its prerequisites
+  2. A reader who has never seen Gaia can, after the concepts page, correctly predict why `GetSecret` fails against a freshly started daemon and what the client → namespace → record path means
+  3. The Docker Compose, systemd, and Ansible guides each end at an unlocked, secret-serving daemon rather than at "start the daemon", and none of them shows a passphrase as a plaintext `environment:` value or inline unit-file string
+  4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
+  5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
+**Plans**: TBD
+
+### Phase 4: Language Reference Integrations
+**Goal**: A developer or agent can copy a working, CI-verified Gaia integration for Go, Rust/Actix, or Next.js and have it fetch a secret over mTLS on the first try
+**Mode:** mvp
+**Depends on**: Phase 3 (the hero integration validates the path these three replicate)
+**Requirements**: INTEG-03, INTEG-04, INTEG-05, INTEG-06, INTEG-07, AGENT-05
+**Success Criteria** (what must be TRUE):
+  1. The Go reference service builds from a cold clone with no pre-existing local state and fetches a secret over mTLS
+  2. The Rust/Actix reference service builds from a cold clone and fetches a secret over mTLS
+  3. The Next.js reference fetches a secret server-side and the value never reaches the browser bundle or client-visible response
+  4. Each of the four integrations shows at least two failure states — daemon locked, certificate missing or mis-permissioned — with the exact remediation, and an agent facing that task shape finds the matching skill
+  5. Changing the daemon or a `.proto` file causes CI to rebuild and re-verify every reference integration, and a breaking change fails the build rather than shipping a stale example
+**Plans**: TBD
+
+### Phase 5: Canonical Source of Truth
+**Goal**: The docs site is the only place Gaia is documented — every other location points at it, the journal is gone, the content is searchable, and the skills are versioned
+**Mode:** mvp
+**Depends on**: Phase 4 (troubleshooting and cross-links describe the finished integrations, not planned ones)
+**Parallel with**: Phase 6 (design-only work, no shared files)
+**Requirements**: DOCS-05, DOCS-06, DOCS-07, DOCS-08, DOCS-09, AGENT-07
+**Success Criteria** (what must be TRUE):
+  1. Pasting a real Gaia error message into site search returns the troubleshooting row naming its cause and its fix
+  2. Full-text search works on the deployed static site with no request leaving the host that serves it
+  3. The `docs/` journal directory no longer exists in the working tree, everything still true from it lives on the site, and nothing in the repo or on the site links back to it
+  4. The root README and the three client-library READMEs are short pointers to the docs site — in particular the Rust README no longer documents `get_status`, `is_unlocked`, or `get_namespaces`
+  5. Every shipped skill declares an explicit version, and changing a skill's documented interface without bumping that version is caught rather than merged
+**Plans**: TBD
+
+### Phase 6: MCP Threat Model & Design Gate
+**Goal**: Before a single line of MCP server code exists, an approved threat model states what the server may do, what it must refuse, and how each control will be proven — this phase is a gate, not a build
+**Mode:** mvp
+**Depends on**: Phase 4 (informed by where agents actually stalled during the core-value test and the integrations)
+**Parallel with**: Phase 5
+**Requirements**: MCP-01
+**Success Criteria** (what must be TRUE):
+  1. An approved threat-model document exists covering all five named exposures: confused deputy via full admin authority, secret plaintext reaching agent transcripts, tool-description poisoning, storage of the server's own admin credential, and destructive-call blast radius
+  2. For each of those five, the document names a concrete control and the observable test that will prove the control actually works — no control is described only in prose
+  3. Someone reading the document, without reading any code, can state which MCP operations the server will refuse and why, and which MCP host behaviors are assumed versus verified
+  4. The document is explicitly marked approved, and no MCP implementation plan is written before that mark
+**Plans**: TBD
+
+### Phase 7: MCP Attributable Admin Surface
+**Goal**: An opted-in agent can drive Gaia's non-destructive admin operations through MCP tools, and every action it takes is distinguishable from a human's in the existing audit trail
+**Mode:** mvp
+**Depends on**: Phase 6 (threat model approved — hard gate)
+**Requirements**: MCP-02, MCP-03, MCP-04, MCP-07, MCP-08
+**Success Criteria** (what must be TRUE):
+  1. `gaia mcp serve` runs an MCP server over stdio and a real MCP host lists its tools, with no network port opened and nothing enabled by any default `gaia start` invocation
+  2. Starting the server without a dedicated admin certificate fails with a clear error — there is no fallback to a human operator's admin identity and no self-issuance of privilege
+  3. Every action taken through MCP appears in the existing audit backends under a distinct CN/OU, distinguishable from a CLI or TUI admin session, with full arguments, results, and session context rather than just success or failure
+  4. Every tool description reads as an API contract rather than a tutorial: no instruction-like language, no free-text "action" or "command" parameter, one tool per gRPC method or a documented narrow grouping
+  5. No destructive tool (delete, revoke, rotate, policy widening) is reachable through the server at the end of this phase
+**Plans**: TBD
+
+### Phase 8: MCP Destructive-Op Guardrails
+**Goal**: An agent can perform destructive Gaia operations through MCP only behind a confirmation a human must actually give and a cap the session cannot exceed
+**Mode:** mvp
+**Depends on**: Phase 7
+**Requirements**: MCP-05, MCP-06, MCP-09, AGENT-06
+**Success Criteria** (what must be TRUE):
+  1. A destructive tool call returns a description of exactly what would happen plus a short-lived token, and nothing changes until a distinctly-named second call presents that token
+  2. The daemon's gRPC handlers are unchanged — no confirmation state, prompt, or blocking behavior was added inside `daemon/grpc_service.go`, and non-MCP callers see identical behavior to before
+  3. Once a session hits its destructive-call cap, further destructive calls are refused regardless of confirmation state
+  4. Confirmation-gate behavior is demonstrated against at least one named real MCP host, and the docs label every host not verified as "reader beware" rather than implying coverage
+  5. An agent can find and follow a skill covering MCP server registration, the permission model, confirmation-gate behavior, and how to disable and verify-disabled the server
+**Plans**: TBD
+
+## Parallelization
+
+`parallelization: true` in config. The dependency graph permits two parallel pairs:
+
+| Group | Phases | Why they can run together |
+|-------|--------|---------------------------|
+| A | Phase 1 ∥ Phase 2 | Disjoint file sets. Phase 1 is Go work in `apps/gaia/{cmd,daemon,config,certs}`; Phase 2 is `apps/docs/` plus generator scripts. Neither reads the other's output. |
+| B | Phase 5 ∥ Phase 6 | Phase 6 is a design/threat-model deliverable producing a document; Phase 5 is docs content and README cutover. No shared files. |
+
+Everything else is strictly sequential:
+- Phase 3 needs both Phase 1 (ONBRD-01/02) and Phase 2 (site exists)
+- Phase 4 needs Phase 3 (hero validated first — explicit user decision)
+- Phases 6 → 7 → 8 are a hard chain; MCP-01 gates all MCP implementation
+
+## Requirement Coverage
+
+| Category | Requirements | Phases |
+|----------|--------------|--------|
+| DOCS (9) | DOCS-01 → P2; DOCS-02, 03, 04 → P3; DOCS-05, 06, 07, 08, 09 → P5 | 2, 3, 5 |
+| REF (4) | REF-01, 02, 03, 04 → P2 | 2 |
+| ONBRD (7) | ONBRD-01 … 07 → P1 | 1 |
+| AGENT (7) | AGENT-01, 02, 03 → P2; AGENT-04 → P3; AGENT-05 → P4; AGENT-06 → P8; AGENT-07 → P5 | 2, 3, 4, 5, 8 |
+| INTEG (7) | INTEG-01, 02 → P3; INTEG-03, 04, 05, 06, 07 → P4 | 3, 4 |
+| MCP (9) | MCP-01 → P6; MCP-02, 03, 04, 07, 08 → P7; MCP-05, 06, 09 → P8 | 6, 7, 8 |
+
+**43 / 43 v1 requirements mapped. No orphans, no duplicates.**
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (with 1∥2 and 5∥6 runnable concurrently)
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Unattended Onboarding Path | 0/TBD | Not started | - |
+| 2. Docs Site & Drift-Proof Reference | 0/TBD | Not started | - |
+| 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
+| 4. Language Reference Integrations | 0/TBD | Not started | - |
+| 5. Canonical Source of Truth | 0/TBD | Not started | - |
+| 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
+| 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
+| 8. MCP Destructive-Op Guardrails | 0/TBD | Not started | - |
+
+## Carried Constraints
+
+Non-negotiables from research and user decisions that phase planning must honor:
+
+- **Hero-first is a user decision, not an optimization.** The other three integrations do not start until INTEG-02 passes against Docker/systemd.
+- **MCP-01 is a hard gate.** Phase 7 planning does not begin until the Phase 6 threat model is marked approved.
+- **Onboarding fixes must not weaken security.** Every Phase 1 plan carries an explicit "does not weaken the model" check against the CLAUDE.md Security Boundaries table; ONBRD-07 is the regression guard on the phase that touches `daemon.go`.
+- **Reference integrations show only secure secret injection.** Docker secrets / systemd `LoadCredential=` / mounted 0400 file — never a plaintext `environment:` value, because the example is the default users copy.
+- **Anything mechanically derivable is generated.** Hand-written prose links to generated reference; it never restates a flag, RPC signature, or config key.
+- **Nextra 4.6.x pins to Next.js 16.1.x.** Do not drift to 16.2.x until Nextra publishes support.
+
+---
+*Roadmap created: 2026-08-08*

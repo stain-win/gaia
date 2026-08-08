@@ -1,0 +1,86 @@
+---
+gsd_state_version: '1.0'
+status: planning
+progress:
+  total_phases: 8
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
+---
+
+# Project State
+
+## Project Reference
+
+See: .planning/PROJECT.md (updated 2026-08-08)
+
+**Core value:** An AI coding agent can wire Gaia into a new project unattended, end to end — register the client, place the certs, add the code — with no human hand-holding.
+**Current focus:** Phase 1 — Unattended Onboarding Path
+
+## Current Position
+
+Phase: 1 of 8 (Unattended Onboarding Path)
+Plan: 0 of TBD in current phase
+Status: Ready to plan
+Last activity: 2026-08-08 — Roadmap created; 43/43 v1 requirements mapped across 8 phases
+
+Progress: [░░░░░░░░░░] 0%
+
+## Performance Metrics
+
+**Velocity:**
+- Total plans completed: 0
+- Average duration: —
+- Total execution time: 0.0 hours
+
+**By Phase:**
+
+| Phase | Plans | Total | Avg/Plan |
+|-------|-------|-------|----------|
+| - | - | - | - |
+
+**Recent Trend:**
+- Last 5 plans: —
+- Trend: —
+
+*Updated after each plan completion*
+
+## Accumulated Context
+
+### Decisions
+
+Decisions are logged in PROJECT.md Key Decisions table.
+Recent decisions affecting current work:
+
+- [Roadmap]: PROJECT_MODE is mvp — every phase delivers an end-to-end capability, never a technical layer
+- [Roadmap]: Hero-first integration — Docker Compose/systemd built and core-value-tested (INTEG-02) before Go, Rust/Actix, Next.js
+- [Roadmap]: MCP sequenced last with its own arc; MCP-01 threat model is a standalone gate phase (Phase 6), never merged into implementation
+- [Roadmap]: Phase 7 ships a non-destructive MCP tool surface only; destructive tools do not exist until Phase 8's confirmation and cap exist
+- [Roadmap]: Phases 1∥2 and 5∥6 can run concurrently; all other ordering is a hard dependency
+
+### Pending Todos
+
+None yet.
+
+### Blockers/Concerns
+
+- [Research] Nextra 4.6.x is confirmed only against Next.js 16.1.x — pin the docs site and do not drift to 16.2.x (affects Phase 2)
+- [Research] Pagefind + Nextra static-export edge case tracked at `shuding/nextra#3987` — verify status before Phase 5 search work
+- [Research] Generator output quality unverified — review `cobra/doc` and `protoc-gen-doc` markdown before wiring into site nav (affects Phase 2)
+- [Research] Cold-start verification scope undecided — is the quickstart smoke test a CI container job or a manual gate? Resolve during Phase 3 planning
+- [Research] Skills versioning mechanism undefined — decide the model during Phase 5 (AGENT-07)
+
+## Deferred Items
+
+Items acknowledged and carried forward from previous milestone close:
+
+| Category | Item | Status | Deferred At |
+|----------|------|--------|-------------|
+| *(none)* | | | |
+
+## Session Continuity
+
+Last session: 2026-08-08
+Stopped at: ROADMAP.md and STATE.md written; REQUIREMENTS.md traceability populated
+Resume file: None
