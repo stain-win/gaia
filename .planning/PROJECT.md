@@ -1,0 +1,112 @@
+# Gaia
+
+## What This Is
+
+Gaia is a secure, self-hosted, lightweight secret management daemon written in Go — a "toy version of HashiCorp Vault" with a deliberately cherry-picked feature set, built to be easy and fun for a single developer or a small team. It solves the gap for small web projects where Docker secrets are too simple and Vault is huge overkill. The primary interface is an interactive TUI, supplemented by a powerful CLI for scripting and administration.
+
+This milestone is not about new secret-management capabilities. The daemon is functionally mature. This milestone is about **adoption and developer experience**: making Gaia something a teammate — or an AI coding agent — can pick up and wire into a project without a guided tour from the author.
+
+## Core Value
+
+**An AI coding agent can wire Gaia into a new project unattended, end to end** — register the client, place the certs, add the code — with no human hand-holding.
+
+This is the test that decides everything. If an agent gets stuck, a human would have gotten stuck at the same place. Every deliverable in this milestone is instrumental to that one outcome.
+
+## Requirements
+
+### Validated
+
+Inferred from the existing codebase (see `.planning/codebase/`). These are shipped, working, and relied upon.
+
+- ✓ gRPC daemon exposing `GaiaAdmin` (full CRUD) and `GaiaClient` (read-only) services over mTLS — existing
+- ✓ AES-256-GCM encryption at rest with scrypt-derived master key, stored in embedded BoltDB — existing
+- ✓ Locked/unlocked daemon lifecycle with rate-limited unlock attempts and constant-time passphrase comparison — existing
+- ✓ Built-in self-signed CA issuing server certs (RSA-2048) and client certs (ECDSA P-256), with `gaia-admin` OU marker for admin identities — existing
+- ✓ Policy-based authorization (`read`/`write`/`delete`/`list` capabilities, glob path matching on `client/namespace/secret`) enforced at the gRPC handler layer — existing
+- ✓ Bubbletea interactive TUI as the primary user interface — existing
+- ✓ Cobra CLI covering daemon lifecycle, secrets, clients, policy, certs, init, setup, rotate — existing
+- ✓ `gaia exec` — inject secrets into a subprocess environment without writing them to disk — existing
+- ✓ Bulk secret import/export, including streaming export via `ListSecretsStream` — existing
+- ✓ Audit logging with file (JSONL), internal (BoltDB), and webhook backends — existing
+- ✓ Client libraries for Go, TypeScript/JavaScript (npm), and Rust (crates.io) — existing
+- ✓ Unsafe local dev mode (`--unsafe`) and ephemeral mode, with a sticky database-level flag that cannot be silently promoted to production — existing
+- ✓ Memory wiping of sensitive byte slices via `internal/secutil` — existing
+- ✓ Release pipeline: GoReleaser cross-builds, npm publish, crates.io publish, sigstore-verifiable checksums — existing
+- ✓ Deployment assets: Docker Compose, Ansible playbooks, systemd units — existing
+
+### Active
+
+Current scope. Hypotheses until shipped and validated against the Core Value test.
+
+- [ ] Self-hosted documentation site (Next.js / Nextra) that is the canonical source of truth for Gaia
+- [ ] Agent-readable documentation output — `llms.txt`, flat markdown, stable anchors — so any coding agent can fetch and follow docs accurately
+- [ ] Reduce time-to-first-secret by fixing mTLS certificate distribution friction (registering a client and getting three files to the right paths with the right permissions)
+- [ ] Reduce friction in the unlock lifecycle — unlocking across restarts and in unattended contexts (Docker, systemd) without a human at a terminal
+- [ ] Collapse or clearly signpost the entry-point confusion between `init`, `setup`, `start`, `--unsafe`, and ephemeral mode
+- [ ] Make config and file-path discovery obvious — where artifacts land per-OS, what the config file accepts, which flags override what
+- [ ] Working reference integration: Go service consuming Gaia via the native client
+- [ ] Working reference integration: Rust / Actix service (build on `RUST_ACTIX_GAIA_INTEGRATION_GUIDE.md`)
+- [ ] Working reference integration: Next.js / Node (harden the existing playground SSR demo)
+- [ ] Working reference integration: Docker Compose / systemd deployment with cert volumes and unlock story
+- [ ] Versioned, shipped agent skills in-repo (expand the `consuming-gaia-secrets` pattern)
+- [ ] MCP server exposing full `GaiaAdmin` capability to coding agents, with guardrails: explicit opt-in, admin mTLS cert required, every action audited, confirmation on destructive operations
+- [ ] Mine the 100-file `docs/` work journal for anything still true, migrate it into the docs site, then delete the journal
+- [ ] Eliminate documentation drift (e.g. the Rust README documents `get_status`, `is_unlocked`, `get_namespaces` — methods marked broken/removed in `client_libs_review.md`)
+
+### Out of Scope
+
+- **Public OSS community scaffolding** (`CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue/PR templates) — the audience is the author's own team plus AI agents, not strangers arriving from GitHub. This is not a stars play.
+- **New Vault-style features** (secret versioning/history, leases & TTLs, dynamic secrets, transit encryption, Shamir unseal) — the capability set is deliberately cherry-picked and considered sufficient. Adding features while onboarding is broken makes the problem worse.
+- **Marketing landing page / launch** — the docs site serves a known audience; it does not need to sell.
+- **TUI feature completion and test-coverage work** (dead-end "List Existing Certificates" and "View policy details" menu items, `update.go` 103-case refactor, `cmd/` integration tests) — real debt, tracked in `.planning/codebase/CONCERNS.md`, but a separate milestone. Deferred, not dismissed.
+- **Scaling work** (single-threaded gRPC concerns, BoltDB lock contention) — irrelevant at the solo-dev / small-team scale Gaia targets.
+
+## Context
+
+- **Repository:** `github.com/stain-win/gaia`. Nx-managed monorepo: Go daemon/CLI/TUI in `apps/gaia/`, client libraries in `libs/{go,js,rust}/`, protobuf in `proto/`, deployment assets in `deploy/`.
+- **Maturity:** The daemon is functionally complete for its intended scope. Policy authorization shipped across four phases; certificates standardized on ECDSA; import/export and streaming export shipped; three client libraries published.
+- **The actual problem:** Everything a newcomer needs technically exists, but it is scattered across a 2,000-line `README.md`, a 100-file `docs/` work journal, three separate library READMEs, and a `playground/` demo — with no single path through it and no guarantee any of it is current.
+- **Documentation state at milestone start:** No docs site. No `CONTRIBUTING`/`SECURITY`/`CODE_OF_CONDUCT`. `.github/` has CI and release workflows only. `examples/` contains five files. Two parallel doc directories (`docs/` = work journal, `documentation/` = specs). Known drift in the Rust client README.
+- **Existing agent-facing work:** `.claude/skills/consuming-gaia-secrets/` already exists and covers client registration, cert distribution, and the three client libraries. It is the seed pattern for the shipped-skills requirement.
+- **Existing dev-mode work:** `--unsafe` local dev mode and ephemeral mode already shorten the local loop; the `gaia-dev` directory layout co-locates db, config, certs, and logs. These are assets for the onboarding requirement, not obstacles.
+
+## Constraints
+
+- **Audience**: Author's own team + AI coding agents — Documents must serve both a narrative human path and unambiguous, addressable, copy-exact agent reference. A site that only does the first fails half the audience.
+- **Hosting**: Self-hosted docs site — Consistent with Gaia's self-hosted philosophy; no dependency on a third-party docs host.
+- **Tech stack**: Next.js / Nextra for the docs site — Matches the existing `playground/web` stack; Node tooling already present in the Nx workspace.
+- **Security**: MCP server carries full admin authority — Requires an admin mTLS identity, explicit opt-in, full audit coverage, and confirmation gates on destructive operations. Not shipped enabled by default.
+- **Timeline**: None — Depth over speed. No deadline pressure; do it properly.
+- **Compatibility**: Must not weaken the existing security model — mTLS, at-rest encryption, memory wiping, audit logging, and rate limiting stay fully active in every new surface.
+
+## Key Decisions
+
+| Decision | Rationale | Outcome |
+|----------|-----------|---------|
+| Core value is "an agent can wire Gaia in unattended" | Gives a single brutal pass/fail test; anywhere an agent stalls, a human would stall too | — Pending |
+| Audience is own team + AI agents, not public OSS | Not a stars play; removes the need for community scaffolding and marketing, sharpens the doc shape toward reference accuracy | — Pending |
+| MCP server gets **full admin** authority (read/write/delete/rotate) | User's explicit choice after being shown the narrower metadata-only and read-only options. Accepted tradeoff: an admin mTLS identity lives in the agent's hands, and secret values pass through agent context and any transcript or log it writes. Mitigated by explicit opt-in, admin cert requirement, full audit coverage, and confirmation gates on destructive ops — not by narrowing capability. | — Pending |
+| Docs site built with Next.js / Nextra, self-hosted | Matches existing playground stack and Node tooling; self-hosting matches Gaia's philosophy | — Pending |
+| `docs/` journal will be mined then deleted | It is a work journal masquerading as documentation and an active drift source; git history preserves it | — Pending |
+| Fix onboarding friction *in the product*, not just document around it | Four friction points (certs, unlock, entry points, config discovery) are the exact places an unattended agent stalls — documentation cannot route around them | — Pending |
+| TUI completion and test-coverage debt deferred to a later milestone | Real and tracked, but orthogonal to the adoption goal; bundling them would dilute the milestone | — Pending |
+
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
+
+---
+*Last updated: 2026-08-08 after initialization*
