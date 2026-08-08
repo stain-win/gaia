@@ -35,7 +35,15 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. `gaia doctor` reports pass/fail plus a remediation hint for daemon reachability, unlock state, certificate presence/validity/permissions, and policy access — and `gaia doctor --json` returns the same verdicts as output an agent can branch on
   4. `gaia config paths` prints the resolved database, config, certs, log, and audit-log locations for the current platform, so nobody has to read Go source to find a file
   5. Reading `--help` gives one obvious answer for when to use `init` vs `setup` vs `start` vs `--unsafe` vs ephemeral, and the four-row safe/unsafe database matrix still refuses every disallowed start combination
-**Plans**: TBD
+**Plans:** 6 plans in 4 waves
+
+Plans:
+- [ ] 01-01-PLAN.md — Tracer: non-interactive unlock from a passphrase file, plus the safe-mode inline-env restriction (ONBRD-02)
+- [ ] 01-02-PLAN.md — One-command credential bundle: `ca_certificate` over the RPC, hardened three-file write, refuse-unless-`--force`, `--policy`, `--json` (ONBRD-01)
+- [ ] 01-03-PLAN.md — `gaia config paths` with resolved locations, provenance, and existence (ONBRD-05)
+- [ ] 01-04-PLAN.md — `gaia doctor` contract, check registry, local certificate checks, `--json` and exit codes (ONBRD-03, ONBRD-04)
+- [ ] 01-05-PLAN.md — Doctor's daemon-dependent checks and the attributable policy probe (ONBRD-03)
+- [ ] 01-06-PLAN.md — Entry-point signposting and the four-row safe/unsafe matrix regression guard (ONBRD-06, ONBRD-07)
 
 ### Phase 2: Docs Site & Drift-Proof Reference
 **Goal**: A human or an agent can fetch accurate CLI, gRPC, and config reference for Gaia from a self-hosted site, and CI blocks any change that makes that reference untrue
@@ -165,7 +173,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Unattended Onboarding Path | 0/TBD | Not started | - |
+| 1. Unattended Onboarding Path | 0/6 | Planned | - |
 | 2. Docs Site & Drift-Proof Reference | 0/TBD | Not started | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
