@@ -105,6 +105,12 @@ type Config struct {
 	// Ephemeral mode (runtime-only, never persisted to config file)
 	EphemeralMode bool   `yaml:"-"` // When true, all data lives in a temp file unlinked at startup
 	EphemeralDir  string `yaml:"-"` // Temp dir created for ephemeral certs; cleaned up after Stop
+
+	// PassphraseFile is the resolved absolute path to a file holding the master
+	// passphrase, used for non-interactive unlock (runtime-only, never persisted
+	// to config file or read from GAIA_ env vars by loadConfigFromEnv — it is a
+	// runtime input resolved in cmd/, not a Config YAML field).
+	PassphraseFile string `yaml:"-"`
 }
 
 // NewDefaultConfig returns a Config with default values.
