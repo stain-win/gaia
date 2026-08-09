@@ -250,3 +250,7 @@ None - no external service configuration required.
 ---
 *Phase: 01-unattended-onboarding-path*
 *Completed: 2026-08-09*
+
+## Self-Check: PASSED
+
+All claimed files verified present on disk (`apps/gaia/cmd/help_test.go`, `apps/gaia/cmd/root.go`, `apps/gaia/cmd/daemon.go`, `apps/gaia/cmd/init.go`, `apps/gaia/cmd/setup.go`, `apps/gaia/cmd/certs.go`, `apps/gaia/cmd/dev.go`, `apps/gaia/cmd/state.go`, `apps/gaia/cmd/clients.go`, `apps/gaia/cmd/doctor.go`, `apps/gaia/cmd/config_paths.go`, `apps/gaia/daemon/daemon_test.go`, this SUMMARY.md). Both task commits (`482574d`, `2523d65`) verified present in `git log`.
