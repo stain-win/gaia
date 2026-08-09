@@ -17,6 +17,30 @@ const (
 	EntryTypeResponse EntryType = "response"
 )
 
+// OriginMetadataKey is the incoming gRPC metadata key the audit interceptor
+// reads to attribute an entry's origin (see Entry.Origin). Any caller —
+// gaia doctor's policy.access probe, or anyone else — can set this key on
+// an outgoing call; it is client-supplied and therefore attacker-
+// controllable input. OriginDiagnostic's doc comment states the exact,
+// honest boundary of what a match on this key does and does not prove.
+const OriginMetadataKey = "gaia-origin"
+
+// OriginDiagnostic is the Entry.Origin value the audit interceptor sets when
+// the incoming call carried OriginMetadataKey with this exact value (D-23).
+// It marks an entry as coming from a cooperative diagnostic probe (today:
+// gaia doctor's policy.access check) rather than ordinary production access,
+// so a burst of diagnostic reads is distinguishable from a client actually
+// enumerating its access in an audit review.
+//
+// This is attribution, not authentication: the marker is read from
+// client-supplied gRPC metadata, so any caller can set — or omit, or forge —
+// it on any call. It MUST NEVER be consulted by any authorization decision
+// anywhere in this codebase; it exists solely to help a human or tool
+// reviewing the audit trail tell a cooperative diagnostic caller apart from
+// a production one. It does not, and cannot, distinguish a truthful caller
+// from a lying one.
+const OriginDiagnostic = "diagnostic"
+
 // Auth contains authentication information about the client making the request.
 type Auth struct {
 	// ClientIdentity is the Common Name (CN) from the client's mTLS certificate.
@@ -80,6 +104,13 @@ type Entry struct {
 
 	// Error contains error details if the operation failed.
 	Error *Error `json:"error,omitempty"`
+
+	// Origin attributes the entry to a diagnostic probe when set to
+	// OriginDiagnostic; empty for every ordinary (non-diagnostic) entry,
+	// including every entry built before this field existed. See
+	// OriginDiagnostic's doc comment for what this attribution does and
+	// does not prove.
+	Origin string `json:"origin,omitempty"`
 }
 
 // NewRequestEntry creates a new audit entry for an incoming request.
@@ -152,5 +183,11 @@ func (e *Entry) WithError(message, code string) *Entry {
 		Message: message,
 		Code:    code,
 	}
+	return e
+}
+
+// WithOrigin sets the entry's attribution origin (see OriginDiagnostic).
+func (e *Entry) WithOrigin(origin string) *Entry {
+	e.Origin = origin
 	return e
 }

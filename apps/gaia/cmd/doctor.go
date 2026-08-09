@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
 )
 
@@ -36,12 +37,7 @@ the caller's own configured identity.`,
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		cfg := gaiaDaemon.GetConfig()
-		opts := daemon.DoctorOptions{
-			Config:     cfg,
-			ClientName: doctorClient,
-			Ctx:        ctx,
-		}
+		opts := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient)
 
 		results := daemon.RunChecks(ctx, opts)
 
@@ -56,6 +52,20 @@ the caller's own configured identity.`,
 		os.Exit(doctorExitCode(results))
 		return nil
 	},
+}
+
+// buildDoctorOptions assembles DoctorOptions from the command's own --client
+// flag, config, and a bounded context. Factored out of RunE so the --client
+// wiring (D-18: diagnose a named client's policy access instead of the
+// caller's own configured identity) is unit-testable without invoking
+// Execute() — mirrors renderDoctor/doctorExitCode's factoring in
+// 01-04-PLAN.md.
+func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag string) daemon.DoctorOptions {
+	return daemon.DoctorOptions{
+		Config:     cfg,
+		ClientName: clientFlag,
+		Ctx:        ctx,
+	}
 }
 
 // doctorOutput is the --json top-level shape for `gaia doctor --json`: a

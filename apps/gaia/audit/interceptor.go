@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
@@ -43,6 +44,15 @@ func (i *Interceptor) UnaryServerInterceptor() grpc.UnaryServerInterceptor {
 		// Create request entry
 		reqEntry := NewRequestEntry(requestID, info.FullMethod, remoteAddr, auth)
 
+		// Attribute the entry as diagnostic when the caller set the
+		// gaia-origin metadata key (D-23) — see diagnosticOriginFromContext
+		// and OriginDiagnostic's doc comment for what this does and does
+		// not prove. This never affects authorization; authorizePeer and
+		// policy enforcement run entirely independently of this metadata.
+		if origin := diagnosticOriginFromContext(ctx); origin != "" {
+			reqEntry.WithOrigin(origin)
+		}
+
 		// Extract non-sensitive request data
 		reqData := extractRequestData(info.FullMethod, req)
 		if len(reqData) > 0 {
@@ -74,6 +84,7 @@ func (i *Interceptor) UnaryServerInterceptor() grpc.UnaryServerInterceptor {
 		respEntry.Request.Path = reqEntry.Request.Path
 		respEntry.Request.Namespace = reqEntry.Request.Namespace
 		respEntry.Request.ClientName = reqEntry.Request.ClientName
+		respEntry.Origin = reqEntry.Origin
 
 		// Add error details if present
 		if err != nil {
@@ -149,6 +160,27 @@ func (i *Interceptor) StreamServerInterceptor() grpc.StreamServerInterceptor {
 
 		return err
 	}
+}
+
+// diagnosticOriginFromContext reads the OriginMetadataKey gRPC metadata set
+// by a cooperative diagnostic caller (today: gaia doctor's policy.access
+// probe), returning OriginDiagnostic when it is present with exactly that
+// value, and "" otherwise. This value is client-supplied and therefore
+// attacker-controllable — it is recorded on the audit entry as an
+// attribution HINT for a log reviewer only, and MUST NEVER be read by any
+// authorization decision anywhere in this codebase (D-23, T-05-02). No call
+// site does so today; this function's only caller is UnaryServerInterceptor,
+// and it only ever feeds Entry.Origin.
+func diagnosticOriginFromContext(ctx context.Context) string {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return ""
+	}
+	values := md.Get(OriginMetadataKey)
+	if len(values) == 1 && values[0] == OriginDiagnostic {
+		return OriginDiagnostic
+	}
+	return ""
 }
 
 // extractAuthInfo extracts client identity from the gRPC context.
