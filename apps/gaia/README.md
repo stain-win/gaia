@@ -120,7 +120,7 @@ gaia start --unsafe [--dir ./my-dev-dir]
 
 The unsafe flag is **sticky**: a database created with `--unsafe` must always be started with `--unsafe`, and vice versa.
 
-`gaia init --unsafe` accepts the same flag to skip passphrase strength validation during first-run setup.
+`gaia init --unsafe` and `gaia setup --unsafe` accept the same `[--dir ./my-dev-dir]` flag and resolve to the identical `./gaia-dev/` layout as `gaia start --unsafe`, skipping passphrase strength validation during first-run setup. Always pass a matching `--dir` (or none, to use the `./gaia-dev` default) on every command so init/setup/start agree on where the database lives.
 
 ### Ephemeral mode — `gaia start --unsafe --ephemeral`
 

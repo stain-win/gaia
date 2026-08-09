@@ -69,7 +69,11 @@ func runInit(_ *cobra.Command, _ []string) error {
 		cfg.Daemon.DBFile = dbFile
 	}
 	if initUnsafeMode {
-		cfg.UnsafeMode = true
+		// Resolve the same --dir-based layout that `gaia start --unsafe` uses,
+		// so the database `init` creates is the one `start` looks for.
+		if err := configureUnsafeMode(cfg); err != nil {
+			return err
+		}
 	}
 
 	// Print welcome banner
@@ -421,4 +425,5 @@ func init() {
 	initCmd.Flags().BoolVar(&autoGenCerts, "auto-certs", false, "Automatically generate certificates without prompting")
 	initCmd.Flags().BoolVar(&skipCerts, "skip-certs", false, "Skip certificate generation entirely")
 	initCmd.Flags().BoolVar(&initUnsafeMode, "unsafe", false, "Initialize in unsafe local dev mode (relaxed passphrase)")
+	initCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
 }

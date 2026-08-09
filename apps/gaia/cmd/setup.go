@@ -88,6 +88,7 @@ var setupUnsafeMode bool
 func init() {
 	rootCmd.AddCommand(setupCmd)
 	setupCmd.Flags().BoolVar(&setupUnsafeMode, "unsafe", false, "Setup in unsafe local dev mode (relaxed passphrase)")
+	setupCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
 }
 
 func runSetup(cmd *cobra.Command, args []string) error {
@@ -97,18 +98,14 @@ func runSetup(cmd *cobra.Command, args []string) error {
 		cfg = config.NewDefaultConfig()
 	}
 	if setupUnsafeMode {
-		cfg.UnsafeMode = true
-		// Redirect all paths into the current working directory so everything
-		// is self-contained and trivially removable (rm -rf ./certs ./gaia.db …).
-		cwd, err := os.Getwd()
-		if err != nil {
-			cwd = "."
+		// Resolve the same --dir-based layout that `gaia start --unsafe` and
+		// `gaia init --unsafe` use, so the daemon started later finds what
+		// setup created here.
+		if err := configureUnsafeMode(cfg); err != nil {
+			return err
 		}
-		cfg.Daemon.DBFile = filepath.Join(cwd, "gaia.db")
-		cfg.TLS.CertsDirectory = filepath.Join(cwd, "certs")
-		cfg.Log.FilePath = filepath.Join(cwd, "gaia.log")
 		if cfgFile == "" {
-			cfgFile = filepath.Join(cwd, "gaia-config.yaml")
+			cfgFile = filepath.Join(cfg.UnsafeDir, "gaia-config.yaml")
 		}
 	}
 
@@ -260,7 +257,7 @@ func runSetupWizard(cfg *config.Config) error {
 	printSetupSuccess(cfg, savedConfigPath)
 
 	// Offer to start daemon
-	if err := offerStartDaemon(); err != nil {
+	if err := offerStartDaemon(cfg); err != nil {
 		// Non-fatal, just warn
 		fmt.Println(wizardWarningStyle.Render("Note: Could not start daemon automatically"))
 	}
@@ -579,7 +576,7 @@ func printSetupSuccess(cfg *config.Config, configPath string) {
 	fmt.Println()
 }
 
-func offerStartDaemon() error {
+func offerStartDaemon(cfg *config.Config) error {
 	var startNow bool
 	form := huh.NewForm(
 		huh.NewGroup(
@@ -601,7 +598,13 @@ func offerStartDaemon() error {
 		fmt.Println(wizardInfoStyle.Render("Starting daemon..."))
 		fmt.Println(wizardInfoStyle.Render("(Press Ctrl+C to stop, or run 'gaia daemon start &' for background)"))
 		fmt.Println()
-		// Start daemon
+		// startCmd.RunE reads its config from the global gaiaDaemon and from
+		// its own --unsafe/--dir flag variables, none of which reflect what
+		// this wizard just configured. Sync them before invoking it in-process,
+		// otherwise it looks for the database at the wrong path.
+		gaiaDaemon = daemon.NewDaemon(cfg)
+		unsafeMode = cfg.UnsafeMode
+		unsafeDir = cfg.UnsafeDir
 		return startCmd.RunE(startCmd, nil)
 	}
 
