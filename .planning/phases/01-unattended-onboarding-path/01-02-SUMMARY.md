@@ -174,3 +174,7 @@ None - no external service configuration required.
 ---
 *Phase: 01-unattended-onboarding-path*
 *Completed: 2026-08-09*
+
+## Self-Check: PASSED
+
+All 8 claimed files verified present on disk (`proto/gaia.proto`, `apps/gaia/proto/gaia.pb.go`, `apps/gaia/daemon/grpc_service.go`, `apps/gaia/daemon/register_ca_test.go`, `apps/gaia/cmd/output.go`, `apps/gaia/cmd/clients.go`, `apps/gaia/cmd/clients_test.go`, this SUMMARY.md). All 3 commits (`a463440`, `f2dee77`, `5b366a9`) verified present in `git log`.
