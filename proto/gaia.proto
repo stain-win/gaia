@@ -101,6 +101,7 @@ message RegisterClientRequest {
 message RegisterClientResponse {
   string certificate = 1; // PEM-encoded cert
   string private_key = 2; // PEM-encoded key
+  string ca_certificate = 3; // PEM-encoded issuing CA certificate
 }
 
 message Client {

@@ -715,8 +715,9 @@ func (x *RegisterClientRequest) GetClientName() string {
 
 type RegisterClientResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Certificate   string                 `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`                 // PEM-encoded cert
-	PrivateKey    string                 `protobuf:"bytes,2,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"` // PEM-encoded key
+	Certificate   string                 `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`                          // PEM-encoded cert
+	PrivateKey    string                 `protobuf:"bytes,2,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"`          // PEM-encoded key
+	CaCertificate string                 `protobuf:"bytes,3,opt,name=ca_certificate,json=caCertificate,proto3" json:"ca_certificate,omitempty"` // PEM-encoded issuing CA certificate
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -761,6 +762,13 @@ func (x *RegisterClientResponse) GetCertificate() string {
 func (x *RegisterClientResponse) GetPrivateKey() string {
 	if x != nil {
 		return x.PrivateKey
+	}
+	return ""
+}
+
+func (x *RegisterClientResponse) GetCaCertificate() string {
+	if x != nil {
+		return x.CaCertificate
 	}
 	return ""
 }
@@ -2217,11 +2225,12 @@ const file_gaia_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\"8\n" +
 	"\x15RegisterClientRequest\x12\x1f\n" +
 	"\vclient_name\x18\x01 \x01(\tR\n" +
-	"clientName\"[\n" +
+	"clientName\"\x82\x01\n" +
 	"\x16RegisterClientResponse\x12 \n" +
 	"\vcertificate\x18\x01 \x01(\tR\vcertificate\x12\x1f\n" +
 	"\vprivate_key\x18\x02 \x01(\tR\n" +
-	"privateKey\"g\n" +
+	"privateKey\x12%\n" +
+	"\x0eca_certificate\x18\x03 \x01(\tR\rcaCertificate\"g\n" +
 	"\x06Client\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
