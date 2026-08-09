@@ -1,7 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -268,6 +271,26 @@ func (s *gaiaAdminServer) RotatePassword(_ context.Context, req *pb.RotatePasswo
 	}, nil
 }
 
+// encodeCACertificatePEM PEM-encodes an issuing CA certificate for inclusion in a
+// RegisterClient response. The CA certificate is read from the daemon's in-memory
+// state (loaded once at startup) rather than from disk, so this never reintroduces
+// a host-locality dependency between the CLI and the daemon.
+func encodeCACertificatePEM(cert *x509.Certificate) (string, error) {
+	if cert == nil {
+		return "", fmt.Errorf("CA certificate is nil")
+	}
+
+	var buf bytes.Buffer
+	if err := pem.Encode(&buf, &pem.Block{
+		Type:  "CERTIFICATE",
+		Bytes: cert.Raw,
+	}); err != nil {
+		return "", fmt.Errorf("failed to encode CA certificate: %w", err)
+	}
+
+	return buf.String(), nil
+}
+
 func (s *gaiaAdminServer) RegisterClient(_ context.Context, req *pb.RegisterClientRequest) (*pb.RegisterClientResponse, error) {
 	if s.d.isLocked {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
@@ -286,9 +309,15 @@ func (s *gaiaAdminServer) RegisterClient(_ context.Context, req *pb.RegisterClie
 		return nil, mapErrorToGRPCStatus(err)
 	}
 
+	caPEM, err := encodeCACertificatePEM(s.d.caCert)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to encode CA certificate: %v", err)
+	}
+
 	return &pb.RegisterClientResponse{
-		Certificate: string(certPEM),
-		PrivateKey:  string(keyPEM),
+		Certificate:   string(certPEM),
+		PrivateKey:    string(keyPEM),
+		CaCertificate: caPEM,
 	}, nil
 }
 
