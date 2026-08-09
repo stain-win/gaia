@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
 )
 
@@ -176,4 +178,203 @@ func findResult(t *testing.T, results []CheckResult, id string) CheckResult {
 	}
 	t.Fatalf("no result found for id %q", id)
 	return CheckResult{}
+}
+
+// freeListenAddr reserves an ephemeral 127.0.0.1 port, releases it
+// immediately, and returns its address. Used both for "reserved but nothing
+// is listening there" (daemon-unreachable) scenarios and as the ListenAddr
+// a real test daemon then binds to.
+func freeListenAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to reserve a free port: %v", err)
+	}
+	addr := l.Addr().String()
+	if err := l.Close(); err != nil {
+		t.Fatalf("failed to release reserved port: %v", err)
+	}
+	return addr
+}
+
+// startTestDoctorDaemon spins up a real Daemon with a real gRPC listener and
+// a full CA + server + admin-client certificate chain generated via the
+// certs package (never a fixture PEM), so a doctor check dialing against the
+// returned config genuinely exercises the mTLS path (Task 1's action text).
+// The database is always initialized; unlock controls whether UnlockDB is
+// also called before returning. Callers must defer stopAndWait(t, d,
+// startErr) (from passphrase_test.go) to shut the daemon down cleanly.
+func startTestDoctorDaemon(t *testing.T, passphrase string, unlock bool) (*Daemon, *config.Config, <-chan error) {
+	t.Helper()
+
+	tmpDir := t.TempDir()
+	cfg := config.NewDefaultConfig()
+	cfg.Daemon.DBFile = filepath.Join(tmpDir, "test_gaia.db")
+	cfg.TLS.CertsDirectory = tmpDir
+	cfg.Daemon.ListenAddr = freeListenAddr(t)
+
+	d := NewDaemon(cfg)
+	if err := d.InitializeDB(passphrase); err != nil {
+		t.Fatalf("InitializeDB failed: %v", err)
+	}
+
+	createDummyCerts(t, tmpDir)
+	if err := certs.GenerateServerCertificate(cfg, "localhost"); err != nil {
+		t.Fatalf("GenerateServerCertificate failed: %v", err)
+	}
+	if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
+		t.Fatalf("GenerateAdminClientCertificate failed: %v", err)
+	}
+
+	startErr := make(chan error, 1)
+	go func() { startErr <- d.Start(cfg) }()
+	waitForStatus(t, d, "locked", startErr)
+
+	if unlock {
+		if err := d.UnlockDB(passphrase); err != nil {
+			t.Fatalf("UnlockDB failed: %v", err)
+		}
+		waitForStatus(t, d, "unlocked", startErr)
+	}
+
+	return d, cfg, startErr
+}
+
+// TestDaemonReachableCheck covers the daemon.reachable behavior rows: no
+// listener, missing client certificate files, and a real daemon reachable
+// whether locked or unlocked.
+func TestDaemonReachableCheck(t *testing.T) {
+	t.Run("no daemon listening reports fail naming the address", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = tmpDir
+		cfg.Daemon.ListenAddr = freeListenAddr(t) // reserved then released; nothing listens here
+		createDummyCerts(t, tmpDir)
+		if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
+			t.Fatalf("GenerateAdminClientCertificate: %v", err)
+		}
+
+		result := daemonReachableChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckFail {
+			t.Errorf("expected fail, got %s", result.Status)
+		}
+		if !strings.Contains(result.Message, cfg.Daemon.ListenAddr) {
+			t.Errorf("expected message to name the address %q, got %q", cfg.Daemon.ListenAddr, result.Message)
+		}
+		if result.Remediation == nil || result.Remediation.Command == "" {
+			t.Error("expected a non-empty remediation command")
+		}
+	})
+
+	t.Run("client certificate files missing surfaces the dial helper's error", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = tmpDir // empty: no CA, no client cert/key at all
+		cfg.Daemon.ListenAddr = "127.0.0.1:0"
+
+		result := daemonReachableChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckFail {
+			t.Errorf("expected fail, got %s", result.Status)
+		}
+		if !strings.Contains(result.Message, "not found") {
+			t.Errorf("expected message to surface the missing-certificate-file error, got %q", result.Message)
+		}
+	})
+
+	t.Run("daemon running and locked reports pass", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, "CorrectTestPassphrase123!", false)
+		defer stopAndWait(t, d, startErr)
+
+		result := daemonReachableChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckPass {
+			t.Errorf("expected pass, got %s: %s", result.Status, result.Message)
+		}
+	})
+
+	t.Run("daemon running and unlocked reports pass", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, "CorrectTestPassphrase123!", true)
+		defer stopAndWait(t, d, startErr)
+
+		result := daemonReachableChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckPass {
+			t.Errorf("expected pass, got %s: %s", result.Status, result.Message)
+		}
+	})
+}
+
+// TestDatabaseUnlockedCheck covers the database.unlocked behavior rows: an
+// unreachable daemon always yields skipped with the fixed reason string,
+// never pass or fail; a locked daemon fails with a remediation naming both
+// unlock paths; an unlocked daemon passes.
+func TestDatabaseUnlockedCheck(t *testing.T) {
+	t.Run("no daemon listening reports skipped with reason 'daemon unreachable'", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = tmpDir
+		cfg.Daemon.ListenAddr = freeListenAddr(t)
+		createDummyCerts(t, tmpDir)
+		if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
+			t.Fatalf("GenerateAdminClientCertificate: %v", err)
+		}
+
+		result := databaseUnlockedChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckSkipped {
+			t.Errorf("expected skipped, got %s", result.Status)
+		}
+		if result.Message != reasonDaemonUnreachable {
+			t.Errorf("expected reason %q, got %q", reasonDaemonUnreachable, result.Message)
+		}
+	})
+
+	t.Run("client certificate files missing reports skipped with reason 'daemon unreachable'", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = tmpDir
+		cfg.Daemon.ListenAddr = "127.0.0.1:0"
+
+		result := databaseUnlockedChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckSkipped {
+			t.Errorf("expected skipped, got %s", result.Status)
+		}
+		if result.Message != reasonDaemonUnreachable {
+			t.Errorf("expected reason %q, got %q", reasonDaemonUnreachable, result.Message)
+		}
+	})
+
+	t.Run("daemon running and locked reports fail with remediation naming both unlock paths", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, "CorrectTestPassphrase123!", false)
+		defer stopAndWait(t, d, startErr)
+
+		result := databaseUnlockedChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckFail {
+			t.Errorf("expected fail, got %s", result.Status)
+		}
+		if result.Remediation == nil {
+			t.Fatal("expected a remediation")
+		}
+		if !strings.Contains(result.Remediation.Command, "GAIA_PASSPHRASE_FILE") {
+			t.Errorf("expected remediation to name the non-interactive unlock path, got %q", result.Remediation.Command)
+		}
+		if !strings.Contains(result.Remediation.Command, "gaia unlock") {
+			t.Errorf("expected remediation to name the interactive unlock path, got %q", result.Remediation.Command)
+		}
+	})
+
+	t.Run("daemon running and unlocked reports pass", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, "CorrectTestPassphrase123!", true)
+		defer stopAndWait(t, d, startErr)
+
+		result := databaseUnlockedChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckPass {
+			t.Errorf("expected pass, got %s: %s", result.Status, result.Message)
+		}
+	})
 }

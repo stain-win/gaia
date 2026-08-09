@@ -28,8 +28,10 @@ const (
 // recorded verbatim in 01-04-SUMMARY.md. Do not rename; add a new dotted id
 // instead (e.g. a future cert.expiry) if a check needs to split.
 const (
-	CheckIDCertValid       = "cert.valid"
-	CheckIDCertPermissions = "cert.permissions"
+	CheckIDDaemonReachable  = "daemon.reachable"
+	CheckIDDatabaseUnlocked = "database.unlocked"
+	CheckIDCertValid        = "cert.valid"
+	CheckIDCertPermissions  = "cert.permissions"
 )
 
 // docsURLHost is the base host `remediation.docs_url` is built against.
@@ -77,6 +79,15 @@ type DoctorOptions struct {
 	Config     *config.Config
 	ClientName string
 	Ctx        context.Context
+
+	// runCtx carries the shared daemon dial and GetStatus result for the
+	// three daemon-dependent checks (daemon.reachable, database.unlocked,
+	// policy.access), so RunChecks dials the daemon once per invocation
+	// instead of once per check. Unexported: only RunChecks (same package)
+	// populates it; a check that receives a nil runCtx (e.g. a direct,
+	// non-RunChecks unit test call) resolves its own single-use connection
+	// instead — see resolveRunContext in doctor_daemon_checks.go.
+	runCtx *runContext
 }
 
 // Checker is the small internal interface every doctor check implements,
@@ -93,11 +104,15 @@ type Checker interface {
 // This is a slice, never a map, specifically so iteration order can never
 // vary — the order here is the order RunChecks returns results in, on every
 // call (must_haves.truths: "a fixed, documented order that does not vary").
-// Order matches the full five-check sequence recorded at the Task 1
-// checkpoint (daemon.reachable, database.unlocked, cert.valid,
-// cert.permissions, policy.access); the first two and the last are added by
-// plan 05, which requires a daemon connection.
+// Order matches the full five-check sequence locked at the 01-04-PLAN.md
+// Task 1 checkpoint: daemon.reachable, database.unlocked, cert.valid,
+// cert.permissions, policy.access. The first two are appended here by plan
+// 05's Task 1; policy.access is appended by an init() in
+// doctor_daemon_checks.go (plan 05's Task 2), since that task's file scope
+// does not include this file — see that init()'s comment.
 var checks = []Checker{
+	daemonReachableChecker{},
+	databaseUnlockedChecker{},
 	certValidChecker{},
 	certPermissionsChecker{},
 }
@@ -106,7 +121,19 @@ var checks = []Checker{
 // CheckResult per check. It never skips a check and never returns a shorter
 // slice than len(checks), even against a bare machine with no config,
 // database, or certificates at all (D-22).
+//
+// It also establishes the single, shared daemon dial + GetStatus round trip
+// that daemon.reachable, database.unlocked, and policy.access all need, so a
+// RunChecks call dials the daemon at most once rather than once per check —
+// see runContext in doctor_daemon_checks.go. The connection is closed before
+// RunChecks returns; no check may retain it past its own Run call.
 func RunChecks(ctx context.Context, opts DoctorOptions) []CheckResult {
+	rc := newRunContext(ctx, opts)
+	if rc.conn != nil {
+		defer func() { _ = rc.conn.Close() }()
+	}
+	opts.runCtx = rc
+
 	results := make([]CheckResult, 0, len(checks))
 	for _, c := range checks {
 		results = append(results, c.Run(ctx, opts))
