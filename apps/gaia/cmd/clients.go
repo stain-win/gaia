@@ -253,7 +253,15 @@ being silently invalidated by a retrying caller.
 
 Registration confers no access on its own. Pass --policy <file> to apply a
 policy in the same call; without it the client has no policy until one is
-set separately with 'gaia policy set'.`,
+set separately with 'gaia policy set'.
+
+Use this when: the normal path for granting an application access — it
+creates the client record AND writes the three-file bundle in one call. It
+requires a running, unlocked daemon and an admin identity.
+
+Use instead: 'gaia certs create-client' when there is no daemon to talk to
+(the offline path); it issues a certificate from the local CA without
+creating a client record.`,
 	Args: cobra.ExactArgs(1), // Enforce that the client name is provided as an argument.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]

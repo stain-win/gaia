@@ -55,7 +55,26 @@ intervenes.
 Configuration values can be overridden from the config file using flags.
 For example:
   gaia start --db-file /var/lib/gaia/data.db
-  gaia start --grpc-port :60051`,
+  gaia start --grpc-port :60051
+
+Use this when: running the daemon for real — a service manager (systemd,
+launchd, Docker, Kubernetes) supervises the process in the foreground. By
+default it comes up locked; pass --passphrase-file (or set
+GAIA_PASSPHRASE_FILE — the flag wins when both are set) for a non-interactive
+unlock, or run 'gaia unlock' separately.
+
+  --unsafe     Local development against a persistent local directory with
+               relaxed passphrase strength. The flag is sticky to the
+               database in both directions — a safe database refuses
+               --unsafe and an unsafe database refuses a safe start — and
+               there is no migration path from an unsafe database to a
+               production one.
+  --ephemeral  Everything lives in memory only and is gone on process exit.
+               Requires --unsafe.
+
+Use instead: 'gaia dev' when initialization and unlock should happen
+automatically instead of as separate steps; 'gaia setup' for an interactive
+first-time walkthrough.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		fmt.Println("Starting Gaia daemon. Press Ctrl+C to stop.")
 

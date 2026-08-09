@@ -42,7 +42,16 @@ initialization and unlock — suitable for local development and CI pipelines.
   • Starts the daemon, auto-unlocks, and optionally seeds secrets from a YAML file
   • Prints the gRPC address and cert paths for connecting
 
-WARNING: NOT for production. Passphrase strength is NOT enforced.`,
+WARNING: NOT for production. Passphrase strength is NOT enforced.
+
+Use this when: the one-command local development loop — it initializes on
+first run, starts the daemon, and unlocks it automatically, all from a
+single command. Safe mode's inline-passphrase refusal (--passphrase-file /
+GAIA_PASSPHRASE_FILE for real installs) does not apply here — dev is always
+unsafe mode.
+
+Use instead: 'gaia start --unsafe' when the initialization and unlock steps
+should stay separate, for example when scripting each step independently.`,
 	RunE: runDev,
 }
 

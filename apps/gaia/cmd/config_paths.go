@@ -35,7 +35,15 @@ currently exists.
 
 This command reports locations only. It never prints file contents or any
 configuration value that could be a secret or a credential. It is safe to
-run before 'gaia init' and does not require a running daemon.`,
+run before 'gaia init' and does not require a running daemon.
+
+Use this when: finding out where this installation keeps its files — and
+which layer (default, config file, environment variable, or flag) chose
+each path. Safe before 'gaia init' and never requires a running daemon.
+
+Use instead: 'gaia doctor' when the question is not just "where" but "is
+it working" — doctor connects to the daemon and validates certificates,
+lock state, and policy access.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, prov, err := config.LoadWithProvenance(cfgFile)
 		if err != nil {
