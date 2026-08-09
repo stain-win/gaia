@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -650,78 +648,55 @@ func runSecurityAudit(cfg *config.Config) error {
 	serverCertPath := filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.ServerCert)
 	clientCertPath := filepath.Join(cfg.TLS.CertsDirectory, "gaia_client.crt")
 
-	// Helper function to check certificate expiry
-	checkCertExpiry := func(certPath, name string) (exists bool, expired bool, expiringSoon bool, expiryDate time.Time) {
-		certPEM, err := os.ReadFile(certPath)
-		if err != nil {
-			return false, false, false, time.Time{}
-		}
-
-		block, _ := pem.Decode(certPEM)
-		if block == nil {
-			return true, false, false, time.Time{}
-		}
-
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return true, false, false, time.Time{}
-		}
-
-		now := time.Now()
-		expired = now.After(cert.NotAfter)
-		expiringSoon = !expired && time.Until(cert.NotAfter) < 30*24*time.Hour
-		return true, expired, expiringSoon, cert.NotAfter
-	}
-
 	// Check CA certificate
-	if exists, expired, expiringSoon, expiryDate := checkCertExpiry(caCertPath, "CA"); !exists {
+	if info, _ := certs.InspectCertificate(caCertPath); !info.Exists {
 		fmt.Println(wizardErrorStyle.Render("✗ CA certificate not found"))
 		issues++
-	} else if expired {
+	} else if info.Expired {
 		fmt.Println(wizardErrorStyle.Render("✗ CA certificate has EXPIRED"))
-		fmt.Printf("  Expired on: %s\n", expiryDate.Format("2006-01-02"))
+		fmt.Printf("  Expired on: %s\n", info.NotAfter.Format("2006-01-02"))
 		issues++
-	} else if expiringSoon {
+	} else if info.ExpiringSoon {
 		fmt.Println(wizardWarningStyle.Render("⚠ CA certificate expires soon"))
-		fmt.Printf("  Expires on: %s (%d days remaining)\n", expiryDate.Format("2006-01-02"), int(time.Until(expiryDate).Hours()/24))
+		fmt.Printf("  Expires on: %s (%d days remaining)\n", info.NotAfter.Format("2006-01-02"), int(time.Until(info.NotAfter).Hours()/24))
 		warnings++
 	} else {
 		fmt.Println(wizardSuccessStyle.Render("✓ CA certificate valid"))
-		fmt.Printf("  Expires on: %s\n", expiryDate.Format("2006-01-02"))
+		fmt.Printf("  Expires on: %s\n", info.NotAfter.Format("2006-01-02"))
 	}
 
 	// Check server certificate
-	if exists, expired, expiringSoon, expiryDate := checkCertExpiry(serverCertPath, "Server"); !exists {
+	if info, _ := certs.InspectCertificate(serverCertPath); !info.Exists {
 		fmt.Println(wizardErrorStyle.Render("✗ Server certificate not found"))
 		issues++
-	} else if expired {
+	} else if info.Expired {
 		fmt.Println(wizardErrorStyle.Render("✗ Server certificate has EXPIRED"))
-		fmt.Printf("  Expired on: %s\n", expiryDate.Format("2006-01-02"))
+		fmt.Printf("  Expired on: %s\n", info.NotAfter.Format("2006-01-02"))
 		issues++
-	} else if expiringSoon {
+	} else if info.ExpiringSoon {
 		fmt.Println(wizardWarningStyle.Render("⚠ Server certificate expires soon"))
-		fmt.Printf("  Expires on: %s (%d days remaining)\n", expiryDate.Format("2006-01-02"), int(time.Until(expiryDate).Hours()/24))
+		fmt.Printf("  Expires on: %s (%d days remaining)\n", info.NotAfter.Format("2006-01-02"), int(time.Until(info.NotAfter).Hours()/24))
 		warnings++
 	} else {
 		fmt.Println(wizardSuccessStyle.Render("✓ Server certificate valid"))
-		fmt.Printf("  Expires on: %s\n", expiryDate.Format("2006-01-02"))
+		fmt.Printf("  Expires on: %s\n", info.NotAfter.Format("2006-01-02"))
 	}
 
 	// Check client certificate
-	if exists, expired, expiringSoon, expiryDate := checkCertExpiry(clientCertPath, "Client"); !exists {
+	if info, _ := certs.InspectCertificate(clientCertPath); !info.Exists {
 		fmt.Println(wizardWarningStyle.Render("⚠ Default client certificate not found"))
 		warnings++
-	} else if expired {
+	} else if info.Expired {
 		fmt.Println(wizardErrorStyle.Render("✗ Client certificate has EXPIRED"))
-		fmt.Printf("  Expired on: %s\n", expiryDate.Format("2006-01-02"))
+		fmt.Printf("  Expired on: %s\n", info.NotAfter.Format("2006-01-02"))
 		issues++
-	} else if expiringSoon {
+	} else if info.ExpiringSoon {
 		fmt.Println(wizardWarningStyle.Render("⚠ Client certificate expires soon"))
-		fmt.Printf("  Expires on: %s (%d days remaining)\n", expiryDate.Format("2006-01-02"), int(time.Until(expiryDate).Hours()/24))
+		fmt.Printf("  Expires on: %s (%d days remaining)\n", info.NotAfter.Format("2006-01-02"), int(time.Until(info.NotAfter).Hours()/24))
 		warnings++
 	} else {
 		fmt.Println(wizardSuccessStyle.Render("✓ Client certificate valid"))
-		fmt.Printf("  Expires on: %s\n", expiryDate.Format("2006-01-02"))
+		fmt.Printf("  Expires on: %s\n", info.NotAfter.Format("2006-01-02"))
 	}
 
 	// Check file permissions (Unix only)

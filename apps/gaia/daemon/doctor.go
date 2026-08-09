@@ -1,0 +1,293 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"runtime"
+
+	"github.com/stain-win/gaia/apps/gaia/certs"
+	"github.com/stain-win/gaia/apps/gaia/config"
+)
+
+// CheckStatus is the verdict a single doctor check reports. There are
+// exactly three verdicts (D-19): a check must never report anything else,
+// and in particular must never report CheckPass for something it could not
+// actually verify — that is this command's single most dangerous possible
+// output (T-04-04).
+type CheckStatus string
+
+const (
+	CheckPass    CheckStatus = "pass"
+	CheckFail    CheckStatus = "fail"
+	CheckSkipped CheckStatus = "skipped"
+)
+
+// Check ids are an immutable, published contract the moment `gaia doctor
+// --json` ships (D-21) — selected at the 01-04-PLAN.md Task 1 checkpoint and
+// recorded verbatim in 01-04-SUMMARY.md. Do not rename; add a new dotted id
+// instead (e.g. a future cert.expiry) if a check needs to split.
+const (
+	CheckIDCertValid       = "cert.valid"
+	CheckIDCertPermissions = "cert.permissions"
+)
+
+// docsURLHost is the base host `remediation.docs_url` is built against.
+// Overridable at build time via ldflags exactly like cmd.version / cmd.
+// gitCommit / cmd.buildDate (see the Makefile's -X flags for the established
+// pattern — e.g. -X 'github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost=
+// https://docs.example.com'). Phase 2 (AGENT-03) owns the final host value
+// once the docs site exists; per the Task 1 checkpoint decision recorded in
+// 01-04-SUMMARY.md, only the HOST may change here — the path shape
+// "/troubleshooting/<check-id>" built by docsURL below is locked.
+var docsURLHost = "https://docs.gaia.dev"
+
+// docsURL builds the immutable-shape remediation URL for a check id. See
+// docsURLHost's comment for what may and may not change.
+func docsURL(checkID string) string {
+	return docsURLHost + "/troubleshooting/" + checkID
+}
+
+// Remediation is the copy-exact fix for a non-passing check: a command a
+// caller can paste without editing, plus a docs URL for more context (D-21).
+// Per T-04-02, Command is assembled only from the check's own id and a
+// filepath-derived path — never from a config value, certificate subject, or
+// --client argument — closing the injected-command path an agent executing
+// doctor's output would otherwise be exposed to.
+type Remediation struct {
+	Command string `json:"command"`
+	DocsURL string `json:"docs_url"`
+}
+
+// CheckResult is the immutable-shape, machine-readable outcome of one check
+// (D-21). Agents branch on ID, never on Message — wording may improve freely
+// without breaking a consumer.
+type CheckResult struct {
+	ID          string       `json:"id"`
+	Status      CheckStatus  `json:"status"`
+	Message     string       `json:"message"`
+	Remediation *Remediation `json:"remediation,omitempty"`
+}
+
+// DoctorOptions carries what a check needs to run: the loaded config (may be
+// nil — checks must handle that honestly and still report a result, D-22),
+// an optional client name for the --client diagnostic mode (D-18), and a
+// context for checks that talk to the daemon (added in plan 05).
+type DoctorOptions struct {
+	Config     *config.Config
+	ClientName string
+	Ctx        context.Context
+}
+
+// Checker is the small internal interface every doctor check implements,
+// mirroring the "-er" action-oriented, small-surface convention of
+// audit.Backend. There is deliberately no exported registration function:
+// the check set is extensible in code but closed as a contract (D-24) — no
+// third-party plugin API.
+type Checker interface {
+	ID() string
+	Run(ctx context.Context, opts DoctorOptions) CheckResult
+}
+
+// checks is the fixed, ordered registry of every check `gaia doctor` runs.
+// This is a slice, never a map, specifically so iteration order can never
+// vary — the order here is the order RunChecks returns results in, on every
+// call (must_haves.truths: "a fixed, documented order that does not vary").
+// Order matches the full five-check sequence recorded at the Task 1
+// checkpoint (daemon.reachable, database.unlocked, cert.valid,
+// cert.permissions, policy.access); the first two and the last are added by
+// plan 05, which requires a daemon connection.
+var checks = []Checker{
+	certValidChecker{},
+	certPermissionsChecker{},
+}
+
+// RunChecks runs every registered check in registry order and returns one
+// CheckResult per check. It never skips a check and never returns a shorter
+// slice than len(checks), even against a bare machine with no config,
+// database, or certificates at all (D-22).
+func RunChecks(ctx context.Context, opts DoctorOptions) []CheckResult {
+	results := make([]CheckResult, 0, len(checks))
+	for _, c := range checks {
+		results = append(results, c.Run(ctx, opts))
+	}
+	return results
+}
+
+// certPaths resolves the caller's own configured client certificate and key
+// paths, falling back to config.NewDefaultConfig()'s platform defaults when
+// cfg is nil or leaves a field empty — doctor must work with no config file
+// on disk at all (D-22). Both paths are returned absolute, since every
+// check message must name the absolute path it inspected (assumption_delta_
+// note, 01-04-PLAN.md).
+func certPaths(cfg *config.Config) (certPath, keyPath string) {
+	defaults := config.NewDefaultConfig()
+	if cfg == nil {
+		cfg = defaults
+	}
+
+	certFile := cfg.GaiaClientCertFile
+	if certFile == "" {
+		certFile = defaults.GaiaClientCertFile
+	}
+	keyFile := cfg.GaiaClientKeyFile
+	if keyFile == "" {
+		keyFile = defaults.GaiaClientKeyFile
+	}
+	certsDir := cfg.TLS.CertsDirectory
+	if certsDir == "" {
+		certsDir = defaults.TLS.CertsDirectory
+	}
+
+	return absPath(filepath.Join(certsDir, certFile)), absPath(filepath.Join(certsDir, keyFile))
+}
+
+// absPath resolves p to an absolute path, falling back to p unchanged if
+// resolution fails (e.g. an unreadable working directory) — a relative
+// message beats no message at all.
+func absPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return abs
+}
+
+// certValidChecker implements the cert.valid check: the caller's client
+// certificate must be present, parse as a valid X.509 certificate, and sit
+// inside its validity window. Presence, parse, and validity are reported
+// under this single id per the Task 1 checkpoint decision — "missing"
+// versus "expired" versus "unparseable" are distinguished by Message and by
+// distinct Remediation.Command values, not by separate ids.
+type certValidChecker struct{}
+
+func (certValidChecker) ID() string { return CheckIDCertValid }
+
+func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
+	certPath, _ := certPaths(opts.Config)
+	return checkCertValid(certPath)
+}
+
+// checkCertValid contains certValidChecker's logic as a standalone function
+// so it is directly unit-testable against an arbitrary path.
+func checkCertValid(certPath string) CheckResult {
+	registerRemediation := &Remediation{
+		Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(certPath)),
+		DocsURL: docsURL(CheckIDCertValid),
+	}
+	reRegisterRemediation := &Remediation{
+		Command: fmt.Sprintf("gaia clients register <name> -o %s --force", filepath.Dir(certPath)),
+		DocsURL: docsURL(CheckIDCertValid),
+	}
+
+	info, err := certs.InspectCertificate(certPath)
+
+	if !info.Exists {
+		return CheckResult{
+			ID:          CheckIDCertValid,
+			Status:      CheckFail,
+			Message:     fmt.Sprintf("no certificate at %s", certPath),
+			Remediation: registerRemediation,
+		}
+	}
+	if !info.Parsed {
+		msg := fmt.Sprintf("certificate at %s could not be parsed", certPath)
+		if err != nil {
+			msg = fmt.Sprintf("%s: %v", msg, err)
+		}
+		return CheckResult{
+			ID:          CheckIDCertValid,
+			Status:      CheckFail,
+			Message:     msg,
+			Remediation: reRegisterRemediation,
+		}
+	}
+	if info.Expired {
+		return CheckResult{
+			ID:          CheckIDCertValid,
+			Status:      CheckFail,
+			Message:     fmt.Sprintf("certificate at %s expired on %s", certPath, info.NotAfter.Format("2006-01-02")),
+			Remediation: reRegisterRemediation,
+		}
+	}
+	if info.ExpiringSoon {
+		// Still valid, so still a pass — this is a report, not a renewal
+		// path (PRODV2-04 is out of this phase's scope per CONTEXT.md
+		// Claude's Discretion).
+		return CheckResult{
+			ID:      CheckIDCertValid,
+			Status:  CheckPass,
+			Message: fmt.Sprintf("certificate at %s is valid but expires soon (%s)", certPath, info.NotAfter.Format("2006-01-02")),
+		}
+	}
+
+	return CheckResult{
+		ID:      CheckIDCertValid,
+		Status:  CheckPass,
+		Message: fmt.Sprintf("certificate at %s is valid until %s", certPath, info.NotAfter.Format("2006-01-02")),
+	}
+}
+
+// certPermissionsChecker implements the cert.permissions check: the
+// caller's client private key must be owner-only (no group/other bits).
+type certPermissionsChecker struct{}
+
+func (certPermissionsChecker) ID() string { return CheckIDCertPermissions }
+
+func (certPermissionsChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
+	_, keyPath := certPaths(opts.Config)
+	return checkCertPermissions(keyPath, runtime.GOOS)
+}
+
+// checkCertPermissions contains certPermissionsChecker's logic as a
+// standalone function taking goos explicitly, so the Windows-skip path is
+// unit-testable without depending on the platform the test actually runs on.
+func checkCertPermissions(keyPath, goos string) CheckResult {
+	if goos == "windows" {
+		// golang/go#70524: os.Chmod cannot express owner-only permissions on
+		// Windows. Reporting pass here would be a false "everything is
+		// fine" — the single most dangerous verdict this command can give
+		// (T-04-04, must_haves.prohibitions, D-10 precedent).
+		return CheckResult{
+			ID:      CheckIDCertPermissions,
+			Status:  CheckSkipped,
+			Message: fmt.Sprintf("permission check skipped for %s: this operating system does not enforce owner-only file modes (golang/go#70524)", keyPath),
+		}
+	}
+
+	// InspectCertificate is reused here purely for its Exists/Mode fields
+	// (see its doc comment) — a private key is not an X.509 certificate, so
+	// the returned err/Parsed=false from a successful read is expected and
+	// irrelevant to a permissions check.
+	info, _ := certs.InspectCertificate(keyPath)
+
+	if !info.Exists {
+		return CheckResult{
+			ID:      CheckIDCertPermissions,
+			Status:  CheckFail,
+			Message: fmt.Sprintf("no key file at %s", keyPath),
+			Remediation: &Remediation{
+				Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(keyPath)),
+				DocsURL: docsURL(CheckIDCertPermissions),
+			},
+		}
+	}
+
+	if info.Mode&0077 != 0 {
+		return CheckResult{
+			ID:      CheckIDCertPermissions,
+			Status:  CheckFail,
+			Message: fmt.Sprintf("key file %s has mode %#o; expected owner-only (0600)", keyPath, info.Mode),
+			Remediation: &Remediation{
+				Command: fmt.Sprintf("chmod 600 %s", keyPath),
+				DocsURL: docsURL(CheckIDCertPermissions),
+			},
+		}
+	}
+
+	return CheckResult{
+		ID:      CheckIDCertPermissions,
+		Status:  CheckPass,
+		Message: fmt.Sprintf("key file %s has mode %#o", keyPath, info.Mode),
+	}
+}
