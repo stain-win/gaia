@@ -2,13 +2,20 @@ package daemon
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"os"
 	"time"
 
+	"github.com/stain-win/gaia/apps/gaia/audit"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/internal/grpcclient"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // reasonDaemonUnreachable is the fixed skip reason every daemon-dependent
@@ -179,4 +186,176 @@ func (databaseUnlockedChecker) Run(ctx context.Context, opts DoctorOptions) Chec
 			Message: fmt.Sprintf("unexpected daemon status %q", rc.status),
 		}
 	}
+}
+
+// CheckIDPolicyAccess is the fifth and final id in the locked five-check
+// registry order (01-04-SUMMARY.md's Task 1 checkpoint decision).
+const CheckIDPolicyAccess = "policy.access"
+
+// init appends policyAccessChecker to the fixed registry declared in
+// doctor.go. This lives here (plan 05 Task 2's file scope) rather than
+// editing doctor.go's checks slice literal a second time; Go runs every
+// package-level var initializer — including doctor.go's `var checks =
+// []Checker{...}` — before any init() func runs, so this append is always
+// applied after the base four-element slice exists, preserving the locked
+// registry order (daemon.reachable, database.unlocked, cert.valid,
+// cert.permissions, policy.access).
+func init() {
+	checks = append(checks, policyAccessChecker{})
+}
+
+// policyAccessChecker implements the policy.access check: does the
+// diagnosed identity's policy grant it the "list" capability.
+//
+// RESEARCH Open Question 1 (dedicated check-access RPC vs. reusing an
+// existing one) resolves here in favor of reuse, but not literally via
+// GaiaClient.ListSecrets as the plan's action text first suggests: neither
+// GaiaClient.ListSecrets nor GaiaAdmin.ListSecrets performs any
+// capability-based authorization check today (verified by reading
+// grpc_service.go and daemon_secrets.go — only GetSecret calls
+// policyStore.CheckPermission). Making ListSecrets capability-aware would be
+// a behavior change to a production, already-shipped RPC affecting every
+// consuming application, not just this diagnostic tool — squarely a Rule 4
+// architectural change this plan's own threat model (T-05-04) does not
+// authorize. mTLS identity-binding compounds this: doctor cannot literally
+// re-authenticate as a --client-named identity without that identity's
+// private key, so a single mechanism had to work for both the default
+// (caller's own identity) and --client cases regardless.
+//
+// GetPolicy is used instead: it is an existing, unmodified, admin-scoped RPC
+// (no new RPC, no new proto field — satisfying the unchanged-RPC-count
+// acceptance criterion) that already exists for exactly this purpose —
+// reading a client's policy document — and, per T-05-03's own
+// no-secret-value constraint, it discloses strictly less than a
+// ListSecrets-based probe would (only capability grants, never namespace or
+// secret names). The probe is still attributed via the diagnostic origin
+// marker exactly as D-23 requires; the marker mechanism is RPC-agnostic. See
+// the plan SUMMARY for the full resolution and the honest boundary of what
+// the marker proves.
+type policyAccessChecker struct{}
+
+func (policyAccessChecker) ID() string { return CheckIDPolicyAccess }
+
+func (policyAccessChecker) Run(ctx context.Context, opts DoctorOptions) CheckResult {
+	rc, cleanup := resolveRunContext(ctx, opts)
+	defer cleanup()
+
+	if rc.dialErr != nil {
+		return CheckResult{
+			ID:      CheckIDPolicyAccess,
+			Status:  CheckSkipped,
+			Message: reasonDaemonUnreachable,
+		}
+	}
+	if rc.status != "unlocked" {
+		return CheckResult{
+			ID:      CheckIDPolicyAccess,
+			Status:  CheckSkipped,
+			Message: fmt.Sprintf("policy access cannot be evaluated: database is %s", rc.status),
+		}
+	}
+
+	identity := opts.ClientName
+	diagnosingCaller := identity == ""
+	if diagnosingCaller {
+		id, err := callerIdentity(opts.Config)
+		if err != nil {
+			return CheckResult{
+				ID:      CheckIDPolicyAccess,
+				Status:  CheckFail,
+				Message: fmt.Sprintf("could not determine the caller's own identity: %v", err),
+				Remediation: &Remediation{
+					Command: "gaia clients register <name> -o <dir>",
+					DocsURL: docsURL(CheckIDPolicyAccess),
+				},
+			}
+		}
+		identity = id
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, runContextDialTimeout)
+	defer cancel()
+	// The diagnostic origin marker is attribution metadata ONLY (D-23). It
+	// is client-supplied and therefore attacker-controllable; the audit
+	// interceptor that reads it (apps/gaia/audit/interceptor.go) never lets
+	// it influence any authorization decision — see audit.OriginDiagnostic's
+	// doc comment for the exact, honest boundary of what this proves.
+	// audit.OriginMetadataKey is the exact "gaia-origin" gRPC metadata key
+	// (see apps/gaia/audit/entry.go) the interceptor reads on the way in.
+	probeCtx = metadata.AppendToOutgoingContext(probeCtx, audit.OriginMetadataKey, audit.OriginDiagnostic)
+
+	resp, err := pb.NewGaiaAdminClient(rc.conn).GetPolicy(probeCtx, &pb.GetPolicyRequest{ClientName: identity})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return CheckResult{
+				ID:      CheckIDPolicyAccess,
+				Status:  CheckFail,
+				Message: fmt.Sprintf("no policy found for %s", identity),
+				Remediation: &Remediation{
+					Command: fmt.Sprintf("gaia policy set %s <policy-file>", identity),
+					DocsURL: docsURL(CheckIDPolicyAccess),
+				},
+			}
+		}
+		return CheckResult{
+			ID:      CheckIDPolicyAccess,
+			Status:  CheckFail,
+			Message: fmt.Sprintf("policy access for %s could not be verified: %v", identity, err),
+		}
+	}
+
+	hasList := false
+	for _, rule := range resp.GetPolicy().GetRules() {
+		for _, capability := range rule.GetCapabilities() {
+			if capability == "list" {
+				hasList = true
+			}
+		}
+	}
+	if !hasList {
+		return CheckResult{
+			ID:      CheckIDPolicyAccess,
+			Status:  CheckFail,
+			Message: fmt.Sprintf("%s has a policy but no rule grants the 'list' capability", identity),
+			Remediation: &Remediation{
+				Command: fmt.Sprintf("gaia policy set %s <policy-file>", identity),
+				DocsURL: docsURL(CheckIDPolicyAccess),
+			},
+		}
+	}
+
+	label := identity
+	if diagnosingCaller {
+		label = identity + " (the caller's own configured identity)"
+	}
+	return CheckResult{
+		ID:      CheckIDPolicyAccess,
+		Status:  CheckPass,
+		Message: fmt.Sprintf("%s is permitted to list secrets", label),
+	}
+}
+
+// callerIdentity reads the Subject Common Name from the caller's own
+// configured client certificate — the same file cert.valid/cert.permissions
+// already inspect via certPaths — so the default (no --client) policy.access
+// diagnosis targets exactly the identity D-18 and the assumption_delta_note
+// specify: resolved from tls.certs_directory plus gaia_client_cert_file /
+// gaia_client_key_file, never from a --client name and never from a
+// register -o bundle destination.
+func callerIdentity(cfg *config.Config) (string, error) {
+	certPath, _ := certPaths(cfg)
+
+	pemBytes, err := os.ReadFile(certPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to read %s: %w", certPath, err)
+	}
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return "", fmt.Errorf("failed to decode PEM block in %s", certPath)
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse certificate %s: %w", certPath, err)
+	}
+	return cert.Subject.CommonName, nil
 }

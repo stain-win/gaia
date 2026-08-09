@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -191,5 +192,36 @@ func TestDoctorCmd_HasJSONAndClientFlags(t *testing.T) {
 	}
 	if !found {
 		t.Error("expected doctorCmd to be registered on rootCmd")
+	}
+}
+
+// TestDoctorCmd_ClientFlagTargetsNamedClient asserts the --client flag's
+// value flows into DoctorOptions.ClientName (D-18), and that the rendered
+// output names the diagnosed identity — matching policy.access's real
+// Message content, which is the mechanism doctor uses to surface which
+// identity (the caller's own, or a named --client) was diagnosed.
+func TestDoctorCmd_ClientFlagTargetsNamedClient(t *testing.T) {
+	opts := buildDoctorOptions(context.Background(), nil, "svc-a")
+
+	if opts.ClientName != "svc-a" {
+		t.Errorf("expected DoctorOptions.ClientName %q, got %q", "svc-a", opts.ClientName)
+	}
+
+	results := []daemon.CheckResult{
+		{ID: "policy.access", Status: daemon.CheckPass, Message: "svc-a is permitted to list secrets"},
+	}
+	var buf bytes.Buffer
+	if err := renderDoctor(&buf, results, false); err != nil {
+		t.Fatalf("renderDoctor: %v", err)
+	}
+	if !strings.Contains(buf.String(), "svc-a") {
+		t.Errorf("expected rendered output to name the diagnosed identity %q, got %q", "svc-a", buf.String())
+	}
+
+	// The default (no --client) case must not silently target the empty
+	// string as if it were a client name.
+	defaultOpts := buildDoctorOptions(context.Background(), nil, "")
+	if defaultOpts.ClientName != "" {
+		t.Errorf("expected empty ClientName with no --client flag, got %q", defaultOpts.ClientName)
 	}
 }

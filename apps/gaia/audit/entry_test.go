@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -100,5 +101,79 @@ func TestEntryTimeIsUTC(t *testing.T) {
 
 	if entry.Time.Location() != time.UTC {
 		t.Errorf("expected UTC time, got %s", entry.Time.Location())
+	}
+}
+
+// TestAuditEntry_OriginRoundTrips asserts the diagnostic origin marker
+// round-trips through entry construction and JSON serialization, and that
+// the JSON field name is "origin" per the Entry.Origin tag.
+func TestAuditEntry_OriginRoundTrips(t *testing.T) {
+	entry := NewRequestEntry("req-1", "/gaia.GaiaAdmin/GetPolicy", "127.0.0.1:12345", Auth{ClientIdentity: "gaia_client"})
+	entry.WithOrigin(OriginDiagnostic)
+
+	if entry.Origin != OriginDiagnostic {
+		t.Fatalf("expected Origin %q, got %q", OriginDiagnostic, entry.Origin)
+	}
+
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	if decoded["origin"] != OriginDiagnostic {
+		t.Errorf("expected serialized field \"origin\" == %q, got %v", OriginDiagnostic, decoded["origin"])
+	}
+
+	var roundTripped Entry
+	if err := json.Unmarshal(data, &roundTripped); err != nil {
+		t.Fatalf("json.Unmarshal into Entry: %v", err)
+	}
+	if roundTripped.Origin != OriginDiagnostic {
+		t.Errorf("expected round-tripped Origin %q, got %q", OriginDiagnostic, roundTripped.Origin)
+	}
+}
+
+// TestAuditEntry_NoMarkerSerializesUnchanged asserts an entry built with no
+// origin marker serializes exactly as it did before this field existed: the
+// "origin" key must be entirely absent (via omitempty), not present with an
+// empty string, so no existing audit consumer sees a new field it does not
+// expect (T-05-07).
+func TestAuditEntry_NoMarkerSerializesUnchanged(t *testing.T) {
+	entry := NewRequestEntry("req-2", "/gaia.GaiaClient/GetSecret", "127.0.0.1:54321", Auth{ClientIdentity: "svc-a"})
+
+	if entry.Origin != "" {
+		t.Fatalf("expected empty Origin by default, got %q", entry.Origin)
+	}
+
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	if _, present := decoded["origin"]; present {
+		t.Errorf("expected no \"origin\" key in serialized output for an unmarked entry, got %v", decoded)
+	}
+}
+
+// TestAuditEntry_OriginSurvivesRedaction asserts RedactEntry's shallow copy
+// preserves the Origin field unchanged — the marker carries no sensitive
+// data and is not a redaction target.
+func TestAuditEntry_OriginSurvivesRedaction(t *testing.T) {
+	entry := NewRequestEntry("req-3", "/gaia.GaiaAdmin/GetPolicy", "127.0.0.1:12345", Auth{ClientIdentity: "gaia_client"})
+	entry.WithOrigin(OriginDiagnostic)
+
+	redactor := NewRedactor("test-hmac-key")
+	redacted := redactor.RedactEntry(entry)
+
+	if redacted.Origin != OriginDiagnostic {
+		t.Errorf("expected Origin to survive redaction as %q, got %q", OriginDiagnostic, redacted.Origin)
 	}
 }

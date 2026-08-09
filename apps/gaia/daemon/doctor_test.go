@@ -2,14 +2,19 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/stain-win/gaia/apps/gaia/audit"
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/internal/grpcclient"
+	"github.com/stain-win/gaia/apps/gaia/policy"
+	pb "github.com/stain-win/gaia/apps/gaia/proto"
 )
 
 // bareConfig returns a Config pointed at an empty temp directory, so every
@@ -375,6 +380,265 @@ func TestDatabaseUnlockedCheck(t *testing.T) {
 
 		if result.Status != CheckPass {
 			t.Errorf("expected pass, got %s: %s", result.Status, result.Message)
+		}
+	})
+}
+
+// startTestDoctorDaemonWithAudit is startTestDoctorDaemon plus a file-backed
+// audit logger enabled for both requests and responses, so
+// TestPolicyAccessCheck's attribution subtest can read back real audit
+// entries and assert on the diagnostic origin marker.
+func startTestDoctorDaemonWithAudit(t *testing.T, passphrase string) (*Daemon, *config.Config, <-chan error, string) {
+	t.Helper()
+
+	tmpDir := t.TempDir()
+	auditPath := filepath.Join(tmpDir, "audit.log")
+
+	cfg := config.NewDefaultConfig()
+	cfg.Daemon.DBFile = filepath.Join(tmpDir, "test_gaia.db")
+	cfg.TLS.CertsDirectory = tmpDir
+	cfg.Daemon.ListenAddr = freeListenAddr(t)
+	cfg.Audit.Enabled = true
+	cfg.Audit.LogRequest = true
+	cfg.Audit.LogResponse = true
+	cfg.Audit.Backends = []config.AuditBackendConfig{{Type: "file", Path: auditPath}}
+
+	d := NewDaemon(cfg)
+	if err := d.InitializeDB(passphrase); err != nil {
+		t.Fatalf("InitializeDB failed: %v", err)
+	}
+
+	createDummyCerts(t, tmpDir)
+	if err := certs.GenerateServerCertificate(cfg, "localhost"); err != nil {
+		t.Fatalf("GenerateServerCertificate failed: %v", err)
+	}
+	if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
+		t.Fatalf("GenerateAdminClientCertificate failed: %v", err)
+	}
+
+	startErr := make(chan error, 1)
+	go func() { startErr <- d.Start(cfg) }()
+	waitForStatus(t, d, "locked", startErr)
+
+	if err := d.UnlockDB(passphrase); err != nil {
+		t.Fatalf("UnlockDB failed: %v", err)
+	}
+	waitForStatus(t, d, "unlocked", startErr)
+
+	return d, cfg, startErr, auditPath
+}
+
+// readAuditEntries parses a JSON-lines audit log file into loosely-typed
+// entries, tolerant of a file that does not exist yet (returns nil, nil).
+func readAuditEntries(t *testing.T, path string) []map[string]any {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		t.Fatalf("failed to read audit log %s: %v", path, err)
+	}
+
+	var entries []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("failed to parse audit log line %q: %v", line, err)
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+// TestPolicyAccessCheck covers every policy.access behavior row: permitted,
+// no policy, policy that denies the capability, unreachable, locked,
+// --client targeting a different identity than the caller's own, and the
+// paired attribution subtest distinguishing a marked diagnostic probe from
+// an unmarked ordinary call in the audit trail.
+func TestPolicyAccessCheck(t *testing.T) {
+	const passphrase = "CorrectTestPassphrase123!"
+
+	t.Run("daemon unreachable reports skipped with reason 'daemon unreachable'", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = tmpDir
+		cfg.Daemon.ListenAddr = freeListenAddr(t)
+		createDummyCerts(t, tmpDir)
+		if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
+			t.Fatalf("GenerateAdminClientCertificate: %v", err)
+		}
+
+		result := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckSkipped {
+			t.Errorf("expected skipped, got %s", result.Status)
+		}
+		if result.Message != reasonDaemonUnreachable {
+			t.Errorf("expected reason %q, got %q", reasonDaemonUnreachable, result.Message)
+		}
+	})
+
+	t.Run("daemon reachable but locked reports skipped naming the locked state", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, passphrase, false)
+		defer stopAndWait(t, d, startErr)
+
+		result := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckSkipped {
+			t.Errorf("expected skipped, got %s: %s", result.Status, result.Message)
+		}
+		if !strings.Contains(result.Message, "locked") {
+			t.Errorf("expected message to name the locked state, got %q", result.Message)
+		}
+	})
+
+	t.Run("caller has no policy at all reports fail naming a remediation", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, passphrase, true)
+		defer stopAndWait(t, d, startErr)
+		// gaia_client (the caller's own identity, per GenerateAdminClientCertificate
+		// above) has no policy set anywhere in this subtest.
+
+		result := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckFail {
+			t.Errorf("expected fail, got %s: %s", result.Status, result.Message)
+		}
+		if !strings.Contains(result.Message, "no policy") {
+			t.Errorf("expected message to state no policy was found, got %q", result.Message)
+		}
+		if result.Remediation == nil || result.Remediation.Command == "" {
+			t.Error("expected a non-empty remediation naming the command that sets a policy")
+		}
+	})
+
+	t.Run("caller has a policy that denies the probe reports fail naming the missing capability", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, passphrase, true)
+		defer stopAndWait(t, d, startErr)
+
+		if err := d.policyStore.SetPolicy(policy.Policy{
+			ClientName: "gaia_client",
+			Rules: []policy.PolicyRule{
+				{Path: "common/*", Capabilities: []policy.Capability{policy.CapabilityRead}},
+			},
+		}); err != nil {
+			t.Fatalf("SetPolicy failed: %v", err)
+		}
+
+		result := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckFail {
+			t.Errorf("expected fail, got %s: %s", result.Status, result.Message)
+		}
+		if !strings.Contains(result.Message, "list") {
+			t.Errorf("expected message to name the missing 'list' capability, got %q", result.Message)
+		}
+	})
+
+	t.Run("caller has a policy permitting list reports pass naming the diagnosed identity", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, passphrase, true)
+		defer stopAndWait(t, d, startErr)
+
+		if err := d.policyStore.SetPolicy(policy.Policy{
+			ClientName: "gaia_client",
+			Rules: []policy.PolicyRule{
+				{Path: "common/*", Capabilities: []policy.Capability{policy.CapabilityRead, policy.CapabilityList}},
+			},
+		}); err != nil {
+			t.Fatalf("SetPolicy failed: %v", err)
+		}
+
+		result := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+
+		if result.Status != CheckPass {
+			t.Errorf("expected pass, got %s: %s", result.Status, result.Message)
+		}
+		if !strings.Contains(result.Message, "gaia_client") {
+			t.Errorf("expected message to name the diagnosed identity, got %q", result.Message)
+		}
+	})
+
+	t.Run("--client targets the named client instead of the caller's own identity", func(t *testing.T) {
+		d, cfg, startErr := startTestDoctorDaemon(t, passphrase, true)
+		defer stopAndWait(t, d, startErr)
+
+		// RegisterClient auto-applies CreateDefaultPolicy, which grants
+		// read+list on common/* and svc-a/* — svc-a should pass without any
+		// explicit SetPolicy call, while gaia_client (the caller's own
+		// identity, untouched in this subtest) has no policy at all.
+		if err := d.RegisterClient("svc-a"); err != nil {
+			t.Fatalf("RegisterClient failed: %v", err)
+		}
+
+		named := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg, ClientName: "svc-a"})
+		if named.Status != CheckPass {
+			t.Errorf("expected --client svc-a to pass, got %s: %s", named.Status, named.Message)
+		}
+		if !strings.Contains(named.Message, "svc-a") {
+			t.Errorf("expected message to name svc-a, got %q", named.Message)
+		}
+
+		self := policyAccessChecker{}.Run(context.Background(), DoctorOptions{Config: cfg})
+		if self.Status != CheckFail {
+			t.Errorf("expected the caller's own identity (no --client) to fail (no policy), got %s: %s", self.Status, self.Message)
+		}
+	})
+
+	t.Run("a marked probe and an unmarked ordinary call are distinguishable in the audit trail", func(t *testing.T) {
+		d, cfg, startErr, auditPath := startTestDoctorDaemonWithAudit(t, passphrase)
+		defer stopAndWait(t, d, startErr)
+
+		if err := d.policyStore.SetPolicy(policy.Policy{
+			ClientName: "gaia_client",
+			Rules: []policy.PolicyRule{
+				{Path: "common/*", Capabilities: []policy.Capability{policy.CapabilityRead, policy.CapabilityList}},
+			},
+		}); err != nil {
+			t.Fatalf("SetPolicy failed: %v", err)
+		}
+
+		// The diagnostic probe: policy.access's own Run, attributed.
+		if result := (policyAccessChecker{}).Run(context.Background(), DoctorOptions{Config: cfg}); result.Status != CheckPass {
+			t.Fatalf("expected the probe itself to pass, got %s: %s", result.Status, result.Message)
+		}
+
+		// An ordinary, unmarked admin call for comparison — no diagnostic
+		// metadata attached, so the interceptor must not mark its entry.
+		conn, err := grpcclient.NewAdminConnection(cfg, nil)
+		if err != nil {
+			t.Fatalf("NewAdminConnection failed: %v", err)
+		}
+		if _, err := pb.NewGaiaAdminClient(conn).GetStatus(context.Background(), &pb.GetStatusRequest{}); err != nil {
+			t.Fatalf("ordinary GetStatus call failed: %v", err)
+		}
+		_ = conn.Close()
+
+		entries := readAuditEntries(t, auditPath)
+		if len(entries) == 0 {
+			t.Fatal("expected at least one audit entry to have been written")
+		}
+
+		var sawMarked, sawUnmarkedOrdinary bool
+		for _, e := range entries {
+			op, _ := e["request"].(map[string]any)["operation"].(string)
+			origin, _ := e["origin"].(string)
+			switch {
+			case strings.HasSuffix(op, "/GetPolicy") && origin == audit.OriginDiagnostic:
+				sawMarked = true
+			case strings.HasSuffix(op, "/GetStatus") && origin == "":
+				sawUnmarkedOrdinary = true
+			}
+		}
+
+		if !sawMarked {
+			t.Errorf("expected at least one GetPolicy audit entry carrying origin=%q, entries: %+v", audit.OriginDiagnostic, entries)
+		}
+		if !sawUnmarkedOrdinary {
+			t.Errorf("expected at least one ordinary GetStatus audit entry with no origin marker, entries: %+v", entries)
 		}
 	})
 }
