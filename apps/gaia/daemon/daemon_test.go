@@ -407,79 +407,110 @@ func TestInitializeDB_SafeMode_StoresDerivationVersion(t *testing.T) {
 	}
 }
 
-// TestStart_SafeDB_RefusesUnsafeFlag verifies a safe DB rejects --unsafe.
-func TestStart_SafeDB_RefusesUnsafeFlag(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test_gaia.db")
-
-	// Initialize as safe
-	cfg := config.NewDefaultConfig()
-	cfg.Daemon.DBFile = dbPath
-	cfg.TLS.CertsDirectory = tmpDir
-
-	d := NewDaemon(cfg)
-	if err := d.InitializeDB("StrongPassphrase123!"); err != nil {
-		t.Fatalf("InitializeDB failed: %v", err)
+// TestUnsafeModeStartMatrix asserts all four rows of the safe/unsafe
+// database start matrix in a single named, table-driven test (ONBRD-07,
+// D-30). This is the CLAUDE.md "Database-Level Unsafe Flag" table, encoded:
+// the sticky flag must refuse a safe database started --unsafe and an
+// unsafe database started safe, while continuing to permit the two matching
+// combinations. Each row is named so a failing subtest states exactly which
+// combination broke, and asserts the boundary in both directions — the two
+// permitting rows are as load-bearing as the two refusing rows, since a
+// regression that rejected everything would still leave a refusal-only test
+// green while breaking every legitimate start.
+//
+// Supersedes the two single-case regression tests this file used to carry
+// for the refusing rows, folded into two of this table's four rows so the
+// boundary is asserted in exactly one place in this file.
+func TestUnsafeModeStartMatrix(t *testing.T) {
+	tests := []struct {
+		name        string
+		dbUnsafe    bool
+		startUnsafe bool
+		wantErr     bool
+		wantErrMsg  string
+	}{
+		{
+			name:        "safe_db_safe_start",
+			dbUnsafe:    false,
+			startUnsafe: false,
+			wantErr:     false,
+		},
+		{
+			name:        "safe_db_unsafe_start",
+			dbUnsafe:    false,
+			startUnsafe: true,
+			wantErr:     true,
+			wantErrMsg:  "database was created without --unsafe and cannot be started in unsafe mode",
+		},
+		{
+			name:        "unsafe_db_safe_start",
+			dbUnsafe:    true,
+			startUnsafe: false,
+			wantErr:     true,
+			wantErrMsg:  "database was created in unsafe mode; you must pass --unsafe to start it",
+		},
+		{
+			name:        "unsafe_db_unsafe_start",
+			dbUnsafe:    true,
+			startUnsafe: true,
+			wantErr:     false,
+		},
 	}
 
-	// Now try to check consistency with unsafe flag set
-	cfg.UnsafeMode = true
-	d2 := NewDaemon(cfg)
-	if err := d2.openDB(); err != nil {
-		t.Fatalf("Failed to open DB: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := d2.db.Close(); err != nil {
-			t.Errorf("Failed to close DB: %v", err)
-		}
-	})
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	err := d2.checkUnsafeModeConsistency()
-	if err == nil {
-		t.Fatal("Expected error when starting safe DB with --unsafe, got nil")
-	}
-	if err.Error() != "database was created without --unsafe and cannot be started in unsafe mode" {
-		t.Errorf("Unexpected error: %v", err)
-	}
-}
+			// Each row gets its own t.TempDir() so rows cannot contaminate
+			// each other and can run with t.Parallel().
+			tmpDir := t.TempDir()
+			dbPath := filepath.Join(tmpDir, "test_gaia.db")
 
-// TestStart_UnsafeDB_RefusesSafeStart verifies an unsafe DB rejects start without --unsafe.
-func TestStart_UnsafeDB_RefusesSafeStart(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test_gaia.db")
+			// Initialize the database with the row's dbUnsafe state. A
+			// strong passphrase always works (unsafe mode only relaxes the
+			// strength check, it doesn't reject a strong one).
+			initCfg := config.NewDefaultConfig()
+			initCfg.Daemon.DBFile = dbPath
+			initCfg.TLS.CertsDirectory = tmpDir
+			initCfg.UnsafeMode = tt.dbUnsafe
 
-	// Initialize as unsafe
-	cfg := config.NewDefaultConfig()
-	cfg.Daemon.DBFile = dbPath
-	cfg.TLS.CertsDirectory = tmpDir
-	cfg.UnsafeMode = true
+			initDaemon := NewDaemon(initCfg)
+			if err := initDaemon.InitializeDB("StrongPassphrase123!"); err != nil {
+				t.Fatalf("%s: InitializeDB failed: %v", tt.name, err)
+			}
 
-	d := NewDaemon(cfg)
-	if err := d.InitializeDB("dev"); err != nil {
-		t.Fatalf("InitializeDB failed: %v", err)
-	}
+			// Open the same database again with the row's startUnsafe state
+			// and run the exact consistency check Start uses.
+			startCfg := config.NewDefaultConfig()
+			startCfg.Daemon.DBFile = dbPath
+			startCfg.TLS.CertsDirectory = tmpDir
+			startCfg.UnsafeMode = tt.startUnsafe
 
-	// Now try to check consistency without unsafe flag
-	cfg2 := config.NewDefaultConfig()
-	cfg2.Daemon.DBFile = dbPath
-	cfg2.TLS.CertsDirectory = tmpDir
+			startDaemon := NewDaemon(startCfg)
+			if err := startDaemon.openDB(); err != nil {
+				t.Fatalf("%s: openDB failed: %v", tt.name, err)
+			}
+			t.Cleanup(func() {
+				if err := startDaemon.db.Close(); err != nil {
+					t.Errorf("%s: failed to close DB: %v", tt.name, err)
+				}
+			})
 
-	d2 := NewDaemon(cfg2)
-	if err := d2.openDB(); err != nil {
-		t.Fatalf("Failed to open DB: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := d2.db.Close(); err != nil {
-			t.Errorf("Failed to close DB: %v", err)
-		}
-	})
-
-	err := d2.checkUnsafeModeConsistency()
-	if err == nil {
-		t.Fatal("Expected error when starting unsafe DB without --unsafe, got nil")
-	}
-	if err.Error() != "database was created in unsafe mode; you must pass --unsafe to start it" {
-		t.Errorf("Unexpected error: %v", err)
+			err := startDaemon.checkUnsafeModeConsistency()
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("%s: expected error, got nil", tt.name)
+				}
+				// Assert against the exact message so a row cannot pass on
+				// the wrong error.
+				if err.Error() != tt.wantErrMsg {
+					t.Errorf("%s: error = %q, want %q", tt.name, err.Error(), tt.wantErrMsg)
+				}
+			} else if err != nil {
+				t.Errorf("%s: expected no error, got: %v", tt.name, err)
+			}
+		})
 	}
 }
 
