@@ -1,0 +1,127 @@
+package cmd
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/stain-win/gaia/apps/gaia/daemon"
+)
+
+var (
+	doctorJSON   bool
+	doctorClient string
+)
+
+// doctorCmd represents the `doctor` command.
+var doctorCmd = &cobra.Command{
+	Use:   "doctor",
+	Short: "Diagnose whether Gaia is correctly set up and reachable",
+	Long: `doctor runs every registered diagnostic check and reports each one as
+exactly one of pass, fail, or skipped, where skipped carries the reason it
+could not run. Non-passing checks carry a copy-exact remediation command and
+a docs link.
+
+doctor is safe to run at any time, including before 'gaia init' — it never
+modifies state. With no database, no config file, and no certificates at
+all, it still reports every check id with an honest verdict.
+
+Use --client <name> to diagnose a named client's policy access instead of
+the caller's own configured identity.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		cfg := gaiaDaemon.GetConfig()
+		opts := daemon.DoctorOptions{
+			Config:     cfg,
+			ClientName: doctorClient,
+			Ctx:        ctx,
+		}
+
+		results := daemon.RunChecks(ctx, opts)
+
+		if err := renderDoctor(os.Stdout, results, doctorJSON); err != nil {
+			return fmt.Errorf("failed to render doctor output: %w", err)
+		}
+
+		// A failing check is a diagnostic verdict, not a command failure.
+		// root.go's Execute() maps any non-nil RunE error to exit 1, so the
+		// exit code is computed from the aggregated results and set
+		// explicitly here instead — see doctorExitCode's doc comment.
+		os.Exit(doctorExitCode(results))
+		return nil
+	},
+}
+
+// doctorOutput is the --json top-level shape for `gaia doctor --json`: a
+// single object carrying the results array and nothing else, so the output
+// pipes cleanly into `jq .` with nothing else on stdout (D-21, ONBRD-04).
+type doctorOutput struct {
+	Results []daemon.CheckResult `json:"results"`
+}
+
+// renderDoctor writes results to w as either the human table or a single
+// JSON document, depending on asJSON. It is a plain function over an
+// io.Writer (not tied to os.Stdout) so it is unit-testable with a
+// bytes.Buffer, without spawning a process.
+func renderDoctor(w io.Writer, results []daemon.CheckResult, asJSON bool) error {
+	if asJSON {
+		return emitJSON(w, doctorOutput{Results: results})
+	}
+
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	for _, r := range results {
+		// Print the id, never only prose — the ids are the machine-facing
+		// contract, and printing them in the human view is what lets a
+		// person and an agent talk about the same check (D-21).
+		if _, err := fmt.Fprintf(tw, "%s\t%s\t%s\n", statusMarker(r.Status), r.ID, r.Message); err != nil {
+			return err
+		}
+		if r.Status != daemon.CheckPass && r.Remediation != nil {
+			// Remediation on its own indented line so it can be copied
+			// verbatim, with no marker/id prefix to strip first.
+			if _, err := fmt.Fprintf(tw, "\t\t  %s\n", r.Remediation.Command); err != nil {
+				return err
+			}
+		}
+	}
+	return tw.Flush()
+}
+
+// statusMarker returns a short, unambiguous marker for a check's status in
+// the human table.
+func statusMarker(status daemon.CheckStatus) string {
+	switch status {
+	case daemon.CheckPass:
+		return "[pass]"
+	case daemon.CheckFail:
+		return "[fail]"
+	case daemon.CheckSkipped:
+		return "[skip]"
+	default:
+		return "[" + string(status) + "]"
+	}
+}
+
+// doctorExitCode returns 1 when any result's status is fail, 0 otherwise. A
+// skipped result never contributes to a failure (D-20) — skipped alone
+// never fails the run.
+func doctorExitCode(results []daemon.CheckResult) int {
+	for _, r := range results {
+		if r.Status == daemon.CheckFail {
+			return 1
+		}
+	}
+	return 0
+}
+
+func init() {
+	rootCmd.AddCommand(doctorCmd)
+	doctorCmd.Flags().BoolVar(&doctorJSON, "json", false, "Emit machine-readable JSON output: {results: [{id, status, message, remediation: {command, docs_url}}]}")
+	doctorCmd.Flags().StringVar(&doctorClient, "client", "", "Diagnose this client's policy access instead of the caller's own configured identity")
+}
