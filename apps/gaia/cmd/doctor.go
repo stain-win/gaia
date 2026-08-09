@@ -32,7 +32,14 @@ modifies state. With no database, no config file, and no certificates at
 all, it still reports every check id with an honest verdict.
 
 Use --client <name> to diagnose a named client's policy access instead of
-the caller's own configured identity.`,
+the caller's own configured identity.
+
+Use this when: diagnosing why something is not working, or confirming a
+fresh install is healthy. Safe to run at any time, including before 'gaia
+init' — it never modifies state.
+
+Use instead: 'gaia config paths' when only the resolved file locations are
+needed, with no live checks against a running daemon.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

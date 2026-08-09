@@ -77,6 +77,14 @@ This wizard will:
   • Check for updates
 
 Perfect for first-time users or when setting up Gaia on a new system.
+
+Use this when: a human is at a terminal and wants to be walked through
+setup step by step.
+
+Use instead: setup is NOT the path for an unattended agent or a CI job — it
+requires interactive prompts. Use 'gaia init' followed by
+'gaia start --passphrase-file' instead; both accept a passphrase file and
+never block waiting for terminal input.
 `,
 	RunE: runSetup,
 }

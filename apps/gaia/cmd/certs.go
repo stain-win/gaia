@@ -94,8 +94,21 @@ var createServerCmd = &cobra.Command{
 var createClientCmd = &cobra.Command{
 	Use:   "create-client [client-name]",
 	Short: "Create a new client certificate signed by the CA",
-	Long:  `Creates a new client certificate and private key.\n\nThis command requires that a CA has already been created (ca.crt and ca.key).\nIt will use the CA to sign a new certificate for the specified client name.\nThis is useful for creating generic or administrative client certificates that\nare not managed by the 'gaia clients register' command.`,
-	Args:  cobra.ExactArgs(1),
+	Long: `Creates a new client certificate and private key, without contacting a
+running daemon and without creating a client record in the daemon's
+database. This command requires that a CA has already been created locally
+(ca.crt and ca.key). It will use the CA to sign a new certificate for the
+specified client name.
+
+Use this when: the offline path — issuing a certificate from the local CA
+when there is no running daemon to talk to. The resulting identity is NOT
+registered with the daemon and has no policy, since registration only
+happens through the daemon's RegisterClient call.
+
+Use instead: 'gaia clients register' is the normal path — it requires a
+running, unlocked daemon, but in exchange it creates the client record AND
+writes the complete mTLS bundle (ca.crt, cert, key) in a single call.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := getCertsConfig(cmd)
 		if err != nil {

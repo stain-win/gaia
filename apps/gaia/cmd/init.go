@@ -61,6 +61,16 @@ This is a one-time operation that:
   • Sets up the necessary directory structure
 
 Once initialized, this command will not run again unless the database file is deleted.
+
+Use this when: setting up a real installation for the first time. init
+creates the database and derives the master key. It accepts
+--passphrase-file (or GAIA_PASSPHRASE_FILE) for non-interactive use; in safe
+mode an inline GAIA_PASSPHRASE environment variable is refused — pass a
+passphrase file instead.
+
+Use instead: 'gaia setup' for a guided interactive walkthrough with more
+hand-holding; 'gaia dev' for a throwaway local instance that also generates
+certificates and starts the daemon automatically.
 `,
 	RunE: runInit,
 }

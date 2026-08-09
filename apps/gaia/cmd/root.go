@@ -26,7 +26,22 @@ var rootCmd = &cobra.Command{
 	Use:   "gaia",
 	Short: "Gaia is a secure runtime context daemon for web applications.",
 	Long: `Gaia is a daemon that securely stores and provides runtime context and
-credentials to web applications running on the same server.`,
+credentials to web applications running on the same server.
+
+Use this when: you are not sure which gaia subcommand fits your situation.
+Match your situation to a row below — each command's own --help expands on
+the details.
+
+  Situation                                           Command
+  ---------------------------------------------------  --------------------------------
+  Setting up a real installation for the first time    gaia init
+  Running Gaia locally while developing                 gaia dev
+  Starting Gaia unattended in a container or systemd    gaia start --passphrase-file
+  Being walked through setup interactively              gaia setup
+  Diagnosing a broken installation                      gaia doctor
+
+Use instead: any subcommand's own --help (e.g. "gaia init --help") for that
+command's full "Use this when:" / "Use instead:" guidance.`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// If no explicit --config flag, check for a local gaia-config.yaml in the
 		// current working directory first (written by "gaia setup --unsafe").

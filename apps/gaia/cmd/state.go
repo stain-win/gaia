@@ -20,7 +20,15 @@ var lockCmd = &cobra.Command{
 
 Once locked, the daemon will no longer serve secrets to clients until it is
 unlocked again with the master passphrase. This is a crucial security measure
-to take before performing maintenance or if a potential threat is detected.`,
+to take before performing maintenance or if a potential threat is detected.
+
+Use this when: immediately revoking in-memory access to secrets on a
+running daemon — before maintenance, or in response to a suspected
+compromise.
+
+Use instead: to unlock again afterward, use 'gaia unlock' interactively, or
+the --passphrase-file / GAIA_PASSPHRASE_FILE mechanism on 'gaia start' for
+the unattended path this locks against.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -53,7 +61,15 @@ var unlockCmd = &cobra.Command{
 	Long: `Sends the master passphrase to the running Gaia daemon to unlock its storage.
 
 The daemon must be unlocked before it can serve secrets to clients. You will be
-prompted to enter the master passphrase securely.`,
+prompted to enter the master passphrase securely.
+
+Use this when: the daemon is already running and locked, and a human or
+script needs to unlock it interactively or via --passphrase-file /
+GAIA_PASSPHRASE_FILE after the fact.
+
+Use instead: for an unattended start that never needs a separate unlock
+step, pass --passphrase-file (or set GAIA_PASSPHRASE_FILE) to 'gaia start'
+directly — the daemon self-unlocks before it ever binds a listener.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg := gaiaDaemon.GetConfig()
 
