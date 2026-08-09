@@ -242,29 +242,13 @@ func Save(cfg *Config, path string) (string, error) {
 	return path, nil
 }
 
-// Load reads the configuration from the specified path or the default path if empty.
+// Load reads the configuration from the specified path or the default path
+// if empty. It is a thin wrapper around LoadWithProvenance (paths.go) that
+// discards the provenance — LoadWithProvenance is the single resolution
+// implementation both share, so the two can never drift apart.
 func Load(path string) (*Config, error) {
-	cfg := NewDefaultConfig()
-
-	if path == "" {
-		var err error
-		path, err = getDefaultConfigPath()
-		if err != nil {
-			return nil, err // This would be an error like "home directory not found"
-		}
-	}
-
-	if _, err := os.Stat(path); err == nil {
-		if err := loadConfigFromFile(path, cfg); err != nil {
-			return nil, err
-		}
-	} else if !os.IsNotExist(err) {
-		return nil, err
-	}
-
-	loadConfigFromEnv(cfg)
-
-	return cfg, nil
+	cfg, _, err := LoadWithProvenance(path)
+	return cfg, err
 }
 
 // getDefaultConfigPath returns the OS-specific path for the config file.
@@ -291,8 +275,12 @@ func getDefaultConfigPath() (string, error) {
 	return path, nil
 }
 
-// loadConfigFromFile reads the configuration from the specified file path and unmarshal it into the Config struct.
-func loadConfigFromFile(path string, cfg *Config) error {
+// loadConfigFromFile reads the configuration from the specified file path
+// and unmarshal it into the Config struct. When prov is non-nil, each field
+// this call actually sets (new-format or legacy-format) is upgraded to
+// SourceConfigFile — the only place that decides this, so ResolvedPaths'
+// reported provenance can never drift from what was actually applied.
+func loadConfigFromFile(path string, cfg *Config, prov *Provenance) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("failed to read config file '%s': %w", path, err)
@@ -303,12 +291,32 @@ func loadConfigFromFile(path string, cfg *Config) error {
 		return fmt.Errorf("failed to unmarshal config from file '%s': %w", path, err)
 	}
 
+	if prov != nil {
+		// yaml.Unmarshal only overwrites fields actually present in the
+		// document, leaving cfg's pre-existing defaults for everything
+		// else — so unmarshalling the same bytes into a zero-value probe
+		// (no defaults to mask presence) tells us exactly which fields the
+		// file itself set.
+		var probe Config
+		if perr := yaml.Unmarshal(data, &probe); perr == nil {
+			if probe.Daemon.DBFile != "" {
+				prov.DBFile = SourceConfigFile
+			}
+			if probe.TLS.CertsDirectory != "" {
+				prov.CertsDirectory = SourceConfigFile
+			}
+			if probe.Log.FilePath != "" {
+				prov.LogFile = SourceConfigFile
+			}
+		}
+	}
+
 	// Check if we loaded any meaningful nested config
 	// If not, try legacy flat format for backwards compatibility
 	if cfg.Daemon.ListenAddr == "" || cfg.Daemon.ListenAddr == "127.0.0.1:50051" {
 		var legacy legacyConfig
 		if err := yaml.Unmarshal(data, &legacy); err == nil {
-			applyLegacyConfig(&legacy, cfg)
+			applyLegacyConfig(&legacy, cfg, prov)
 		}
 	}
 
@@ -331,16 +339,24 @@ type legacyConfig struct {
 	CertExpiryDays      int    `yaml:"cert_expiry_days"`
 }
 
-// applyLegacyConfig migrates legacy config values to the new nested format
-func applyLegacyConfig(legacy *legacyConfig, cfg *Config) {
+// applyLegacyConfig migrates legacy config values to the new nested format.
+// When prov is non-nil, DBFile and CertsDirectory are upgraded to
+// SourceConfigFile when the legacy document actually sets them.
+func applyLegacyConfig(legacy *legacyConfig, cfg *Config, prov *Provenance) {
 	if legacy.GRPCPort != "" {
 		cfg.Daemon.ListenAddr = "0.0.0.0:" + legacy.GRPCPort
 	}
 	if legacy.DBFile != "" {
 		cfg.Daemon.DBFile = legacy.DBFile
+		if prov != nil {
+			prov.DBFile = SourceConfigFile
+		}
 	}
 	if legacy.CertsDirectory != "" {
 		cfg.TLS.CertsDirectory = legacy.CertsDirectory
+		if prov != nil {
+			prov.CertsDirectory = SourceConfigFile
+		}
 	}
 	if legacy.CACertFile != "" {
 		cfg.TLS.CACert = legacy.CACertFile
@@ -372,15 +388,22 @@ func applyLegacyConfig(legacy *legacyConfig, cfg *Config) {
 	}
 }
 
-// loadConfigFromEnv populates the Config struct with values from environment variables.
-// Environment variables take precedence over config file settings.
-func loadConfigFromEnv(cfg *Config) {
+// loadConfigFromEnv populates the Config struct with values from environment
+// variables. Environment variables take precedence over config file
+// settings. When prov is non-nil, each field a GAIA_* variable actually sets
+// is upgraded to SourceEnv. This reads exactly the same seven GAIA_
+// variables as before this field was added — no eighth variable, ever
+// (D-27, RESEARCH Pitfall 5).
+func loadConfigFromEnv(cfg *Config, prov *Provenance) {
 	// Daemon configuration
 	if listenAddr := os.Getenv("GAIA_LISTEN_ADDR"); listenAddr != "" {
 		cfg.Daemon.ListenAddr = listenAddr
 	}
 	if dbFile := os.Getenv("GAIA_DB_FILE"); dbFile != "" {
 		cfg.Daemon.DBFile = dbFile
+		if prov != nil {
+			prov.DBFile = SourceEnv
+		}
 	}
 	if timeout := os.Getenv("GAIA_DAEMON_TIMEOUT"); timeout != "" {
 		if d, err := time.ParseDuration(timeout); err == nil {
@@ -391,6 +414,9 @@ func loadConfigFromEnv(cfg *Config) {
 	// Log configuration
 	if logFile := os.Getenv("GAIA_LOG_FILE"); logFile != "" {
 		cfg.Log.FilePath = logFile
+		if prov != nil {
+			prov.LogFile = SourceEnv
+		}
 	}
 	if logLevel := os.Getenv("GAIA_LOG_LEVEL"); logLevel != "" {
 		cfg.Log.Level = logLevel
@@ -399,6 +425,9 @@ func loadConfigFromEnv(cfg *Config) {
 	// TLS configuration
 	if certsDir := os.Getenv("GAIA_CERTS_DIR"); certsDir != "" {
 		cfg.TLS.CertsDirectory = certsDir
+		if prov != nil {
+			prov.CertsDirectory = SourceEnv
+		}
 	}
 
 	// Client timeouts
