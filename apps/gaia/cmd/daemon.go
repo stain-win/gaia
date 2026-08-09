@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -12,19 +13,28 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
+	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
 	gaialog "github.com/stain-win/gaia/apps/gaia/log"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
 )
 
 const DaemonStopTimeout = 5 * time.Second
 
+// ExitCodeUnlockFailed is returned by `gaia start` when a non-interactive unlock
+// via --passphrase-file / GAIA_PASSPHRASE_FILE fails (wrong passphrase, loose file
+// permissions, or a missing file). It is distinct from a generic exit 1 so an
+// orchestrator (systemd, Docker, Kubernetes) can tell "won't unlock" apart from any
+// other startup failure rather than seeing an identical crash loop (D-16).
+const ExitCodeUnlockFailed = 3
+
 var (
-	grpcPort      string
-	dbFile        string
-	certsDir      string
-	unsafeMode    bool
-	unsafeDir     string
-	ephemeralMode bool
+	grpcPort       string
+	dbFile         string
+	certsDir       string
+	unsafeMode     bool
+	unsafeDir      string
+	ephemeralMode  bool
+	passphraseFile string
 )
 
 // startCmd is the Cobra command for `gaia start`.
@@ -88,6 +98,22 @@ For example:
 			}
 		}
 
+		// Resolve the non-interactive-unlock passphrase file path with
+		// flag-wins-over-env precedence (D-17). The secret itself never enters
+		// the environment or argv — only this path does, and a path is not
+		// sensitive.
+		resolvedPassphraseFile := passphraseFile
+		if resolvedPassphraseFile == "" {
+			resolvedPassphraseFile = os.Getenv("GAIA_PASSPHRASE_FILE")
+		}
+		if resolvedPassphraseFile != "" {
+			absPath, err := filepath.Abs(resolvedPassphraseFile)
+			if err != nil {
+				return fmt.Errorf("failed to resolve --passphrase-file path: %w", err)
+			}
+			cfg.PassphraseFile = absPath
+		}
+
 		// Re-create daemon with updated config
 		gaiaDaemon = daemon.NewDaemon(cfg)
 
@@ -107,6 +133,15 @@ For example:
 		}
 
 		if err != nil {
+			// A failed non-interactive unlock gets a distinct exit code so an
+			// orchestrator can tell "won't unlock" apart from any other startup
+			// failure instead of seeing a generic exit 1 (D-16).
+			if errors.Is(err, gaiaerrors.ErrInvalidPassphrase) ||
+				errors.Is(err, gaiaerrors.ErrPassphraseFilePermissions) ||
+				errors.Is(err, gaiaerrors.ErrPassphraseFileMissing) {
+				fmt.Fprintf(os.Stderr, "daemon failed to start: %v\n", err)
+				os.Exit(ExitCodeUnlockFailed)
+			}
 			return fmt.Errorf("daemon failed to start: %w", err)
 		}
 		return nil
@@ -317,4 +352,5 @@ func init() {
 	startCmd.Flags().BoolVar(&unsafeMode, "unsafe", false, "Run in unsafe local dev mode (relaxed passphrase, local directory)")
 	startCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
 	startCmd.Flags().BoolVar(&ephemeralMode, "ephemeral", false, "Run in ephemeral mode: all data is in-memory only and lost on exit (requires --unsafe)")
+	startCmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", "Path to a file holding the master passphrase, for non-interactive unlock (or set GAIA_PASSPHRASE_FILE)")
 }

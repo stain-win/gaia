@@ -13,12 +13,14 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
+	"github.com/stain-win/gaia/apps/gaia/internal/secutil"
 )
 
 var (
-	autoGenCerts   bool
-	skipCerts      bool
-	initUnsafeMode bool
+	autoGenCerts       bool
+	skipCerts          bool
+	initUnsafeMode     bool
+	initPassphraseFile string
 )
 
 var (
@@ -97,12 +99,20 @@ func runInit(_ *cobra.Command, _ []string) error {
 	fmt.Println(stepStyle.Render("Step 1/3: Master Passphrase Setup"))
 	fmt.Println()
 
-	passphrase, err := promptForPassphrase(cfg.UnsafeMode)
+	passphraseBytes, err := resolvePassphraseSource(cfg, initPassphraseFile, func() ([]byte, error) {
+		s, err := promptForPassphrase(cfg.UnsafeMode)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(s), nil
+	})
 	if err != nil {
 		fmt.Println()
 		fmt.Println(warningStyle.Render("Initialization cancelled."))
 		return err
 	}
+	defer secutil.WipeBytes(passphraseBytes)
+	passphrase := string(passphraseBytes)
 
 	// Step 2: Certificate setup
 	fmt.Println()
@@ -139,25 +149,11 @@ func runInit(_ *cobra.Command, _ []string) error {
 	return nil
 }
 
+// promptForPassphrase interactively prompts for and confirms a new master
+// passphrase. Reading from GAIA_PASSPHRASE / GAIA_PASSPHRASE_FILE happens one
+// layer up in resolvePassphraseSource (D-13, D-14); this function is only the
+// interactive fallback.
 func promptForPassphrase(unsafeMode bool) (string, error) {
-	if envPass := os.Getenv("GAIA_PASSPHRASE"); envPass != "" {
-		// IMPORTANT: Clear the environment variable immediately so it doesn't linger
-		// in the process environment block or leak to child processes.
-		_ = os.Unsetenv("GAIA_PASSPHRASE")
-
-		fmt.Println("Using master passphrase from GAIA_PASSPHRASE environment variable.")
-		// Validate passphrase strength (skip in unsafe mode)
-		if !unsafeMode {
-			if len(envPass) < 8 {
-				return "", errors.New("passphrase from env var must be at least 8 characters")
-			}
-			if _, err := encrypt.ValidatePassword(envPass); err != nil {
-				return "", fmt.Errorf("weak passphrase in env var: %v", err)
-			}
-		}
-		return envPass, nil
-	}
-
 	var passphrase string
 	var passphraseConfirm string
 
@@ -426,4 +422,5 @@ func init() {
 	initCmd.Flags().BoolVar(&skipCerts, "skip-certs", false, "Skip certificate generation entirely")
 	initCmd.Flags().BoolVar(&initUnsafeMode, "unsafe", false, "Initialize in unsafe local dev mode (relaxed passphrase)")
 	initCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
+	initCmd.Flags().StringVar(&initPassphraseFile, "passphrase-file", "", "Path to a file holding the master passphrase (or set GAIA_PASSPHRASE_FILE)")
 }

@@ -89,6 +89,27 @@ func (d *Daemon) Start(cfg *config.Config) error {
 		d.auditLogger = audit.NoopLogger()
 	}
 
+	// Self-unlock from a passphrase file if one is configured (D-11). This runs
+	// after the audit logger is initialized, so both a successful and a failed
+	// non-interactive unlock can be audited (T-01-07) — the plan's originally
+	// specified placement (before initAuditLogger) could not audit-log the event
+	// since d.auditLogger would not exist yet, so the hook moved here per this
+	// plan's own fallback instruction. It still runs before any gRPC listener is
+	// bound (RESEARCH Pitfall 2, T-01-05): a daemon that could not verify its
+	// passphrase must never accept a connection.
+	selfUnlocked := false
+	if !d.ephemeralMode && d.config.PassphraseFile != "" {
+		if err := d.selfUnlockFromPassphraseFile(); err != nil {
+			d.auditLogger.Log(audit.NewResponseEntry("", "self-unlock", "", audit.Auth{ClientIdentity: "daemon", ClientType: "system"}, false, 0).WithError(err.Error(), ""))
+			_ = d.db.Close()
+			d.db = nil
+			d.status = StatusStopped
+			return err
+		}
+		selfUnlocked = true
+		d.auditLogger.Log(audit.NewResponseEntry("", "self-unlock", "", audit.Auth{ClientIdentity: "daemon", ClientType: "system"}, true, 0))
+	}
+
 	// Create audit interceptor
 	auditInterceptor := audit.NewInterceptor(d.auditLogger)
 
@@ -122,8 +143,9 @@ func (d *Daemon) Start(cfg *config.Config) error {
 	}
 
 	d.status = StatusRunning
-	// Ephemeral mode starts fully unlocked; safe/unsafe modes start locked.
-	d.isLocked = !d.ephemeralMode
+	// Ephemeral mode starts fully unlocked; safe/unsafe modes start locked unless a
+	// self-unlock from a passphrase file already succeeded above (D-11).
+	d.isLocked = !d.ephemeralMode && !selfUnlocked
 
 	gaialog.Get().Info("Gaia daemon started successfully", "address", d.config.Daemon.ListenAddr)
 

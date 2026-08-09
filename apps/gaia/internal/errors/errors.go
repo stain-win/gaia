@@ -28,6 +28,17 @@ var (
 	ErrNoPeerCertificates      = errors.New("no peer certificates found")
 	ErrPermissionDenied        = errors.New("permission denied")
 	ErrPassphraseSameAsCurrent = errors.New("new passphrase must be different from current")
+
+	// ErrPassphraseFileMissing indicates a configured passphrase file does not exist.
+	ErrPassphraseFileMissing = errors.New("passphrase file not found")
+	// ErrPassphraseFilePermissions indicates a passphrase file is readable by more
+	// than its owner (mode must be 0600 or 0400). This check has no override: see
+	// the must_haves.prohibitions entry in 01-01-PLAN.md (D-12).
+	ErrPassphraseFilePermissions = errors.New("passphrase file has overly permissive mode")
+	// ErrInlinePassphraseNotAllowed indicates an inline GAIA_PASSPHRASE environment
+	// variable was rejected in safe mode because it is visible in `docker inspect`,
+	// `/proc/<pid>/environ`, and systemd `Environment=` (D-13, D-14).
+	ErrInlinePassphraseNotAllowed = errors.New("inline GAIA_PASSPHRASE is not allowed in safe mode")
 )
 
 // ValidationError represents a validation failure with detailed context.
