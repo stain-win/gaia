@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"syscall"
 	"time"
 
@@ -44,6 +43,9 @@ to take before performing maintenance or if a potential threat is detected.`,
 	},
 }
 
+// unlockPassphraseFile is bound to unlockCmd's --passphrase-file flag.
+var unlockPassphraseFile string
+
 // unlockCmd represents the `unlock` command.
 var unlockCmd = &cobra.Command{
 	Use:   "unlock",
@@ -53,23 +55,19 @@ var unlockCmd = &cobra.Command{
 The daemon must be unlocked before it can serve secrets to clients. You will be
 prompted to enter the master passphrase securely.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var passphrase []byte
-		var err error
+		cfg := gaiaDaemon.GetConfig()
 
-		if envPass := os.Getenv("GAIA_PASSPHRASE"); envPass != "" {
-			// IMPORTANT: Clear the environment variable immediately so it doesn't linger
-			// in the process environment block or leak to child processes.
-			_ = os.Unsetenv("GAIA_PASSPHRASE")
-
-			fmt.Println("Using master passphrase from GAIA_PASSPHRASE environment variable.")
-			passphrase = []byte(envPass)
-		} else {
+		passphrase, err := resolvePassphraseSource(cfg, unlockPassphraseFile, func() ([]byte, error) {
 			fmt.Print("Enter master passphrase: ")
-			passphrase, err = term.ReadPassword(int(syscall.Stdin))
+			pw, err := term.ReadPassword(int(syscall.Stdin))
 			if err != nil {
-				return fmt.Errorf("failed to read passphrase: %w", err)
+				return nil, fmt.Errorf("failed to read passphrase: %w", err)
 			}
 			fmt.Println() // Newline after password input
+			return pw, nil
+		})
+		if err != nil {
+			return err
 		}
 
 		// Ensure passphrase is wiped from memory when function exits
@@ -78,7 +76,6 @@ prompted to enter the master passphrase securely.`,
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		cfg := gaiaDaemon.GetConfig()
 		conn, err := getClientConn(cfg)
 		if err != nil {
 			return fmt.Errorf("could not connect to daemon: %w", err)
@@ -94,4 +91,8 @@ prompted to enter the master passphrase securely.`,
 		fmt.Println("Daemon unlocked successfully.")
 		return nil
 	},
+}
+
+func init() {
+	unlockCmd.Flags().StringVar(&unlockPassphraseFile, "passphrase-file", "", "Path to a file holding the master passphrase (or set GAIA_PASSPHRASE_FILE)")
 }
