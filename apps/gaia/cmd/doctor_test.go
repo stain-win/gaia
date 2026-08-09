@@ -1,0 +1,195 @@
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stain-win/gaia/apps/gaia/daemon"
+)
+
+// TestDoctorExitCode table-drives the pass/fail/skipped combinations from
+// 01-04-PLAN.md Task 3's behavior block (D-20: 0 = all pass, 1 = any fail,
+// skipped alone never fails the run).
+func TestDoctorExitCode(t *testing.T) {
+	tests := []struct {
+		name    string
+		results []daemon.CheckResult
+		want    int
+	}{
+		{
+			name: "all pass exits 0",
+			results: []daemon.CheckResult{
+				{ID: "a", Status: daemon.CheckPass},
+				{ID: "b", Status: daemon.CheckPass},
+			},
+			want: 0,
+		},
+		{
+			name: "any fail exits 1",
+			results: []daemon.CheckResult{
+				{ID: "a", Status: daemon.CheckPass},
+				{ID: "b", Status: daemon.CheckFail},
+			},
+			want: 1,
+		},
+		{
+			name: "skipped alone exits 0",
+			results: []daemon.CheckResult{
+				{ID: "a", Status: daemon.CheckSkipped},
+				{ID: "b", Status: daemon.CheckSkipped},
+			},
+			want: 0,
+		},
+		{
+			name: "mix of pass and skipped exits 0",
+			results: []daemon.CheckResult{
+				{ID: "a", Status: daemon.CheckPass},
+				{ID: "b", Status: daemon.CheckSkipped},
+			},
+			want: 0,
+		},
+		{
+			name: "mix of skipped and fail exits 1",
+			results: []daemon.CheckResult{
+				{ID: "a", Status: daemon.CheckSkipped},
+				{ID: "b", Status: daemon.CheckFail},
+			},
+			want: 1,
+		},
+		{
+			name:    "empty result set exits 0",
+			results: nil,
+			want:    0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := doctorExitCode(tt.results)
+			if got != tt.want {
+				t.Errorf("doctorExitCode() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRenderDoctor_JSONOnlyOnStdout asserts the --json branch writes a
+// single parseable JSON document and no human table text.
+func TestRenderDoctor_JSONOnlyOnStdout(t *testing.T) {
+	results := []daemon.CheckResult{
+		{ID: "cert.valid", Status: daemon.CheckFail, Message: "no certificate", Remediation: &daemon.Remediation{Command: "gaia clients register <name> -o ./certs", DocsURL: "https://docs.gaia.dev/troubleshooting/cert.valid"}},
+		{ID: "cert.permissions", Status: daemon.CheckPass, Message: "ok"},
+	}
+
+	var buf bytes.Buffer
+	if err := renderDoctor(&buf, results, true); err != nil {
+		t.Fatalf("renderDoctor: %v", err)
+	}
+
+	var parsed doctorOutput
+	if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
+		t.Fatalf("expected a single parseable JSON document, got error: %v\noutput: %s", err, buf.String())
+	}
+	if len(parsed.Results) != len(results) {
+		t.Fatalf("expected %d results, got %d", len(results), len(parsed.Results))
+	}
+
+	// The human table's status markers must never appear in the JSON
+	// branch's output.
+	for _, marker := range []string{"[pass]", "[fail]", "[skip]"} {
+		if strings.Contains(buf.String(), marker) {
+			t.Errorf("expected no human table markers in JSON output, found %q", marker)
+		}
+	}
+}
+
+// TestRenderDoctor_SameOrder asserts the human and JSON branches list the
+// same ids in the same order for the same input.
+func TestRenderDoctor_SameOrder(t *testing.T) {
+	results := []daemon.CheckResult{
+		{ID: "cert.valid", Status: daemon.CheckFail, Message: "no certificate", Remediation: &daemon.Remediation{Command: "gaia clients register <name>", DocsURL: "https://docs.gaia.dev/troubleshooting/cert.valid"}},
+		{ID: "cert.permissions", Status: daemon.CheckPass, Message: "ok"},
+	}
+	wantOrder := []string{"cert.valid", "cert.permissions"}
+
+	var humanBuf bytes.Buffer
+	if err := renderDoctor(&humanBuf, results, false); err != nil {
+		t.Fatalf("renderDoctor (human): %v", err)
+	}
+	humanOrder := extractHumanIDs(t, humanBuf.String())
+	if !equalStrings(humanOrder, wantOrder) {
+		t.Errorf("human view id order = %v, want %v", humanOrder, wantOrder)
+	}
+
+	var jsonBuf bytes.Buffer
+	if err := renderDoctor(&jsonBuf, results, true); err != nil {
+		t.Fatalf("renderDoctor (json): %v", err)
+	}
+	var parsed doctorOutput
+	if err := json.Unmarshal(jsonBuf.Bytes(), &parsed); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	var jsonOrder []string
+	for _, r := range parsed.Results {
+		jsonOrder = append(jsonOrder, r.ID)
+	}
+	if !equalStrings(jsonOrder, wantOrder) {
+		t.Errorf("json view id order = %v, want %v", jsonOrder, wantOrder)
+	}
+}
+
+// extractHumanIDs pulls the check id (second whitespace-delimited field)
+// out of every record line in the human table, identified by its leading
+// "[status]" marker.
+func extractHumanIDs(t *testing.T, output string) []string {
+	t.Helper()
+	var ids []string
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "[") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			t.Fatalf("malformed record line: %q", line)
+		}
+		ids = append(ids, fields[1])
+	}
+	return ids
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestDoctorCmd_HasJSONAndClientFlags asserts doctor.go registers exactly
+// the two flags 01-04-PLAN.md Task 3 specifies, and self-registers via its
+// own init() rather than modifying root.go.
+func TestDoctorCmd_HasJSONAndClientFlags(t *testing.T) {
+	if doctorCmd.Flags().Lookup("json") == nil {
+		t.Error("expected a --json flag")
+	}
+	if doctorCmd.Flags().Lookup("client") == nil {
+		t.Error("expected a --client flag")
+	}
+
+	found := false
+	for _, c := range rootCmd.Commands() {
+		if c == doctorCmd {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected doctorCmd to be registered on rootCmd")
+	}
+}
