@@ -33,7 +33,7 @@ Anti-drift mechanism. Anything mechanically derivable is generated, never hand-m
 Code changes in `apps/gaia/`, not documentation. These are the four places an unattended agent stalls.
 
 - [ ] **ONBRD-01**: A single command emits `ca.crt`, the client certificate, and the client key to a chosen directory with correct file permissions
-- [ ] **ONBRD-02**: Daemon can unlock non-interactively from a passphrase file referenced by an env var, reading it once at startup and wiping it from memory afterward
+- [x] **ONBRD-02**: Daemon can unlock non-interactively from a passphrase file referenced by an env var, reading it once at startup and wiping it from memory afterward
 - [ ] **ONBRD-03**: `gaia doctor` reports each precondition — daemon reachable, database unlocked, certificates present/valid/correctly-permissioned, policy permits the caller — with a pass/fail and a remediation hint per check
 - [ ] **ONBRD-04**: `gaia doctor --json` emits machine-readable output an agent can parse to decide its next action
 - [ ] **ONBRD-05**: `gaia config paths` shows the resolved locations of database, config, certs, log, and audit log for the current platform
@@ -133,7 +133,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | REF-03 | Phase 2 | Pending |
 | REF-04 | Phase 2 | Pending |
 | ONBRD-01 | Phase 1 | Pending |
-| ONBRD-02 | Phase 1 | Pending |
+| ONBRD-02 | Phase 1 | Complete |
 | ONBRD-03 | Phase 1 | Pending |
 | ONBRD-04 | Phase 1 | Pending |
 | ONBRD-05 | Phase 1 | Pending |
@@ -177,6 +177,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | 8. MCP Destructive-Op Guardrails | MCP-05, MCP-06, MCP-09, AGENT-06 | 4 |
 
 **Coverage:**
+
 - v1 requirements: 43 total
 - Mapped to phases: 43 ✓
 - Unmapped: 0
