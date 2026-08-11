@@ -1,21 +1,14 @@
 ---
-status: testing
+status: complete
 phase: 01-unattended-onboarding-path
 source: [01-VERIFICATION.md]
 started: 2026-08-09T10:45:00Z
-updated: 2026-08-09T10:45:00Z
+updated: 2026-08-11T00:00:00Z
 ---
 
 ## Current Test
 
-number: 2
-name: Passphrase absence from process environment on the real deployment target
-expected: |
-  No passphrase content anywhere in the daemon process's visible environment or
-  command line, on every platform this ships to — confirmed via
-  /proc/<pid>/environ (Linux) or equivalent on the actual container/systemd
-  target, not just macOS.
-awaiting: user response
+[testing complete]
 
 ## Tests
 
@@ -45,14 +38,15 @@ note: |
   afterward" holds for the file mechanism's own byte buffer, not for that
   GC-pending string copy. Out of scope for this phase; recorded so it is not
   rediscovered as a surprise later.
-result: [pending]
+result: pass
+confirmed_by: user (2026-08-11)
 
 ## Summary
 
 total: 2
-passed: 1
+passed: 2
 issues: 0
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
 
