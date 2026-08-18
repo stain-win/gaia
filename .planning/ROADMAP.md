@@ -39,7 +39,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. `gaia config paths` prints the resolved database, config, certs, log, and audit-log locations for the current platform, so nobody has to read Go source to find a file
   5. Reading `--help` gives one obvious answer for when to use `init` vs `setup` vs `start` vs `--unsafe` vs ephemeral, and the four-row safe/unsafe database matrix still refuses every disallowed start combination
 
-**Plans:** 6/7 plans executed in 5 waves (01-07 is a security gap-closure plan)
+**Plans:** 7/7 plans executed in 5 waves (01-07 is a security gap-closure plan)
 
 Plans:
 **Wave 1**
@@ -62,7 +62,7 @@ Plans:
 
 **Wave 5** *(gap closure — blocked on Wave 3 completion)*
 
-- [ ] 01-07-PLAN.md — Close the two blocking `gaia doctor` threats: stop reading the private key on the permissions path (T-04-01) and close the `remediation.command` injection path (T-04-02) (ONBRD-03, ONBRD-04)
+- [x] 01-07-PLAN.md — Close the two blocking `gaia doctor` threats: stop reading the private key on the permissions path (T-04-01) and close the `remediation.command` injection path (T-04-02) (ONBRD-03, ONBRD-04)
 
 ### Phase 2: Docs Site & Drift-Proof Reference
 
@@ -214,7 +214,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Unattended Onboarding Path | 6/6 | In Progress|  |
+| 1. Unattended Onboarding Path | 7/7 | In Progress|  |
 | 2. Docs Site & Drift-Proof Reference | 0/TBD | Not started | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
