@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
@@ -180,6 +182,40 @@ func absPath(p string) string {
 	return abs
 }
 
+// pathSafeCharset matches a filesystem path that is already inert in a
+// POSIX shell: it never needs quoting to appear literally in a
+// Remediation.Command. The first character is deliberately drawn from a
+// narrower set than the rest — excluding '-' — because a path segment that
+// begins with '-' would otherwise be parsed as a flag by the command it is
+// interpolated into (e.g. "chmod 600 -rf/x" reads -rf/x as an option
+// argument, not a path). This regex is the sole definition of "inert"; a
+// value that fails to match it is treated as untrusted and quoted below.
+var pathSafeCharset = regexp.MustCompile(`^[A-Za-z0-9._/@:+][A-Za-z0-9._/@:+-]*$`)
+
+// quotePath is the only route by which a filesystem path may enter a
+// Remediation.Command (T-04-02). Paths are drawn from an open namespace —
+// unlike a client identity (see safeIdentity in doctor_daemon_checks.go),
+// any byte sequence is a legitimate filesystem path, so quoting rather than
+// rejecting is the treatment that keeps the command copy-exact and
+// executable on a real, if unusual, filesystem layout (see Decision 2,
+// 01-07-PLAN.md).
+//
+// A path that already matches pathSafeCharset is returned unchanged — this
+// is what keeps every legitimate, ordinary path byte-identical to the
+// pre-fix output. Anything else is POSIX single-quoted, with each embedded
+// single quote replaced by the standard close-quote/escaped-quote/re-open
+// sequence so the value round-trips through a shell exactly as written.
+//
+// Adding a new Remediation that interpolates a path without calling
+// quotePath reopens T-04-02 — this is the single edge whose bypass does so.
+func quotePath(p string) string {
+	if p != "" && pathSafeCharset.MatchString(p) {
+		return p
+	}
+	escaped := strings.ReplaceAll(p, `'`, `'\''`)
+	return "'" + escaped + "'"
+}
+
 // certValidChecker implements the cert.valid check: the caller's client
 // certificate must be present, parse as a valid X.509 certificate, and sit
 // inside its validity window. Presence, parse, and validity are reported
@@ -306,7 +342,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 			Status:  CheckFail,
 			Message: fmt.Sprintf("key file %s has mode %#o; expected owner-only (0600)", keyPath, info.Mode),
 			Remediation: &Remediation{
-				Command: fmt.Sprintf("chmod 600 %s", keyPath),
+				Command: fmt.Sprintf("chmod 600 %s", quotePath(keyPath)),
 				DocsURL: docsURL(CheckIDCertPermissions),
 			},
 		}
