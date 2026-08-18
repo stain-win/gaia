@@ -146,3 +146,73 @@ func TestInspectCertificate(t *testing.T) {
 		}
 	})
 }
+
+// TestInspectFileMetadata covers InspectFileMetadata (T-04-01): the
+// metadata-only stat path checkCertPermissions must use instead of
+// InspectCertificate, so a private key file's contents are never read.
+func TestInspectFileMetadata(t *testing.T) {
+	t.Run("missing path reports absence, not an error", func(t *testing.T) {
+		dir := t.TempDir()
+		info, err := InspectFileMetadata(filepath.Join(dir, "missing.key"))
+		if err != nil {
+			t.Fatalf("expected no error for a missing file, got %v", err)
+		}
+		if info.Exists {
+			t.Error("expected Exists false")
+		}
+	})
+
+	t.Run("existing file reports mode and platform mode-enforcement", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "gaia_client.key")
+		if err := os.WriteFile(path, []byte("dummy key bytes"), 0600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		// os.WriteFile's requested mode is subject to the process umask;
+		// force the exact mode afterward so this assertion is
+		// umask-independent.
+		if err := os.Chmod(path, 0600); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+
+		info, err := InspectFileMetadata(path)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !info.Exists {
+			t.Fatal("expected Exists true")
+		}
+		wantEnforced := runtime.GOOS != "windows"
+		if info.ModeEnforced != wantEnforced {
+			t.Errorf("expected ModeEnforced=%v, got %v", wantEnforced, info.ModeEnforced)
+		}
+		if runtime.GOOS != "windows" && info.Mode != 0600 {
+			t.Errorf("expected Mode 0600, got %o", info.Mode)
+		}
+	})
+
+	t.Run("a file that is not a certificate at all still reports correct metadata", func(t *testing.T) {
+		// Proves the metadata path never attempts a parse: arbitrary,
+		// non-PEM, non-certificate bytes must not produce an error or
+		// affect Exists/Mode.
+		dir := t.TempDir()
+		path := filepath.Join(dir, "not-a-cert")
+		if err := os.WriteFile(path, []byte{0x00, 0xFF, 0x01, 0x02, 0x03}, 0644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		if err := os.Chmod(path, 0644); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+
+		info, err := InspectFileMetadata(path)
+		if err != nil {
+			t.Fatalf("expected no error from a metadata-only inspection, got %v", err)
+		}
+		if !info.Exists {
+			t.Fatal("expected Exists true")
+		}
+		if runtime.GOOS != "windows" && info.Mode != 0644 {
+			t.Errorf("expected Mode 0644, got %o", info.Mode)
+		}
+	})
+}

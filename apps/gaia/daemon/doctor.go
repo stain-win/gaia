@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
@@ -52,10 +54,13 @@ func docsURL(checkID string) string {
 
 // Remediation is the copy-exact fix for a non-passing check: a command a
 // caller can paste without editing, plus a docs URL for more context (D-21).
-// Per T-04-02, Command is assembled only from the check's own id and a
-// filepath-derived path — never from a config value, certificate subject, or
-// --client argument — closing the injected-command path an agent executing
-// doctor's output would otherwise be exposed to.
+// Per T-04-02, Command may be built from a config-derived path or a
+// caller-influenced identity (certificate Subject CN, --client), but never
+// unquoted or unvalidated: every path interpolation goes through quotePath,
+// and every identity interpolation goes through safeIdentity — the two
+// choke points this package's remediation-building functions are required
+// to use, closing the injected-command path an agent executing doctor's
+// output would otherwise be exposed to.
 type Remediation struct {
 	Command string `json:"command"`
 	DocsURL string `json:"docs_url"`
@@ -180,6 +185,40 @@ func absPath(p string) string {
 	return abs
 }
 
+// pathSafeCharset matches a filesystem path that is already inert in a
+// POSIX shell: it never needs quoting to appear literally in a
+// Remediation.Command. The first character is deliberately drawn from a
+// narrower set than the rest — excluding '-' — because a path segment that
+// begins with '-' would otherwise be parsed as a flag by the command it is
+// interpolated into (e.g. "chmod 600 -rf/x" reads -rf/x as an option
+// argument, not a path). This regex is the sole definition of "inert"; a
+// value that fails to match it is treated as untrusted and quoted below.
+var pathSafeCharset = regexp.MustCompile(`^[A-Za-z0-9._/@:+][A-Za-z0-9._/@:+-]*$`)
+
+// quotePath is the only route by which a filesystem path may enter a
+// Remediation.Command (T-04-02). Paths are drawn from an open namespace —
+// unlike a client identity (see safeIdentity in doctor_daemon_checks.go),
+// any byte sequence is a legitimate filesystem path, so quoting rather than
+// rejecting is the treatment that keeps the command copy-exact and
+// executable on a real, if unusual, filesystem layout (see Decision 2,
+// 01-07-PLAN.md).
+//
+// A path that already matches pathSafeCharset is returned unchanged — this
+// is what keeps every legitimate, ordinary path byte-identical to the
+// pre-fix output. Anything else is POSIX single-quoted, with each embedded
+// single quote replaced by the standard close-quote/escaped-quote/re-open
+// sequence so the value round-trips through a shell exactly as written.
+//
+// Adding a new Remediation that interpolates a path without calling
+// quotePath reopens T-04-02 — this is the single edge whose bypass does so.
+func quotePath(p string) string {
+	if p != "" && pathSafeCharset.MatchString(p) {
+		return p
+	}
+	escaped := strings.ReplaceAll(p, `'`, `'\''`)
+	return "'" + escaped + "'"
+}
+
 // certValidChecker implements the cert.valid check: the caller's client
 // certificate must be present, parse as a valid X.509 certificate, and sit
 // inside its validity window. Presence, parse, and validity are reported
@@ -199,11 +238,11 @@ func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
 // so it is directly unit-testable against an arbitrary path.
 func checkCertValid(certPath string) CheckResult {
 	registerRemediation := &Remediation{
-		Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(certPath)),
+		Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(certPath))),
 		DocsURL: docsURL(CheckIDCertValid),
 	}
 	reRegisterRemediation := &Remediation{
-		Command: fmt.Sprintf("gaia clients register <name> -o %s --force", filepath.Dir(certPath)),
+		Command: fmt.Sprintf("gaia clients register <name> -o %s --force", quotePath(filepath.Dir(certPath))),
 		DocsURL: docsURL(CheckIDCertValid),
 	}
 
@@ -282,11 +321,22 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 		}
 	}
 
-	// InspectCertificate is reused here purely for its Exists/Mode fields
-	// (see its doc comment) — a private key is not an X.509 certificate, so
-	// the returned err/Parsed=false from a successful read is expected and
-	// irrelevant to a permissions check.
-	info, _ := certs.InspectCertificate(keyPath)
+	// InspectFileMetadata performs an os.Stat only — no os.ReadFile, no PEM
+	// decode, no X.509 parse — so no private key buffer is ever allocated
+	// on this path (T-04-01). Do not replace this with InspectCertificate:
+	// that reopens T-04-01, since it reads the file it is given.
+	info, err := certs.InspectFileMetadata(keyPath)
+	if err != nil {
+		return CheckResult{
+			ID:      CheckIDCertPermissions,
+			Status:  CheckFail,
+			Message: fmt.Sprintf("could not inspect key file %s: %v", keyPath, err),
+			Remediation: &Remediation{
+				Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(keyPath))),
+				DocsURL: docsURL(CheckIDCertPermissions),
+			},
+		}
+	}
 
 	if !info.Exists {
 		return CheckResult{
@@ -294,7 +344,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 			Status:  CheckFail,
 			Message: fmt.Sprintf("no key file at %s", keyPath),
 			Remediation: &Remediation{
-				Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(keyPath)),
+				Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(keyPath))),
 				DocsURL: docsURL(CheckIDCertPermissions),
 			},
 		}
@@ -306,7 +356,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 			Status:  CheckFail,
 			Message: fmt.Sprintf("key file %s has mode %#o; expected owner-only (0600)", keyPath, info.Mode),
 			Remediation: &Remediation{
-				Command: fmt.Sprintf("chmod 600 %s", keyPath),
+				Command: fmt.Sprintf("chmod 600 %s", quotePath(keyPath)),
 				DocsURL: docsURL(CheckIDCertPermissions),
 			},
 		}

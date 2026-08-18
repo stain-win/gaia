@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -171,6 +172,266 @@ func TestRunChecks_CertPermissionsSkippedOnWindows(t *testing.T) {
 	}
 	if result.Status == CheckPass {
 		t.Fatal("must never report pass on windows")
+	}
+}
+
+// assertNoUnquotedMetachars walks cmd left to right, toggling an in-quote
+// flag on each single quote encountered, and fails if any of
+// `; | & $ ( )`, a backtick, a double quote, `\n`, or `\r` occurs while
+// unquoted. `<` and `>` are deliberately excluded — they belong to the
+// pre-existing `<name>` / `<dir>` / `<policy-file>` placeholder convention
+// locked by D-21 and are not caller-influenced (T-07-04, an accepted
+// residual, not a gap this assertion exists to catch).
+func assertNoUnquotedMetachars(t *testing.T, cmd string) {
+	t.Helper()
+	inQuote := false
+	for _, r := range cmd {
+		if r == '\'' {
+			inQuote = !inQuote
+			continue
+		}
+		if inQuote {
+			continue
+		}
+		switch r {
+		case ';', '|', '&', '$', '(', ')', '`', '"', '\n', '\r':
+			t.Errorf("found unquoted metacharacter %q in command: %q", r, cmd)
+		}
+	}
+}
+
+// assertHostilePayloadNeverUnquoted asserts that if payload's exact bytes
+// appear anywhere in cmd, they appear only inside a single-quoted span —
+// i.e. quotePath wrapped the whole value rather than leaving the hostile
+// substring exposed outside the quotes.
+func assertHostilePayloadNeverUnquoted(t *testing.T, cmd, payload string) {
+	t.Helper()
+	idx := strings.Index(cmd, payload)
+	if idx == -1 {
+		// The payload's exact bytes are gone entirely (e.g. escaped) —
+		// stronger than merely quoted, and therefore also safe.
+		return
+	}
+	inQuote := false
+	for _, r := range cmd[:idx] {
+		if r == '\'' {
+			inQuote = !inQuote
+		}
+	}
+	if !inQuote {
+		t.Errorf("hostile payload %q appears unquoted in command: %q", payload, cmd)
+	}
+}
+
+// hostileKeyDir creates a real, on-disk directory named exactly
+// hostileSegment (a single path component — POSIX permits any byte but '/'
+// and NUL in a filename, so every hostile payload below is a legal
+// directory name) under base, writes a loose-mode (0644) gaia_client.key
+// inside it, and returns the directory's path. This is what lets a hostile
+// certsDir table row actually reach cert.permissions' chmod remediation
+// (rather than short-circuiting on "no key file at %s"): the key file must
+// really exist, with a really-loose mode, at the exact path the hostile
+// certsDir resolves to.
+func hostileKeyDir(t *testing.T, base, hostileSegment string) string {
+	t.Helper()
+	dir := filepath.Join(base, hostileSegment)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("failed to create hostile-named directory %q: %v", dir, err)
+	}
+	keyPath := filepath.Join(dir, "gaia_client.key")
+	if err := os.WriteFile(keyPath, []byte("dummy"), 0644); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	if err := os.Chmod(keyPath, 0644); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	return dir
+}
+
+// TestRemediationCommand_HostileCertsDirectory is the Task 1 tracer: proves
+// the whole path — config's tls.certs_directory -> certPaths ->
+// checkCertPermissions -> Remediation.Command -> RunChecks' result set — is
+// inert against a hostile certs directory for the cert.permissions check
+// specifically, before the same choke point (quotePath) is applied to the
+// remaining path interpolations in Task 3.
+func TestRemediationCommand_HostileCertsDirectory(t *testing.T) {
+	base := t.TempDir()
+
+	rows := []struct {
+		name           string
+		hostileSegment string
+		hostilePayload string
+	}{
+		{name: "semicolon chain", hostileSegment: "certs; touch /tmp/gaia-pwned", hostilePayload: "touch /tmp/gaia-pwned"},
+		{name: "pipe to shell", hostileSegment: "certs| sh", hostilePayload: "| sh"},
+		{name: "command substitution dollar", hostileSegment: "certs$(id)", hostilePayload: "$(id)"},
+		{name: "command substitution backtick", hostileSegment: "certs`id`", hostilePayload: "`id`"},
+		{name: "embedded newline", hostileSegment: "certs\nid", hostilePayload: "\nid"},
+		{name: "background ampersand", hostileSegment: "certs& id", hostilePayload: "& id"},
+		{name: "benign path with a space", hostileSegment: "my certs"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			dir := hostileKeyDir(t, base, row.hostileSegment)
+			cfg := bareConfig(t)
+			cfg.TLS.CertsDirectory = dir
+
+			results := RunChecks(context.Background(), DoctorOptions{Config: cfg})
+			result := findResult(t, results, CheckIDCertPermissions)
+
+			if result.Status != CheckFail {
+				t.Fatalf("expected fail (loose mode), got %s: %s", result.Status, result.Message)
+			}
+			if result.Remediation == nil || result.Remediation.Command == "" {
+				t.Fatal("expected a non-empty remediation command")
+			}
+			assertNoUnquotedMetachars(t, result.Remediation.Command)
+			if row.hostilePayload != "" {
+				assertHostilePayloadNeverUnquoted(t, result.Remediation.Command, row.hostilePayload)
+			} else if !strings.Contains(result.Remediation.Command, "gaia_client.key") {
+				// The benign-with-a-space row: the fix must not simply drop
+				// the path information, only quote it.
+				t.Errorf("expected the quoted path to still be present in the command, got %q", result.Remediation.Command)
+			}
+		})
+	}
+
+	t.Run("ordinary path produces byte-identical output to before the change", func(t *testing.T) {
+		dir := hostileKeyDir(t, base, "ordinary")
+		cfg := bareConfig(t)
+		cfg.TLS.CertsDirectory = dir
+
+		results := RunChecks(context.Background(), DoctorOptions{Config: cfg})
+		result := findResult(t, results, CheckIDCertPermissions)
+
+		keyPath, err := filepath.Abs(filepath.Join(dir, "gaia_client.key"))
+		if err != nil {
+			t.Fatalf("filepath.Abs: %v", err)
+		}
+		want := fmt.Sprintf("chmod 600 %s", keyPath)
+		if result.Remediation == nil || result.Remediation.Command != want {
+			t.Errorf("expected byte-identical command %q, got %v", want, result.Remediation)
+		}
+	})
+
+	t.Run("leading-dash path is quoted rather than passed as a bare flag", func(t *testing.T) {
+		// certPaths always resolves keyPath through filepath.Abs, which on
+		// every supported platform prepends the working directory (or a
+		// drive root), so a real on-disk keyPath can never itself begin
+		// with '-'. quotePath's exclusion of '-' from its first-character
+		// class is defense for a value that is not reachable through
+		// certPaths today but would be through any future caller that
+		// interpolates a raw path — exercised directly against quotePath
+		// since there is no way to construct this case end-to-end through
+		// RunChecks.
+		got := quotePath("-rf")
+		if got == "-rf" {
+			t.Errorf("expected a leading-dash path to be quoted, got it unquoted: %q", got)
+		}
+		if !strings.HasPrefix(got, "'") {
+			t.Errorf("expected a leading-dash path to be single-quoted, got %q", got)
+		}
+	})
+}
+
+// TestRemediationCommand_NoInjection extends Task 1's tracer table across
+// the entire RunChecks result set (not just cert.permissions), so a future
+// check that interpolates a path without routing it through quotePath is
+// caught here rather than only on the one check Task 1 proved. This is the
+// gate that must hold after Task 3 routes checkCertValid's two remaining
+// path interpolations and checkCertPermissions' "no key file" remediation
+// through quotePath.
+func TestRemediationCommand_NoInjection(t *testing.T) {
+	base := t.TempDir()
+
+	rows := []struct {
+		name           string
+		hostileSegment string
+		hostilePayload string
+	}{
+		{name: "semicolon chain", hostileSegment: "certs; touch /tmp/gaia-pwned", hostilePayload: "touch /tmp/gaia-pwned"},
+		{name: "pipe to shell", hostileSegment: "certs| sh", hostilePayload: "| sh"},
+		{name: "command substitution dollar", hostileSegment: "certs$(id)", hostilePayload: "$(id)"},
+		{name: "command substitution backtick", hostileSegment: "certs`id`", hostilePayload: "`id`"},
+		{name: "embedded newline", hostileSegment: "certs\nid", hostilePayload: "\nid"},
+		{name: "background ampersand", hostileSegment: "certs& id", hostilePayload: "& id"},
+		{name: "benign path with a space", hostileSegment: "my certs"},
+		{name: "ordinary path", hostileSegment: "ordinary"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			dir := hostileKeyDir(t, base, row.hostileSegment)
+			cfg := bareConfig(t)
+			cfg.TLS.CertsDirectory = dir
+
+			results := RunChecks(context.Background(), DoctorOptions{Config: cfg})
+			for _, result := range results {
+				if result.Remediation == nil {
+					continue
+				}
+				assertNoUnquotedMetachars(t, result.Remediation.Command)
+				if row.hostilePayload != "" {
+					assertHostilePayloadNeverUnquoted(t, result.Remediation.Command, row.hostilePayload)
+				}
+			}
+		})
+	}
+}
+
+// TestPolicyAccess_HostileCommonName covers the identity choke point
+// (safeIdentity, T-04-02) that guards both "gaia policy set" remediation
+// call sites in policyAccessChecker.Run. It calls policySetRemediation
+// directly rather than driving policyAccessChecker.Run end to end: the
+// daemon's own GetPolicy RPC handler already validates req.ClientName via
+// validation.ValidateClient before it could ever return the NotFound status
+// this code path requires, so every hostile row would be intercepted by
+// that server-side gate before reaching either "gaia policy set"
+// Sprintf — a live round trip could only ever prove the server's guarantee,
+// never this package's own client-side one. Testing policySetRemediation
+// directly proves the choke point holds on its own terms, independent of
+// what any particular server implementation does or does not validate,
+// which is exactly the "future check cannot reintroduce the injection path
+// by accident" property must_haves.truths calls for.
+func TestPolicyAccess_HostileCommonName(t *testing.T) {
+	rows := []struct {
+		name           string
+		identity       string
+		hostilePayload string
+		wantVerbatim   bool
+	}{
+		{name: "semicolon chain", identity: "svc-a; touch /tmp/gaia-pwned", hostilePayload: "touch /tmp/gaia-pwned"},
+		{name: "pipe to shell", identity: "svc-a| sh", hostilePayload: "| sh"},
+		{name: "command substitution dollar", identity: "$(id)", hostilePayload: "$(id)"},
+		{name: "command substitution backtick", identity: "`id`", hostilePayload: "`id`"},
+		{name: "embedded newline", identity: "svc-a\nid", hostilePayload: "\nid"},
+		{name: "uppercase fails the name regex, not a metachar blacklist", identity: "Svc-A", hostilePayload: "Svc-A"},
+		{name: "legitimate identity is interpolated verbatim", identity: "svc-a", wantVerbatim: true},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			remediation := policySetRemediation(row.identity)
+			if remediation == nil || remediation.Command == "" {
+				t.Fatal("expected a non-empty remediation command")
+			}
+
+			if row.wantVerbatim {
+				want := fmt.Sprintf("gaia policy set %s <policy-file>", row.identity)
+				if remediation.Command != want {
+					t.Errorf("expected legitimate identity interpolated verbatim: got %q, want %q", remediation.Command, want)
+				}
+				return
+			}
+
+			if !strings.Contains(remediation.Command, identityPlaceholder) {
+				t.Errorf("expected the placeholder %q in command, got %q", identityPlaceholder, remediation.Command)
+			}
+			if strings.Contains(remediation.Command, row.hostilePayload) {
+				t.Errorf("hostile identity payload %q leaked into command: %q", row.hostilePayload, remediation.Command)
+			}
+		})
 	}
 }
 

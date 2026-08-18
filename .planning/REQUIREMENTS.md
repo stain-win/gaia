@@ -34,8 +34,8 @@ Code changes in `apps/gaia/`, not documentation. These are the four places an un
 
 - [ ] **ONBRD-01**: A single command emits `ca.crt`, the client certificate, and the client key to a chosen directory with correct file permissions
 - [x] **ONBRD-02**: Daemon can unlock non-interactively from a passphrase file referenced by an env var, reading it once at startup and wiping it from memory afterward
-- [ ] **ONBRD-03**: `gaia doctor` reports each precondition — daemon reachable, database unlocked, certificates present/valid/correctly-permissioned, policy permits the caller — with a pass/fail and a remediation hint per check
-- [ ] **ONBRD-04**: `gaia doctor --json` emits machine-readable output an agent can parse to decide its next action
+- [x] **ONBRD-03**: `gaia doctor` reports each precondition — daemon reachable, database unlocked, certificates present/valid/correctly-permissioned, policy permits the caller — with a pass/fail and a remediation hint per check
+- [x] **ONBRD-04**: `gaia doctor --json` emits machine-readable output an agent can parse to decide its next action
 - [ ] **ONBRD-05**: `gaia config paths` shows the resolved locations of database, config, certs, log, and audit log for the current platform
 - [ ] **ONBRD-06**: Command help signposts which entry point to use, so `init` vs `setup` vs `start` vs `--unsafe` vs ephemeral has one obvious answer per situation
 - [ ] **ONBRD-07**: The four-row safe/unsafe database matrix still holds after the onboarding changes (regression guard on a load-bearing security boundary)
@@ -134,8 +134,8 @@ Which phases cover which requirements. Populated during roadmap creation.
 | REF-04 | Phase 2 | Pending |
 | ONBRD-01 | Phase 1 | Pending |
 | ONBRD-02 | Phase 1 | Complete |
-| ONBRD-03 | Phase 1 | Pending |
-| ONBRD-04 | Phase 1 | Pending |
+| ONBRD-03 | Phase 1 | Complete |
+| ONBRD-04 | Phase 1 | Complete |
 | ONBRD-05 | Phase 1 | Pending |
 | ONBRD-06 | Phase 1 | Pending |
 | ONBRD-07 | Phase 1 | Pending |
