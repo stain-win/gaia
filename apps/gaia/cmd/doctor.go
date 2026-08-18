@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
+	"github.com/stain-win/gaia/apps/gaia/internal/validation"
 )
 
 var (
@@ -44,7 +45,10 @@ needed, with no live checks against a running daemon.`,
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		opts := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient)
+		opts, err := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient)
+		if err != nil {
+			return err
+		}
 
 		results := daemon.RunChecks(ctx, opts)
 
@@ -67,12 +71,30 @@ needed, with no live checks against a running daemon.`,
 // caller's own configured identity) is unit-testable without invoking
 // Execute() — mirrors renderDoctor/doctorExitCode's factoring in
 // 01-04-PLAN.md.
-func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag string) daemon.DoctorOptions {
+//
+// This function is also the CLI trust boundary for --client (T-04-02's
+// third injection vector): a non-empty clientFlag is validated with
+// validation.ValidateClient before it is ever placed on DoctorOptions, so a
+// hostile value is refused here — loudly, as a caller error — rather than
+// silently placeholdered downstream the way a certificate Subject CN is
+// (see safeIdentity in doctor_daemon_checks.go). That asymmetry is
+// intentional: a bad --client is the caller's own mistake and should stop
+// the run; a bad CN is a property of a file already on disk, and doctor
+// must still produce an honest verdict about it rather than aborting the
+// whole run (D-19, D-22). An empty clientFlag (the default, no-flag case)
+// stays valid and unvalidated — it means "diagnose the caller's own
+// identity" (D-18), not "a client named empty string".
+func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag string) (daemon.DoctorOptions, error) {
+	if clientFlag != "" {
+		if err := validation.ValidateClient(clientFlag); err != nil {
+			return daemon.DoctorOptions{}, fmt.Errorf("invalid --client flag %q: %w", clientFlag, err)
+		}
+	}
 	return daemon.DoctorOptions{
 		Config:     cfg,
 		ClientName: clientFlag,
 		Ctx:        ctx,
-	}
+	}, nil
 }
 
 // doctorOutput is the --json top-level shape for `gaia doctor --json`: a

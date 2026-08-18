@@ -54,10 +54,13 @@ func docsURL(checkID string) string {
 
 // Remediation is the copy-exact fix for a non-passing check: a command a
 // caller can paste without editing, plus a docs URL for more context (D-21).
-// Per T-04-02, Command is assembled only from the check's own id and a
-// filepath-derived path — never from a config value, certificate subject, or
-// --client argument — closing the injected-command path an agent executing
-// doctor's output would otherwise be exposed to.
+// Per T-04-02, Command may be built from a config-derived path or a
+// caller-influenced identity (certificate Subject CN, --client), but never
+// unquoted or unvalidated: every path interpolation goes through quotePath,
+// and every identity interpolation goes through safeIdentity — the two
+// choke points this package's remediation-building functions are required
+// to use, closing the injected-command path an agent executing doctor's
+// output would otherwise be exposed to.
 type Remediation struct {
 	Command string `json:"command"`
 	DocsURL string `json:"docs_url"`
@@ -235,11 +238,11 @@ func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
 // so it is directly unit-testable against an arbitrary path.
 func checkCertValid(certPath string) CheckResult {
 	registerRemediation := &Remediation{
-		Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(certPath)),
+		Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(certPath))),
 		DocsURL: docsURL(CheckIDCertValid),
 	}
 	reRegisterRemediation := &Remediation{
-		Command: fmt.Sprintf("gaia clients register <name> -o %s --force", filepath.Dir(certPath)),
+		Command: fmt.Sprintf("gaia clients register <name> -o %s --force", quotePath(filepath.Dir(certPath))),
 		DocsURL: docsURL(CheckIDCertValid),
 	}
 
@@ -329,7 +332,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 			Status:  CheckFail,
 			Message: fmt.Sprintf("could not inspect key file %s: %v", keyPath, err),
 			Remediation: &Remediation{
-				Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(keyPath)),
+				Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(keyPath))),
 				DocsURL: docsURL(CheckIDCertPermissions),
 			},
 		}
@@ -341,7 +344,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 			Status:  CheckFail,
 			Message: fmt.Sprintf("no key file at %s", keyPath),
 			Remediation: &Remediation{
-				Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(keyPath)),
+				Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(keyPath))),
 				DocsURL: docsURL(CheckIDCertPermissions),
 			},
 		}

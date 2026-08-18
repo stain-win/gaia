@@ -201,7 +201,10 @@ func TestDoctorCmd_HasJSONAndClientFlags(t *testing.T) {
 // Message content, which is the mechanism doctor uses to surface which
 // identity (the caller's own, or a named --client) was diagnosed.
 func TestDoctorCmd_ClientFlagTargetsNamedClient(t *testing.T) {
-	opts := buildDoctorOptions(context.Background(), nil, "svc-a")
+	opts, err := buildDoctorOptions(context.Background(), nil, "svc-a")
+	if err != nil {
+		t.Fatalf("buildDoctorOptions: unexpected error for a legitimate name: %v", err)
+	}
 
 	if opts.ClientName != "svc-a" {
 		t.Errorf("expected DoctorOptions.ClientName %q, got %q", "svc-a", opts.ClientName)
@@ -220,8 +223,65 @@ func TestDoctorCmd_ClientFlagTargetsNamedClient(t *testing.T) {
 
 	// The default (no --client) case must not silently target the empty
 	// string as if it were a client name.
-	defaultOpts := buildDoctorOptions(context.Background(), nil, "")
+	defaultOpts, err := buildDoctorOptions(context.Background(), nil, "")
+	if err != nil {
+		t.Fatalf("buildDoctorOptions: unexpected error for the default (no --client) case: %v", err)
+	}
 	if defaultOpts.ClientName != "" {
 		t.Errorf("expected empty ClientName with no --client flag, got %q", defaultOpts.ClientName)
 	}
+}
+
+// TestDoctorCmd_ClientFlagRejectsInvalidName covers the CLI-boundary
+// rejection half of T-04-02: buildDoctorOptions is the trust boundary
+// --client crosses, and a hostile value must be refused here, before it
+// ever reaches DoctorOptions, rather than merely placeholdered downstream
+// (contrast with safeIdentity's treatment of a certificate Subject CN,
+// D-19/D-22 — a bad --client is caller error to report loudly, a bad CN is
+// a property of a file already on disk that must still produce an honest
+// verdict).
+func TestDoctorCmd_ClientFlagRejectsInvalidName(t *testing.T) {
+	hostileRows := []struct {
+		name       string
+		clientFlag string
+	}{
+		{name: "semicolon chain", clientFlag: "svc-a; touch /tmp/gaia-pwned"},
+		{name: "pipe to shell", clientFlag: "svc-a| sh"},
+		{name: "command substitution dollar", clientFlag: "$(id)"},
+		{name: "command substitution backtick", clientFlag: "`id`"},
+		{name: "embedded newline", clientFlag: "svc-a\nid"},
+		{name: "uppercase fails the name regex", clientFlag: "Svc-A"},
+	}
+
+	for _, row := range hostileRows {
+		t.Run(row.name, func(t *testing.T) {
+			opts, err := buildDoctorOptions(context.Background(), nil, row.clientFlag)
+			if err == nil {
+				t.Fatalf("expected an error for hostile --client %q, got nil (opts: %+v)", row.clientFlag, opts)
+			}
+			if opts.ClientName != "" {
+				t.Errorf("expected a zero DoctorOptions on validation failure, got ClientName %q", opts.ClientName)
+			}
+		})
+	}
+
+	t.Run("empty string (no --client given) is valid and unvalidated", func(t *testing.T) {
+		opts, err := buildDoctorOptions(context.Background(), nil, "")
+		if err != nil {
+			t.Fatalf("expected no error for the default (no --client) case, got %v", err)
+		}
+		if opts.ClientName != "" {
+			t.Errorf("expected empty ClientName, got %q", opts.ClientName)
+		}
+	})
+
+	t.Run("legitimate name is valid", func(t *testing.T) {
+		opts, err := buildDoctorOptions(context.Background(), nil, "svc-a")
+		if err != nil {
+			t.Fatalf("expected no error for a legitimate name, got %v", err)
+		}
+		if opts.ClientName != "svc-a" {
+			t.Errorf("expected ClientName %q, got %q", "svc-a", opts.ClientName)
+		}
+	})
 }

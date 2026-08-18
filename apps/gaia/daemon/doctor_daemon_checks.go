@@ -11,6 +11,7 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/audit"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/internal/grpcclient"
+	"github.com/stain-win/gaia/apps/gaia/internal/validation"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -188,6 +189,41 @@ func (databaseUnlockedChecker) Run(ctx context.Context, opts DoctorOptions) Chec
 	}
 }
 
+// identityPlaceholder is substituted into a Remediation.Command wherever a
+// caller-influenced identity fails validation.ValidateName — see
+// safeIdentity's doc comment.
+const identityPlaceholder = "<name>"
+
+// safeIdentity returns name unchanged when it validates as a legitimate
+// Gaia client name (validation.ValidateName), and identityPlaceholder
+// otherwise (T-04-02). Identities come from a closed, validated namespace:
+// every Gaia-issued client name satisfies validation.ValidateName by
+// construction, so a value that fails it is, by definition, not a
+// Gaia-issued identity — substitution therefore costs no legitimate input
+// (Decision 2, 01-07-PLAN.md). This is deliberately asymmetric with
+// Message: the real identity, hostile or not, still belongs in the
+// human-readable prose, which is never executed — only Command is a string
+// a caller is invited to paste and run.
+func safeIdentity(name string) string {
+	if validation.ValidateName(name) != nil {
+		return identityPlaceholder
+	}
+	return name
+}
+
+// policySetRemediation builds the "gaia policy set" fix-it Remediation
+// shared by policyAccessChecker's "no policy found" and "no list
+// capability" branches. Factored out as a standalone function (mirroring
+// checkCertValid/checkCertPermissions' convention in doctor.go) so the
+// safeIdentity choke point is directly unit-testable against a hostile
+// identity without a live daemon round trip.
+func policySetRemediation(identity string) *Remediation {
+	return &Remediation{
+		Command: fmt.Sprintf("gaia policy set %s <policy-file>", safeIdentity(identity)),
+		DocsURL: docsURL(CheckIDPolicyAccess),
+	}
+}
+
 // CheckIDPolicyAccess is the fifth and final id in the locked five-check
 // registry order (01-04-SUMMARY.md's Task 1 checkpoint decision).
 const CheckIDPolicyAccess = "policy.access"
@@ -288,13 +324,10 @@ func (policyAccessChecker) Run(ctx context.Context, opts DoctorOptions) CheckRes
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return CheckResult{
-				ID:      CheckIDPolicyAccess,
-				Status:  CheckFail,
-				Message: fmt.Sprintf("no policy found for %s", identity),
-				Remediation: &Remediation{
-					Command: fmt.Sprintf("gaia policy set %s <policy-file>", identity),
-					DocsURL: docsURL(CheckIDPolicyAccess),
-				},
+				ID:          CheckIDPolicyAccess,
+				Status:      CheckFail,
+				Message:     fmt.Sprintf("no policy found for %s", identity),
+				Remediation: policySetRemediation(identity),
 			}
 		}
 		return CheckResult{
@@ -314,13 +347,10 @@ func (policyAccessChecker) Run(ctx context.Context, opts DoctorOptions) CheckRes
 	}
 	if !hasList {
 		return CheckResult{
-			ID:      CheckIDPolicyAccess,
-			Status:  CheckFail,
-			Message: fmt.Sprintf("%s has a policy but no rule grants the 'list' capability", identity),
-			Remediation: &Remediation{
-				Command: fmt.Sprintf("gaia policy set %s <policy-file>", identity),
-				DocsURL: docsURL(CheckIDPolicyAccess),
-			},
+			ID:          CheckIDPolicyAccess,
+			Status:      CheckFail,
+			Message:     fmt.Sprintf("%s has a policy but no rule grants the 'list' capability", identity),
+			Remediation: policySetRemediation(identity),
 		}
 	}
 

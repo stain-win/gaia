@@ -335,6 +335,106 @@ func TestRemediationCommand_HostileCertsDirectory(t *testing.T) {
 	})
 }
 
+// TestRemediationCommand_NoInjection extends Task 1's tracer table across
+// the entire RunChecks result set (not just cert.permissions), so a future
+// check that interpolates a path without routing it through quotePath is
+// caught here rather than only on the one check Task 1 proved. This is the
+// gate that must hold after Task 3 routes checkCertValid's two remaining
+// path interpolations and checkCertPermissions' "no key file" remediation
+// through quotePath.
+func TestRemediationCommand_NoInjection(t *testing.T) {
+	base := t.TempDir()
+
+	rows := []struct {
+		name           string
+		hostileSegment string
+		hostilePayload string
+	}{
+		{name: "semicolon chain", hostileSegment: "certs; touch /tmp/gaia-pwned", hostilePayload: "touch /tmp/gaia-pwned"},
+		{name: "pipe to shell", hostileSegment: "certs| sh", hostilePayload: "| sh"},
+		{name: "command substitution dollar", hostileSegment: "certs$(id)", hostilePayload: "$(id)"},
+		{name: "command substitution backtick", hostileSegment: "certs`id`", hostilePayload: "`id`"},
+		{name: "embedded newline", hostileSegment: "certs\nid", hostilePayload: "\nid"},
+		{name: "background ampersand", hostileSegment: "certs& id", hostilePayload: "& id"},
+		{name: "benign path with a space", hostileSegment: "my certs"},
+		{name: "ordinary path", hostileSegment: "ordinary"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			dir := hostileKeyDir(t, base, row.hostileSegment)
+			cfg := bareConfig(t)
+			cfg.TLS.CertsDirectory = dir
+
+			results := RunChecks(context.Background(), DoctorOptions{Config: cfg})
+			for _, result := range results {
+				if result.Remediation == nil {
+					continue
+				}
+				assertNoUnquotedMetachars(t, result.Remediation.Command)
+				if row.hostilePayload != "" {
+					assertHostilePayloadNeverUnquoted(t, result.Remediation.Command, row.hostilePayload)
+				}
+			}
+		})
+	}
+}
+
+// TestPolicyAccess_HostileCommonName covers the identity choke point
+// (safeIdentity, T-04-02) that guards both "gaia policy set" remediation
+// call sites in policyAccessChecker.Run. It calls policySetRemediation
+// directly rather than driving policyAccessChecker.Run end to end: the
+// daemon's own GetPolicy RPC handler already validates req.ClientName via
+// validation.ValidateClient before it could ever return the NotFound status
+// this code path requires, so every hostile row would be intercepted by
+// that server-side gate before reaching either "gaia policy set"
+// Sprintf — a live round trip could only ever prove the server's guarantee,
+// never this package's own client-side one. Testing policySetRemediation
+// directly proves the choke point holds on its own terms, independent of
+// what any particular server implementation does or does not validate,
+// which is exactly the "future check cannot reintroduce the injection path
+// by accident" property must_haves.truths calls for.
+func TestPolicyAccess_HostileCommonName(t *testing.T) {
+	rows := []struct {
+		name           string
+		identity       string
+		hostilePayload string
+		wantVerbatim   bool
+	}{
+		{name: "semicolon chain", identity: "svc-a; touch /tmp/gaia-pwned", hostilePayload: "touch /tmp/gaia-pwned"},
+		{name: "pipe to shell", identity: "svc-a| sh", hostilePayload: "| sh"},
+		{name: "command substitution dollar", identity: "$(id)", hostilePayload: "$(id)"},
+		{name: "command substitution backtick", identity: "`id`", hostilePayload: "`id`"},
+		{name: "embedded newline", identity: "svc-a\nid", hostilePayload: "\nid"},
+		{name: "uppercase fails the name regex, not a metachar blacklist", identity: "Svc-A", hostilePayload: "Svc-A"},
+		{name: "legitimate identity is interpolated verbatim", identity: "svc-a", wantVerbatim: true},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			remediation := policySetRemediation(row.identity)
+			if remediation == nil || remediation.Command == "" {
+				t.Fatal("expected a non-empty remediation command")
+			}
+
+			if row.wantVerbatim {
+				want := fmt.Sprintf("gaia policy set %s <policy-file>", row.identity)
+				if remediation.Command != want {
+					t.Errorf("expected legitimate identity interpolated verbatim: got %q, want %q", remediation.Command, want)
+				}
+				return
+			}
+
+			if !strings.Contains(remediation.Command, identityPlaceholder) {
+				t.Errorf("expected the placeholder %q in command, got %q", identityPlaceholder, remediation.Command)
+			}
+			if strings.Contains(remediation.Command, row.hostilePayload) {
+				t.Errorf("hostile identity payload %q leaked into command: %q", row.hostilePayload, remediation.Command)
+			}
+		})
+	}
+}
+
 func findResult(t *testing.T, results []CheckResult, id string) CheckResult {
 	t.Helper()
 	for _, r := range results {
