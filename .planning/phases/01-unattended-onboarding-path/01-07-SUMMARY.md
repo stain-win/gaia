@@ -222,3 +222,9 @@ None - no external service configuration required.
 ---
 *Phase: 01-unattended-onboarding-path*
 *Completed: 2026-08-19*
+
+## Self-Check: PASSED
+
+All 11 created/modified files confirmed present via `git ls-files`; all 4
+commit hashes (`bf93c10`, `fdb0ae5`, `19f6c57`, `1af0453`) confirmed present
+via `git log --oneline --all`.
