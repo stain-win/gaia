@@ -318,11 +318,22 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 		}
 	}
 
-	// InspectCertificate is reused here purely for its Exists/Mode fields
-	// (see its doc comment) — a private key is not an X.509 certificate, so
-	// the returned err/Parsed=false from a successful read is expected and
-	// irrelevant to a permissions check.
-	info, _ := certs.InspectCertificate(keyPath)
+	// InspectFileMetadata performs an os.Stat only — no os.ReadFile, no PEM
+	// decode, no X.509 parse — so no private key buffer is ever allocated
+	// on this path (T-04-01). Do not replace this with InspectCertificate:
+	// that reopens T-04-01, since it reads the file it is given.
+	info, err := certs.InspectFileMetadata(keyPath)
+	if err != nil {
+		return CheckResult{
+			ID:      CheckIDCertPermissions,
+			Status:  CheckFail,
+			Message: fmt.Sprintf("could not inspect key file %s: %v", keyPath, err),
+			Remediation: &Remediation{
+				Command: fmt.Sprintf("gaia clients register <name> -o %s", filepath.Dir(keyPath)),
+				DocsURL: docsURL(CheckIDCertPermissions),
+			},
+		}
+	}
 
 	if !info.Exists {
 		return CheckResult{
