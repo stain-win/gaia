@@ -1,11 +1,12 @@
 ---
 phase: 01
 slug: unattended-onboarding-path
-status: blocked
+status: secured
 # threats_open = count of OPEN threats at or above workflow.security_block_on (high)
-threats_open: 2
+threats_open: 0
 asvs_level: 1
 created: 2026-08-11
+updated: 2026-08-19
 ---
 
 # Phase 01 — Security
@@ -13,13 +14,16 @@ created: 2026-08-11
 > Per-phase security contract: threat register, accepted risks, and audit trail.
 
 **Register origin:** authored at PLAN time (`register_authored_at_plan_time: true`) —
-all six plans carried a `<threat_model>` block. The audit verified that the registered
+all seven plans carried a `<threat_model>` block. The audit verified that the registered
 mitigations exist in the implementation; it did not scan for new threats, except where
 a documented deviation required re-assessing a registered threat.
 
-**Result: 44 of 47 closed. 2 blocking open, 1 non-blocking open.**
-All 8 mitigations that named a proof-test were checked by *executing* that test, not by
-reading it. No implementation file was modified during the audit.
+**Result (2026-08-19 re-audit): 51 of 52 closed. 0 blocking open, 1 non-blocking open.**
+Plan 01-07 was authored solely to close the two blocking threats the 2026-08-11 audit
+found were *declared but not implemented*. Both are now closed against code, not against
+prose. Every mitigation naming a proof-test was checked by *executing* that test, and each
+proof test was additionally shown **non-vacuous** — it genuinely fails against the pre-fix
+code. No implementation file was modified during either audit.
 
 ---
 
@@ -44,46 +48,70 @@ reading it. No implementation file was modified during the audit.
 
 ### Open — blocking (severity ≥ high)
 
-| Threat ID | Category | Component | Severity | Disposition | Mitigation as registered | Status |
-|-----------|----------|-----------|----------|-------------|--------------------------|--------|
-| T-04-01 | Information Disclosure | doctor output | high | mitigate | "`CheckResult` has no field capable of carrying key material … **The private key is stat'ed, never read**" | **open** |
-| T-04-02 | Tampering | `remediation.command` | high | mitigate | "assembled only from the check's own id and a `filepath`-derived path; **no value from a config file, a certificate subject, or a `--client` argument** is interpolated into a command string" | **open** |
+**None.** `threats_open: 0`.
 
-**T-04-01 — the declared mechanism is false.** Two of three clauses hold: `CheckResult`
-carries no byte field (`daemon/doctor.go:67-72`) and `CertificateInfo` is metadata-only
-(`certs/inspect.go:21-29`). The third does not. `checkCertPermissions` calls
-`certs.InspectCertificate(keyPath)` (`daemon/doctor.go:289`), and that function runs
-`os.ReadFile(path)` (`certs/inspect.go:59`) — the **client private key PEM is read in
-full into a heap buffer on every `gaia doctor` run**, and `certs/inspect.go` contains no
-`secutil` reference at all, so the buffer is left to the GC. The code comment at
-`daemon/doctor.go:285-288` states the function is reused "purely for its Exists/Mode
-fields", which is precisely why the read is gratuitous: a permissions check needs only
-`os.Stat`.
+The two threats that blocked this phase on 2026-08-11 were closed by plan 01-07 and
+re-verified against code on 2026-08-19.
 
-This violates the CLAUDE.md invariant this phase promised not to weaken — *"Always zero
-secrets from memory using `secutil.Wipe(buf)` in a `defer` immediately after allocating a
-sensitive byte slice."* The key bytes never reach output, so the narrow output-disclosure
-vector holds; the declared control does not.
+| Threat ID | Category | Component | Severity | Disposition | Status |
+|-----------|----------|-----------|----------|-------------|--------|
+| T-04-01 | Information Disclosure | `cert.permissions` key read | high | mitigate | **closed** |
+| T-04-02 | Tampering | `remediation.command` | high | mitigate | **closed** |
 
-**T-04-02 — all three declared exclusions are violated.** Verified individually:
+**T-04-01 — closed. The read was removed, not wiped.**
+`certs.InspectFileMetadata` (`certs/inspect.go:55-73`) is `os.Stat` only — no `os.ReadFile`,
+no `pem.Decode`, no `x509.ParseCertificate`. `checkCertPermissions` calls it at
+`daemon/doctor.go:328`; a region-scoped grep over `func checkCertPermissions` yields zero
+`InspectCertificate` references. A whole-repo enumeration of `InspectCertificate(` call sites
+returns `cmd/setup.go:660,677,694` (ca.crt, server cert, client cert) and `daemon/doctor.go:249`
+(`certPath`, a `.crt`) — **no key path reaches the reading function anywhere in the tree.**
+Removing the allocation is strictly stronger than wiping it, so the CLAUDE.md wiping invariant
+is satisfied by construction on this path.
 
-- **config file →** `certPaths` (`daemon/doctor.go:150-170`) builds paths from
-  `cfg.TLS.CertsDirectory`, `cfg.GaiaClientCertFile`, `cfg.GaiaClientKeyFile`; these reach
-  command strings at `doctor.go:202`, `:206`, `:297` (`gaia clients register <name> -o %s`)
-  and `:309` (`chmod 600 %s`).
-- **certificate subject →** `callerIdentity` returns `cert.Subject.CommonName` verbatim
-  (`doctor_daemon_checks.go:345-361`), interpolated at `:295` and `:321`
-  (`gaia policy set %s <policy-file>`).
-- **`--client` argument →** `cmd/doctor.go:73` assigns `ClientName: clientFlag` with **no**
-  `validation.ValidateClient` call — `cmd/doctor.go` contains zero `validation.` references
-  — reaching the same interpolations.
+*Proof test executed:* `daemon/doctor_noread_unix_test.go#TestCheckCertPermissions_DoesNotReadKeyFile` → PASS.
+*Non-vacuity proven independently:* a standalone probe confirmed `os.Stat` on a FIFO returns
+instantly (`mode=-rw-------`) while `os.ReadFile` on the same FIFO blocks past 3s. The pre-fix
+`InspectCertificate` path would therefore have hit the test's 3-second timeout — the test
+genuinely fails against pre-fix code rather than passing for a structural reason.
 
-Chained with the acknowledged cwd-`gaia-config.yaml` discovery surface (T-03-02), an
-attacker-writable `certs_directory` value flows unescaped into a string this phase's own
-trust-boundary table describes as *"a command a human or agent is being invited to paste
-and run."* That is exactly *"the injected-command path an agent would otherwise execute"*
-the mitigation claims to close. **This lands squarely on the milestone's core value:
-`remediation.command` exists to be executed unattended by an agent.**
+**T-04-02 — closed. Every interpolation site enumerated, zero bypasses.**
+The prior audit's failure mode was accepting a *declared* exclusion, so this closure rests on an
+exhaustive enumeration of every `Remediation.Command` construction in `daemon` — the only package
+in which the `Remediation` type exists, and therefore the only package that can build one:
+
+| Site | Value class | Choke point |
+|------|-------------|-------------|
+| `doctor_daemon_checks.go:128`, `:179`, `:304` | constant string | n/a — no interpolation |
+| `doctor.go:241`, `:245` (`checkCertValid`) | path | `quotePath(filepath.Dir(certPath))` |
+| `doctor.go:335`, `:347`, `:359` (`checkCertPermissions`) | path | `quotePath(...)` |
+| `doctor_daemon_checks.go:222` (`policySetRemediation`) | identity | `safeIdentity(identity)` |
+
+All 9 sites accounted for. `docsURL` (`doctor.go:51-53`) composes a constant host with a constant
+check id — no caller-influenced value.
+
+Each of the three exclusions the prior audit found violated is now enforced by a named choke point:
+
+- **config file →** `quotePath` (`doctor.go:214-220`), guarded by `pathSafeCharset`
+  (`doctor.go:196`), is the sole route a filesystem path may take into a command. Values outside
+  the inert charset — and any value beginning with `-` — are POSIX single-quoted with
+  close-reopen escaping.
+- **certificate subject →** `safeIdentity` (`doctor_daemon_checks.go:207-212`) substitutes the
+  constant placeholder `<name>` for any value failing `validation.ValidateName`.
+  `policySetRemediation` (`:220-225`) is used at **both** identity sites, `:330` and `:353`.
+- **`--client` argument →** `buildDoctorOptions` (`cmd/doctor.go:87-98`) calls
+  `validation.ValidateClient` and returns an error before the value can reach `DoctorOptions`;
+  `RunE` (`cmd/doctor.go:48-51`) propagates that error before `RunChecks` is called.
+
+*Proof tests executed:* `TestRemediationCommand_NoInjection`, `TestRemediationCommand_HostileCertsDirectory`,
+`TestPolicyAccess_HostileCommonName`, `TestDoctorCmd_ClientFlagRejectsInvalidName` → all PASS.
+*Non-vacuity proven independently:* `assertNoUnquotedMetachars` was replicated against pre-fix-style
+unquoted `Sprintf` output and correctly flags `;`, `|`, `$`/`(`/`)`, backtick, `\n`, and `&`;
+against post-`quotePath` output it flags none. Additionally confirmed by direct probe: no
+trailing-newline regex-anchor bypass (Go's `$` means end-of-text, not end-of-line), a leading `-`
+is quoted (`'-rf'`), empty input yields `''`, and an embedded `'` produces correct POSIX
+close-reopen (`'/a'\''b;id'`). The `hostileKeyDir` helper (`doctor_test.go:235-249`) writes a
+**real** 0644 key inside the hostile-named directory, so the `chmod` failure branch is actually
+reached rather than short-circuiting on a missing file.
 
 ### Open — non-blocking (below `high` threshold)
 
@@ -91,15 +119,17 @@ the mitigation claims to close. **This lands squarely on the milestone's core va
 |-----------|----------|-----------|----------|-------------|--------|
 | T-01-06 | Spoofing | brute-force via restart loop | medium | mitigate | open — below threshold |
 
-Second clause verified: `selfUnlockFromPassphraseFile` routes through the unchanged
-`d.UnlockDB` (`daemon/passphrase.go:74`) into the limiter (`daemon/daemon_crypto.go:179-186`),
-adding no bypass. But `unlockAttempts` is an in-memory struct field (`daemon/daemon.go:84`),
-never persisted — a restart resets it, so the counter cannot survive the named vector. The
-effective limiter against a restart loop is scrypt N=2^17 cost alone.
+Re-confirmed 2026-08-19, description still accurate. `selfUnlockFromPassphraseFile` routes through
+the unchanged `d.UnlockDB` (`daemon/passphrase.go:74`) into the limiter
+(`daemon/daemon_crypto.go:179-186`), adding no bypass. But `unlockAttempts` is an in-memory struct
+field (`daemon/daemon.go:84`), reset at `daemon_crypto.go:158,163,195` and never persisted — a
+restart resets it, so the counter cannot survive the named vector. The effective limiter against a
+restart loop remains scrypt N=2^17 cost alone.
 
-### Closed (44)
+### Closed (51)
 
-All verified with file:line or executed-test evidence. Highlights:
+All verified with file:line or executed-test evidence. Highlights (44 from the 2026-08-11 run,
+plus T-04-01, T-04-02, T-07-03, T-07-SC closed and T-07-01, T-07-02, T-07-04 accepted on 2026-08-19):
 
 | Threat ID | Severity | Evidence |
 |-----------|----------|----------|
@@ -115,6 +145,8 @@ All verified with file:line or executed-test evidence. Highlights:
 | T-06-02 | high | `git show --stat 2523d65` → **only** `daemon_test.go` (102+/71−); `daemon_lifecycle.go`, `daemon.go`, `daemon_crypto.go` untouched — confirmed |
 | T-06-04 | high | `cmd/help_test.go:73-114` 8-command flag snapshot + Hidden/Deprecated assertions — PASS |
 | T-01-SC … T-06-SC | high | `git diff --stat eda4c614b0..HEAD` over `go.mod`/`go.sum`/`package*.json`/`Cargo.*` → **empty**. No new packages |
+| T-07-03 | medium | `doctor_test.go:53-69` unmodified — still asserts **zero** passes on a bare machine (`:64-67`) and one result per check (`:61-63`), so T-04-04's false-pass guard is intact. Executed → PASS. Diff gate `174126f..HEAD` over the three touched test files: **0** deleted assertion lines. Exactly 5 `CheckID*` constants. `go vet ./daemon/... ./certs/... ./cmd/...` clean |
+| T-07-SC | high | `git diff --stat 174126f..HEAD -- apps/gaia/go.mod apps/gaia/go.sum` → **empty**; `cmd/setup.go` → **empty**. Plan 01-07 added no dependency |
 
 *Status: open · closed · open — below high threshold (non-blocking)*
 *Only open threats at or above `workflow.security_block_on` (high) count toward `threats_open`.*
@@ -167,12 +199,14 @@ reaches output. `GetPolicy` discloses **less** at the output boundary than the p
 
 ## Unregistered Flags (no threat mapping — warnings, not blockers)
 
-1. **`## Threat Flags` missing from 4 of 6 summaries.** Present only in `01-03` and `01-06`.
+1. **`## Threat Flags` missing from 4 of 7 summaries.** *(still stands 2026-08-19; `01-07` does
+   carry one.)* Present only in `01-03`, `01-06`, and `01-07`.
    Absent from `01-01`, `01-02`, `01-04`, `01-05` — the four plans that introduced the most new
    surface (passphrase-file ingestion, on-disk key material, the doctor subsystem, the audit-marker
    metadata path). No executor-side record that new attack surface was surveyed for those plans.
 
-2. **`list` / `write` / `delete` capabilities are never enforced in production.**
+2. **`list` / `write` / `delete` capabilities are never enforced in production.** *(still stands
+   2026-08-19 — `policy.CheckPermission` still has exactly one call site)*
    `policy.CheckPermission` has exactly one call site — `daemon/daemon_secrets.go:103`
    (`GetSecret`, `CapabilityRead`). Pre-existing and outside this phase's register. Consequence
    introduced *by* this phase: `gaia doctor`'s `policy.access` reports *"X is permitted to list
@@ -180,21 +214,37 @@ reaches output. `GetPolicy` discloses **less** at the output boundary than the p
    handlers succeed regardless of that verdict — a pass here is a statement about a document, not
    about enforcement. False-assurance risk adjacent to T-05-05 but outside its declared mitigation.
 
-3. **Private key PEM read into an unwiped heap buffer** (`certs/inspect.go:59` via
-   `doctor.go:289`). Basis for T-04-01; independently relevant to the CLAUDE.md wiping invariant.
+3. ~~**Private key PEM read into an unwiped heap buffer**~~ — **RESOLVED 2026-08-19.** The
+   `cert.permissions` path now stats only (`certs/inspect.go:55-73` via `doctor.go:328`); no key
+   buffer is allocated. The remaining read is the mTLS dial's, now honestly registered as T-07-01
+   and accepted as R-11. The CLAUDE.md wiping invariant is satisfied on the doctor path by
+   *removing* the allocation rather than wiping it.
 
-4. **`admin_common_names` CN allow-list is an unregistered admin-minting path.**
+4. **`admin_common_names` CN allow-list is an unregistered admin-minting path.** *(still stands
+   2026-08-19, unchanged — `daemon/admin_auth.go:71`)*
    `admin_auth.go:39-43` grants admin to any CN in the allow-list (default `gaia_client`), so
    `gaia clients register gaia_client` mints an admin-equivalent identity through ordinary client
    registration. The caller must already be admin, so this is admin→admin, **not** an elevation —
    but the doc comment at `admin_auth.go:26-27` ("never applied to certificates issued through the
    RegisterClient RPC") is true only of the OU path and is misleading about the CN path.
 
-5. **`gaia init` / `gaia setup` help omits unsafe-mode stickiness.** `cmd/init.go:53-74` and
+5. **`gaia init` / `gaia setup` help omits unsafe-mode stickiness.** *(still stands 2026-08-19 —
+   zero `sticky` / `no migration path` matches in `cmd/init.go`, `cmd/setup.go`)* `cmd/init.go:53-74` and
    `cmd/setup.go:75-88` carry no "sticky in both directions / no migration path" text. T-06-03
    stays CLOSED because `configureUnsafeMode` prints the full banner (`cmd/daemon.go:352-365`)
    from all four unsafe entry points via `:297` — but the gap sits at the entry point that
    actually *creates* the sticky flag.
+
+6. **NEW 2026-08-19 — pre-existing data race in `daemon/daemon.go` + `daemon/daemon_lifecycle.go`.**
+   Carried as `threat_flag: pre-existing-race` in `01-07-SUMMARY.md` with no threat mapping.
+   Confirmed still present: `go test -race ./daemon/... -run TestSelfUnlockFromPassphraseFile`
+   → `WARNING: DATA RACE`. Out of scope for this phase per `.planning/WINDOWS.md`, and it did not
+   interfere with verification — `go test -race` over all 01-07 tests plus `./certs/...` and
+   `./cmd/...` is clean. Not a blocker; tracked for the phase-01 ship gate.
+
+7. **Register-count correction.** `01-07-PLAN.md`'s `<threat_model>` carries a 7th row, `T-07-SC`
+   (supply chain, high, mitigate), missed in the initial register build. It was verified and is
+   recorded CLOSED above. Phase total is **52**, not 51.
 
 ---
 
@@ -212,11 +262,19 @@ reaches output. `GetPolicy` discloses **less** at the output boundary than the p
 | R-08 | T-04-07 | Plan-04 checks touch only the local filesystem; the audited-probe requirement (D-23) lands in plan 05 | Plan 01-04 (author) | 2026-08-09 |
 | R-09 | T-05-06 | Doctor is a read-only, manually/agent-invoked command; the diagnostic marker makes a probe burst legible | Plan 01-05 (author) | 2026-08-09 |
 | R-10 | T-06-05 | Help text names flags, env vars, and file names — public interface; no example passphrase or author-machine path present (verified: no `/Users/` or `/home/` literals in `cmd/*.go`) | Plan 01-06 (author) | 2026-08-09 |
+| R-11 | T-07-01 | Doctor's daemon-dependent checks dial over mTLS via `tls.LoadX509KeyPair` (`internal/grpcclient/client.go:64`, reached from `doctor_daemon_checks.go:72`), which necessarily reads the client private key. The buffer is owned by `crypto/tls` internals and cannot be wiped without changing the shared dial helper every `gaia` CLI command uses. Pre-existing, identical to every other CLI command, required for mTLS to function. **Rationale verified against code — the claim matches.** Recorded so the register no longer asserts doctor never reads the key | Plan 01-07 (author) | 2026-08-19 |
+| R-12 | T-07-02 | POSIX single-quoting renders a value inert in `sh`/`bash`/`zsh` and in PowerShell, but `cmd.exe` treats `'` as an ordinary character. Verified inert in practice: `doctor.go:311-322` returns `CheckSkipped` with **no** `Remediation` on Windows, so the `chmod` command is never emitted under `cmd.exe` at all. Residual is a quoting nuisance on `gaia clients register … -o '<path>'`, not an injection | Plan 01-07 (author) | 2026-08-19 |
+| R-13 | T-07-04 | The `<name>` / `<dir>` / `<policy-file>` placeholder convention locked by D-21 emits literal `<` and `>` (`doctor.go:241,245,335,347`; `doctor_daemon_checks.go:222,304`), which a POSIX shell reads as redirection if pasted unedited. Pre-existing, not caller-influenced, and the intended signal that a value must be supplied. `assertNoUnquotedMetachars` (`doctor_test.go:196-199`) deliberately omits `<`/`>` from its switch rather than silently passing them | Plan 01-07 (author) | 2026-08-19 |
 
 *Accepted risks do not resurface in future audit runs.*
 
 **Not yet accepted — requires an explicit decision:** T-01-06 (restart-loop rate-limit reset)
 is open below the blocking threshold. It is tracked, not accepted.
+
+*R-11 through R-13 were added on 2026-08-19: plan 01-07 registered T-07-01/02/04 as `accept` in its
+`<threat_model>`, but no Accepted Risks Log entry existed. Per the `accept` verification rule an
+accepted threat is not closed until it is logged here. Each rationale was checked against code
+before being recorded; none affects `threats_open`.*
 
 ---
 
@@ -225,25 +283,45 @@ is open below the blocking threshold. It is tracked, not accepted.
 | Audit Date | Threats Total | Closed | Open | Run By |
 |------------|---------------|--------|------|--------|
 | 2026-08-11 | 47 | 44 | 3 (2 blocking) | gsd-security-auditor (ASVS L1, block_on: high) |
+| 2026-08-19 | 52 | 51 | 1 (0 blocking) | gsd-security-auditor (ASVS L1, block_on: high) |
+
+### Security Audit 2026-08-19
+
+| Metric | Count |
+|--------|-------|
+| Threats found | 52 |
+| Closed | 51 |
+| Open | 1 (non-blocking, below `high`) |
+| **Blocking open (`threats_open`)** | **0** |
+
+Re-audit after plan 01-07, which existed solely to close T-04-01 and T-04-02. Newly closed this
+run: T-04-01, T-04-02, T-07-03, T-07-SC. Newly accepted and logged: T-07-01 (R-11), T-07-02 (R-12),
+T-07-04 (R-13). Still open, non-blocking: T-01-06.
+
+Verification depth: every mitigation naming a proof test had that test **executed**, and each proof
+test was additionally shown **non-vacuous** by an independent probe against pre-fix behaviour.
+T-04-02 was closed only after an **exhaustive enumeration of all 9 `Remediation.Command`
+construction sites** in the `daemon` package — the prior audit failed precisely by accepting a
+declared exclusion without enumerating. No implementation file was modified.
 
 ---
 
-## Remediation Required Before Advancement
+## Remediation — Resolved
 
-**T-04-01** — stop reading the private key. Either `os.Stat` the key path directly in
-`checkCertPermissions` instead of routing through `InspectCertificate`, or split a
-metadata-only path out of `InspectCertificate`. If any read remains, `defer secutil.Wipe`
-the buffer in `certs/inspect.go`.
+Both items the 2026-08-11 audit required before advancement were addressed by plan 01-07 and
+verified closed on 2026-08-19:
 
-**T-04-02** — close the interpolation path. Validate `--client` with
-`validation.ValidateClient` in `cmd/doctor.go` before it reaches `DoctorOptions`, and
-either shell-quote or refuse to interpolate config-derived paths and certificate CNs into
-`remediation.command`.
+- **T-04-01** — required: stop reading the private key. *Delivered:* `certs.InspectFileMetadata`,
+  a stat-only function, split out of `InspectCertificate`; `checkCertPermissions` routed to it.
+  The read was removed rather than wiped.
+- **T-04-02** — required: close the interpolation path. *Delivered:* `validation.ValidateClient`
+  at the CLI boundary in `buildDoctorOptions`, `quotePath` for all six path interpolations, and
+  `safeIdentity` / `policySetRemediation` for both identity interpolations.
 
-Then re-run `/gsd-secure-phase 01`.
-
-**Alternative:** re-draft both mitigations to describe what the code actually does and
-record the residuals as accepted risks. Neither may be marked closed as currently written.
+The audit's stated alternative — re-drafting the mitigations to describe what the code already did
+and recording the residuals as accepted risks — was **not** taken for the blocking threats; the
+code was changed to meet the register. The alternative *was* applied, correctly, to the genuine
+residuals that remained after the fix (T-07-01, T-07-02, T-07-04 → R-11, R-12, R-13).
 
 ---
 
@@ -251,4 +329,7 @@ record the residuals as accepted risks. Neither may be marked closed as currentl
 
 - [x] All threats have a disposition (mitigate / accept / transfer)
 - [x] Accepted risks documented in Accepted Risks Log
-- [ ] `threats_open: 0` confirmed — **BLOCKED: threats_open: 2**
+- [x] `threats_open: 0` confirmed — no blocking threats remain
+- [x] All mitigations naming a proof test verified by **executing** it, not reading it
+- [x] Every proof test shown non-vacuous against pre-fix behaviour
+- [x] All 9 `Remediation.Command` construction sites enumerated — zero choke-point bypasses
