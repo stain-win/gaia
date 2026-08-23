@@ -39,7 +39,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. `gaia config paths` prints the resolved database, config, certs, log, and audit-log locations for the current platform, so nobody has to read Go source to find a file
   5. Reading `--help` gives one obvious answer for when to use `init` vs `setup` vs `start` vs `--unsafe` vs ephemeral, and the four-row safe/unsafe database matrix still refuses every disallowed start combination
 
-**Plans:** 7/7 plans executed in 5 waves (01-07 is a security gap-closure plan)
+**Plans:** 8 plans in 6 waves (7/8 executed; 01-07 and 01-08 are gap-closure plans)
 
 Plans:
 **Wave 1**
@@ -63,6 +63,10 @@ Plans:
 **Wave 5** *(gap closure — blocked on Wave 3 completion)*
 
 - [x] 01-07-PLAN.md — Close the two blocking `gaia doctor` threats: stop reading the private key on the permissions path (T-04-01) and close the `remediation.command` injection path (T-04-02) (ONBRD-03, ONBRD-04)
+
+**Wave 6** *(gap closure — blocked on Wave 5 completion)*
+
+- [ ] 01-08-PLAN.md — Close the four UAT friction gaps on the unattended chain: write `<dir>/gaia-config.yaml` in unsafe mode, fail `init` usefully off a TTY, normalize `--port`, and report an omitted `client_name` as a missing field (ONBRD-02, ONBRD-04, ONBRD-05, ONBRD-06)
 
 ### Phase 2: Docs Site & Drift-Proof Reference
 
