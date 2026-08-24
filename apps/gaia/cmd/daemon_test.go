@@ -255,3 +255,53 @@ func TestWriteUnsafeConfigIfAbsent_CarriesNoSecretMaterial(t *testing.T) {
 		}
 	}
 }
+
+// TestNormalizeListenAddr covers 01-08-PLAN.md Task 4's --port
+// normalization (UAT gap 3, Decision 2): a bare port normalizes to
+// all-interfaces (":PORT"), matching what "-p :50078" has always meant,
+// rather than to loopback — normalizing to loopback would make "-p 50078"
+// and "-p :50078" bind different addresses, a worse trap than the one
+// being fixed.
+func TestNormalizeListenAddr(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{name: "bare port", in: "50078", want: ":50078"},
+		{name: "already prefixed", in: ":50078", want: ":50078"},
+		{name: "host and port", in: "127.0.0.1:50078", want: "127.0.0.1:50078"},
+		{name: "all interfaces explicit", in: "0.0.0.0:50078", want: "0.0.0.0:50078"},
+		{name: "ipv6 literal", in: "[::1]:50078", want: "[::1]:50078"},
+		{name: "empty", in: "", want: ""},
+		{name: "non-numeric", in: "notaport", wantErr: true},
+		{name: "port zero", in: "0", wantErr: true},
+		{name: "port out of range", in: "70000", wantErr: true},
+		{name: "colon but unparseable", in: "a:b:c", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := normalizeListenAddr(tt.in)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("normalizeListenAddr(%q): expected an error, got none (result %q)", tt.in, got)
+				}
+				if strings.Contains(err.Error(), "missing port in address") {
+					t.Errorf("normalizeListenAddr(%q): error text leaks net.Listen's lower-layer message: %v", tt.in, err)
+				}
+				if !strings.Contains(err.Error(), "50078") && !strings.Contains(strings.ToLower(err.Error()), "port") {
+					t.Errorf("normalizeListenAddr(%q): error %q does not name the accepted forms", tt.in, err.Error())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("normalizeListenAddr(%q): unexpected error: %v", tt.in, err)
+			}
+			if got != tt.want {
+				t.Errorf("normalizeListenAddr(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
