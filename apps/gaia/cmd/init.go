@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
@@ -14,6 +15,7 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/daemon"
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
 	"github.com/stain-win/gaia/apps/gaia/internal/secutil"
+	"golang.org/x/term"
 )
 
 var (
@@ -22,6 +24,29 @@ var (
 	initUnsafeMode     bool
 	initPassphraseFile string
 )
+
+// stdinIsInteractive reports whether stdin is attached to a real terminal.
+// It is a function variable rather than a direct term.IsTerminal call so
+// tests can force both the interactive and the non-interactive row
+// deterministically, instead of depending on whatever stdin the test
+// harness happens to attach.
+var stdinIsInteractive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+
+// errNonInteractive is the sentinel every non-interactive guard error
+// wraps, so callers can distinguish "the guard fired" from any other error
+// a downstream step (e.g. an actual TUI form) might produce.
+var errNonInteractive = errors.New("no terminal is available")
+
+// nonInteractiveError builds a guard message for a command surface that
+// requires an interactive terminal. It states that no terminal is
+// available, names the surface that needs one, and names the flags that
+// make the run non-interactive — deliberately never the TUI library, so the
+// reader is pointed at the fix rather than at the layer that failed (UAT
+// gap 2: the raw huh "could not open a new TTY" error used to leak here).
+func nonInteractiveError(surface string, flags ...string) error {
+	return fmt.Errorf("%w: %s requires an interactive terminal; pass %s to continue non-interactively",
+		errNonInteractive, surface, strings.Join(flags, " or "))
+}
 
 var (
 	titleStyle = lipgloss.NewStyle().
@@ -110,11 +135,7 @@ func runInit(_ *cobra.Command, _ []string) error {
 	fmt.Println()
 
 	passphraseBytes, err := resolvePassphraseSource(cfg, initPassphraseFile, func() ([]byte, error) {
-		s, err := promptForPassphrase(cfg.UnsafeMode)
-		if err != nil {
-			return nil, err
-		}
-		return []byte(s), nil
+		return promptForPassphraseInteractive(cfg)
 	})
 	if err != nil {
 		fmt.Println()
@@ -233,7 +254,36 @@ func promptForPassphrase(unsafeMode bool) (string, error) {
 	return passphrase, nil
 }
 
+// promptForPassphraseInteractive is the interactive fallback runInit passes
+// to resolvePassphraseSource. It guards against a non-interactive stdin
+// before constructing any TUI form (UAT gap 2). The guard lives here,
+// inside the callback, rather than inside resolvePassphraseSource itself —
+// that helper is shared with start, unlock, and rotate-password, and
+// widening its behavior is out of this plan's scope.
+func promptForPassphraseInteractive(cfg *config.Config) ([]byte, error) {
+	if !stdinIsInteractive() {
+		return nil, nonInteractiveError("passphrase prompt", "--passphrase-file")
+	}
+	s, err := promptForPassphrase(cfg.UnsafeMode)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(s), nil
+}
+
 func handleCertificateSetup(cfg *config.Config) (bool, error) {
+	// Non-interactive guard, checked before anything else in this function:
+	// one guard at the entry point covers both form paths below (the
+	// reuse-existing confirm and the generation form), because every route
+	// through this function that reaches a form does so with autoGenCerts
+	// false — --skip-certs already bypasses this function entirely at the
+	// caller. The guard returns an error; it never falls through to
+	// generation and never behaves as though --skip-certs had been passed
+	// (D-12 principle: mTLS stays mandatory).
+	if !autoGenCerts && !stdinIsInteractive() {
+		return false, nonInteractiveError("certificate setup", "--auto-certs", "--skip-certs")
+	}
+
 	// Check if certificates already exist
 	caCertPath := filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.CACert)
 	serverCertPath := filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.ServerCert)
