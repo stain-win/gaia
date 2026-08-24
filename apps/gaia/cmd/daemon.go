@@ -117,6 +117,27 @@ first-time walkthrough.`,
 			}
 		}
 
+		// Serialize the resolved unsafe-mode config so a later
+		// `gaia -c <dir>/gaia-config.yaml` invocation (clients register,
+		// policy set, doctor) reaches this daemon instead of falling back
+		// to the platform default listen address (UAT gap 1). Placed after
+		// every flag override and both mode configurations above, so the
+		// written file reflects the fully-resolved runtime config.
+		if unsafeMode {
+			writtenPath, err := writeUnsafeConfigIfAbsent(cfg)
+			if err != nil {
+				return err
+			}
+			if writtenPath != "" {
+				fmt.Printf("Wrote unsafe-mode config: %s\n", writtenPath)
+			} else if !cfg.EphemeralMode {
+				target := filepath.Join(cfg.UnsafeDir, "gaia-config.yaml")
+				if notice := staleAddressNotice(cfg, target); notice != "" {
+					fmt.Fprintln(os.Stderr, notice)
+				}
+			}
+		}
+
 		// Resolve the non-interactive-unlock passphrase file path with
 		// flag-wins-over-env precedence (D-17). The secret itself never enters
 		// the environment or argv — only this path does, and a path is not
@@ -296,6 +317,76 @@ func configureUnsafeMode(cfg *config.Config) error {
 
 	printUnsafeWarning(absDir)
 	return nil
+}
+
+// writeUnsafeConfigIfAbsent is the single place this codebase serializes a
+// running unsafe-mode daemon's resolved config to
+// <cfg.UnsafeDir>/gaia-config.yaml (UAT gap 1, T-08-01, T-08-02). It exists
+// so a later `gaia -c <dir>/gaia-config.yaml` invocation — clients register,
+// policy set, doctor — reaches the daemon this process actually configured,
+// instead of falling back to the platform default listen address.
+//
+// It returns the resolved path written, or an empty path and no error when
+// nothing was written (not unsafe mode, ephemeral mode, or the file already
+// exists).
+//
+// It never overwrites an existing file: CLAUDE.md's unsafe-mode directory
+// layout says the config is "auto-generated if absent", and 01-UAT.md's
+// missing[] says the same in as many words. A retrying agent must never
+// invalidate a config a running service is using (T-08-02). Callers should
+// use staleAddressNotice when nothing was written, so a stale on-disk
+// address is a named condition rather than a silent connection refusal
+// later.
+//
+// Serialization is delegated entirely to config.Save — the codebase's
+// single config writer — so this function can never drift from it. It
+// already writes mode 0600 and already excludes the five runtime-only
+// fields (UnsafeMode, UnsafeDir, EphemeralMode, EphemeralDir,
+// PassphraseFile) via their yaml:"-" tags. The emitted file MAY carry
+// audit.hmac_key when the base config declares one (T-08-01) — it is
+// copied, never invented, and protected at rest by the same 0600 file mode
+// inside the 0700 directory configureUnsafeMode already created — so this
+// file must never be committed to version control.
+//
+// Ephemeral runs (cfg.EphemeralMode) write nothing: an ephemeral
+// certificate directory is a temp path removed after Stop, so persisting a
+// config that points at it would be actively misleading.
+func writeUnsafeConfigIfAbsent(cfg *config.Config) (string, error) {
+	if !cfg.UnsafeMode || cfg.EphemeralMode {
+		return "", nil
+	}
+
+	target := filepath.Join(cfg.UnsafeDir, "gaia-config.yaml")
+	if _, err := os.Stat(target); err == nil {
+		return "", nil
+	}
+
+	if _, err := config.Save(cfg, target); err != nil {
+		return "", fmt.Errorf("failed to write unsafe-mode config: %w", err)
+	}
+	return target, nil
+}
+
+// staleAddressNotice compares the in-memory resolved bind address against
+// the daemon.listen_addr already recorded in an existing
+// <cfg.UnsafeDir>/gaia-config.yaml, returning a one-line message naming the
+// file and both addresses when they differ, or an empty string when they
+// agree or the existing file cannot be loaded. It is a pure
+// string-returning function — deliberately not printed here — so it stays
+// unit-testable without capturing stderr; the caller decides where to emit
+// it.
+func staleAddressNotice(cfg *config.Config, existingPath string) string {
+	existing, err := config.Load(existingPath)
+	if err != nil {
+		return ""
+	}
+	if existing.Daemon.ListenAddr == cfg.Daemon.ListenAddr {
+		return ""
+	}
+	return fmt.Sprintf(
+		"notice: %s already records daemon.listen_addr %q; this start is binding %q — the on-disk config was not updated (existing files are never overwritten)",
+		existingPath, existing.Daemon.ListenAddr, cfg.Daemon.ListenAddr,
+	)
 }
 
 // configureEphemeralMode sets up the config for ephemeral (in-memory) mode.
