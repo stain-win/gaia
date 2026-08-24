@@ -66,6 +66,16 @@ func runDev(_ *cobra.Command, _ []string) error {
 	}
 	unsafeDir = savedUnsafeDir
 
+	// Serialize the resolved unsafe-mode config so the connection hint
+	// printDevConnectionInfo already prints below becomes true rather than
+	// aspirational (UAT gap 1). This is the second binding call site of
+	// writeUnsafeConfigIfAbsent — see cmd/daemon.go for the full rationale.
+	if writtenPath, err := writeUnsafeConfigIfAbsent(cfg); err != nil {
+		return err
+	} else if writtenPath != "" {
+		fmt.Printf("Wrote unsafe-mode config: %s\n", writtenPath)
+	}
+
 	// Resolve passphrase
 	pass, err := resolveDevPassphrase(cfg.UnsafeMode)
 	if err != nil {

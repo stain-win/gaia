@@ -1,0 +1,203 @@
+package cmd
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stain-win/gaia/apps/gaia/config"
+)
+
+// withStdinInteractivity overrides the stdinIsInteractive seam for the
+// duration of a test and restores the previous value on cleanup — the
+// deterministic substitute for whatever stdin the test harness happens to
+// attach, per 01-08-PLAN.md Task 3's <action> rationale.
+func withStdinInteractivity(t *testing.T, interactive bool) {
+	t.Helper()
+	saved := stdinIsInteractive
+	stdinIsInteractive = func() bool { return interactive }
+	t.Cleanup(func() { stdinIsInteractive = saved })
+}
+
+// withAutoGenCerts overrides the package-level --auto-certs flag value for
+// the duration of a test and restores it on cleanup.
+func withAutoGenCerts(t *testing.T, value bool) {
+	t.Helper()
+	saved := autoGenCerts
+	autoGenCerts = value
+	t.Cleanup(func() { autoGenCerts = saved })
+}
+
+// TestHandleCertificateSetup_NonInteractiveGuard covers 01-08-PLAN.md Task
+// 3's certificate guard (UAT gap 2): a non-interactive stdin without
+// --auto-certs or --skip-certs must fail with a named, actionable error
+// before any TUI form is constructed, and must never fall through to
+// certificate generation as though --skip-certs had been passed (D-12).
+func TestHandleCertificateSetup_NonInteractiveGuard(t *testing.T) {
+	t.Run("non-interactive without either flag", func(t *testing.T) {
+		withStdinInteractivity(t, false)
+		withAutoGenCerts(t, false)
+
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = t.TempDir()
+
+		_, err := handleCertificateSetup(cfg)
+		if err == nil {
+			t.Fatal("expected an error, got nil")
+		}
+		if !errors.Is(err, errNonInteractive) {
+			t.Errorf("expected the non-interactive guard to fire, got: %v", err)
+		}
+		if !strings.Contains(err.Error(), "--auto-certs") || !strings.Contains(err.Error(), "--skip-certs") {
+			t.Errorf("expected error to name both --auto-certs and --skip-certs, got: %v", err)
+		}
+
+		entries, readErr := os.ReadDir(cfg.TLS.CertsDirectory)
+		if readErr != nil {
+			t.Fatalf("os.ReadDir: %v", readErr)
+		}
+		if len(entries) != 0 {
+			t.Errorf("expected no certificates generated, found %d entries in %s", len(entries), cfg.TLS.CertsDirectory)
+		}
+	})
+
+	t.Run("non-interactive with --auto-certs", func(t *testing.T) {
+		withStdinInteractivity(t, false)
+		withAutoGenCerts(t, true)
+
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = t.TempDir()
+
+		_, err := handleCertificateSetup(cfg)
+		if err != nil {
+			t.Fatalf("expected the automated path to remain usable, got error: %v", err)
+		}
+	})
+
+	t.Run("interactive without either flag", func(t *testing.T) {
+		withStdinInteractivity(t, true)
+		withAutoGenCerts(t, false)
+
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = t.TempDir()
+
+		// Do not drive a real form here — assert only that the guard is not
+		// the thing that stopped it. Whatever error a TTY-less form.Run()
+		// itself surfaces in this test environment is not under test.
+		_, err := handleCertificateSetup(cfg)
+		if err != nil && errors.Is(err, errNonInteractive) {
+			t.Errorf("expected the guard not to fire when stdinIsInteractive reports true, got guard error: %v", err)
+		}
+	})
+
+	t.Run("existing certificates, non-interactive, with --auto-certs", func(t *testing.T) {
+		withStdinInteractivity(t, false)
+		withAutoGenCerts(t, true)
+
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = t.TempDir()
+		cfg.TLS.CACert = "ca.crt"
+		cfg.TLS.ServerCert = "server.crt"
+		if err := os.WriteFile(filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.CACert), []byte("dummy"), 0600); err != nil {
+			t.Fatalf("os.WriteFile: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.ServerCert), []byte("dummy"), 0600); err != nil {
+			t.Fatalf("os.WriteFile: %v", err)
+		}
+
+		generated, err := handleCertificateSetup(cfg)
+		if err != nil {
+			t.Fatalf("expected a clean return using existing certificates, got error: %v", err)
+		}
+		if generated {
+			t.Error("expected no new certificate generation when reusing existing certificates")
+		}
+	})
+
+	t.Run("existing certificates, non-interactive, without --auto-certs", func(t *testing.T) {
+		withStdinInteractivity(t, false)
+		withAutoGenCerts(t, false)
+
+		cfg := config.NewDefaultConfig()
+		cfg.TLS.CertsDirectory = t.TempDir()
+		cfg.TLS.CACert = "ca.crt"
+		cfg.TLS.ServerCert = "server.crt"
+		if err := os.WriteFile(filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.CACert), []byte("dummy"), 0600); err != nil {
+			t.Fatalf("os.WriteFile: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.ServerCert), []byte("dummy"), 0600); err != nil {
+			t.Fatalf("os.WriteFile: %v", err)
+		}
+
+		_, err := handleCertificateSetup(cfg)
+		if err == nil {
+			t.Fatal("expected an error, got nil")
+		}
+		if !errors.Is(err, errNonInteractive) {
+			t.Errorf("expected the guard to fire before the reuse-confirm form, got: %v", err)
+		}
+	})
+}
+
+// TestRunInit_NonInteractivePassphraseGuard covers 01-08-PLAN.md Task 3's
+// passphrase guard: on a non-interactive stdin with no --passphrase-file /
+// GAIA_PASSPHRASE_FILE source configured, the interactive prompt callback
+// must return an error naming --passphrase-file instead of constructing a
+// TUI form.
+func TestRunInit_NonInteractivePassphraseGuard(t *testing.T) {
+	withStdinInteractivity(t, false)
+
+	cfg := config.NewDefaultConfig()
+	_, err := promptForPassphraseInteractive(cfg)
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !errors.Is(err, errNonInteractive) {
+		t.Errorf("expected the non-interactive guard to fire, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "--passphrase-file") {
+		t.Errorf("expected error to name --passphrase-file, got: %v", err)
+	}
+}
+
+// TestNonInteractiveError_NamesEscapeHatches asserts every non-interactive
+// guard message names its escape hatches and does not name the TUI library
+// — the reader should be pointed at the fix, not at the layer that failed
+// (UAT gap 2 is precisely a leaked library error).
+func TestNonInteractiveError_NamesEscapeHatches(t *testing.T) {
+	tests := []struct {
+		name  string
+		err   error
+		names []string
+	}{
+		{
+			name:  "certificate guard",
+			err:   nonInteractiveError("certificate setup", "--auto-certs", "--skip-certs"),
+			names: []string{"--auto-certs", "--skip-certs"},
+		},
+		{
+			name:  "passphrase guard",
+			err:   nonInteractiveError("passphrase prompt", "--passphrase-file"),
+			names: []string{"--passphrase-file"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := tt.err.Error()
+			for _, want := range tt.names {
+				if !strings.Contains(msg, want) {
+					t.Errorf("expected message to name %q, got: %q", want, msg)
+				}
+			}
+			if strings.Contains(strings.ToLower(msg), "huh") {
+				t.Errorf("expected message not to name the TUI library, got: %q", msg)
+			}
+			if strings.Contains(msg, "/dev/tty") {
+				t.Errorf("expected message not to leak the library's /dev/tty error text, got: %q", msg)
+			}
+		})
+	}
+}
