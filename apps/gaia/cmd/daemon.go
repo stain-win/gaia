@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -82,7 +84,11 @@ first-time walkthrough.`,
 
 		// Override with flags if set
 		if grpcPort != "" {
-			cfg.Daemon.ListenAddr = grpcPort
+			normalizedAddr, err := normalizeListenAddr(grpcPort)
+			if err != nil {
+				return err
+			}
+			cfg.Daemon.ListenAddr = normalizedAddr
 		}
 		if dbFile != "" {
 			cfg.Daemon.DBFile = dbFile
@@ -275,6 +281,50 @@ var statusCmd = &cobra.Command{
 	},
 }
 
+// normalizeListenAddr converts a caller-supplied --port value into a valid
+// gRPC bind address (UAT gap 3). Empty input returns empty with no error,
+// so an unset flag still means "no override" and the loopback default in
+// config.NewDefaultConfig survives untouched.
+//
+// A bare port (no colon) normalizes to ":PORT" — all interfaces — per
+// Decision 2 in 01-08-PLAN.md: "-p :50078" already works today and has
+// always meant all interfaces, and the command's own Long text already
+// documents "--grpc-port :60051". Normalizing a bare port to loopback
+// instead would make "-p 50078" and "-p :50078" bind different addresses,
+// a worse trap than the one being fixed (T-08-03, an accepted residual —
+// the loopback default itself is unchanged when the flag is absent).
+//
+// A value already containing a colon is validated with net.SplitHostPort
+// and returned unchanged on success. Every rejection names both accepted
+// forms — a bare port and a host:port pair — so the caller reads its own
+// contract rather than net.Listen's "missing port in address".
+func normalizeListenAddr(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+
+	const usage = "expected a bare port (e.g. 50078, which binds all interfaces) or a host:port pair (e.g. 127.0.0.1:50078)"
+
+	if !strings.Contains(v, ":") {
+		port, err := strconv.Atoi(v)
+		if err != nil || port < 1 || port > 65535 {
+			return "", fmt.Errorf("invalid --port value %q: %s", v, usage)
+		}
+		return ":" + v, nil
+	}
+
+	_, port, err := net.SplitHostPort(v)
+	if err != nil {
+		return "", fmt.Errorf("invalid --port value %q: %s (%v)", v, usage, err)
+	}
+	portNum, err := strconv.Atoi(port)
+	if err != nil || portNum < 1 || portNum > 65535 {
+		return "", fmt.Errorf("invalid --port value %q: %s", v, usage)
+	}
+
+	return v, nil
+}
+
 // configureUnsafeMode sets up the config for unsafe local dev mode.
 // It resolves the --dir path, creates directories, overrides all config paths,
 // and prints a warning banner.
@@ -456,7 +506,7 @@ func printUnsafeWarning(absDir string) {
 }
 
 func init() {
-	startCmd.Flags().StringVarP(&grpcPort, "port", "p", "", "The port to run the gRPC server on")
+	startCmd.Flags().StringVarP(&grpcPort, "port", "p", "", "The gRPC bind address: a bare port (e.g. 50078, binds ALL interfaces) or a host:port pair (e.g. 127.0.0.1:50078)")
 	startCmd.Flags().StringVarP(&dbFile, "db-file", "d", "", "The path to the BoltDB file")
 	startCmd.Flags().StringVarP(&certsDir, "certs-dir", "C", "", "The directory containing TLS certificates")
 	startCmd.Flags().BoolVar(&unsafeMode, "unsafe", false, "Run in unsafe local dev mode (relaxed passphrase, local directory)")
