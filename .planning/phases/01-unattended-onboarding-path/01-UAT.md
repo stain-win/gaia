@@ -1,14 +1,14 @@
 ---
 status: diagnosed
 phase: 01-unattended-onboarding-path
-source: [01-VERIFICATION.md, 01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-04-SUMMARY.md, 01-05-SUMMARY.md, 01-06-SUMMARY.md, 01-07-SUMMARY.md]
+source: [01-VERIFICATION.md, 01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-04-SUMMARY.md, 01-05-SUMMARY.md, 01-06-SUMMARY.md, 01-07-SUMMARY.md, 01-08-SUMMARY.md]
 started: 2026-08-09T10:45:00Z
-updated: 2026-08-24T01:05:00Z
+updated: 2026-08-24T03:05:00Z
 ---
 
 ## Current Test
 
-[gaps diagnosed — 1 test still outstanding]
+[gaps closed by 01-08 — 2 tests still outstanding]
 
 number: 11
 name: Interrupted start between passphrase read and unlock completion (01-01 D7)
@@ -16,6 +16,22 @@ status: still awaiting user response — not answered before the session moved t
   diagnosis on 2026-08-24. It does not block gap closure (it is a confirmatory judgment
   on existing behavior, not a defect), but the phase is not fully UAT-signed-off until
   it is answered. Re-enter with /gsd-verify-work 1.
+
+next: 12
+next_name: Cold readability of the two user-facing strings 01-08 changed (ONBRD-06 delta)
+next_status: added 2026-08-24 after re-verification. 01-08 reworded `--port`'s help text and
+  introduced a new non-interactive-guard error message, both of which postdate test 1's
+  user-confirmed help-surface reading. Confirmatory judgment on new user-facing text, not a
+  registered defect.
+
+gaps_closed: |
+  All four gaps recorded in the Gaps section below were closed by plan 01-08 and confirmed
+  by direct execution against a freshly built binary during re-verification on 2026-08-24:
+  the unsafe-mode config file is now written (0600, correct listen_addr, never overwritten,
+  stale-address notice on divergence), `gaia init` fails usefully off a non-TTY naming both
+  flags, `-p 50078` and `-p :50078` resolve identically, and an omitted policy `client_name`
+  is named as missing. The Gaps section is retained as the historical record of what was
+  found and why 01-08 existed.
 
 ## Tests
 
@@ -187,12 +203,31 @@ why_human: |
   Supporting evidence gathered: the listener is provably bound only after unlock succeeds
   (test 3 above showed a failed unlock leaves no listener at all).
 
+### 12. Cold readability of the two user-facing strings 01-08 changed (ONBRD-06 delta)
+
+expected: Read `gaia start --help` and trigger `gaia init` on a non-interactive stdin without
+  `--auto-certs`/`--skip-certs`. The `--port` help text (reworded by 01-08 Task 4) and the new
+  non-interactive-guard error message both read as unambiguous to a genuinely first-time
+  reader, and remain consistent with the signposting test 1 already signed off.
+result: [pending]
+why_human: |
+  Readability/UX judgment, and a scoped delta rather than a fresh pass. Test 1 above confirmed
+  the help surface with a real user on 2026-08-11, but that predates both of these strings:
+  01-08 Task 4 reworded `--port`'s help to cover the bare-port form (`-p 50078` and
+  `-p :50078` now resolve identically), and Task 3 introduced an entirely new error message
+  naming `--auto-certs` and `--skip-certs` where the `huh` TUI library's `/dev/tty` device
+  error used to surface.
+  Supporting evidence gathered: the verifier exercised both strings live against a freshly
+  built binary and found them clear and consistent with the surrounding convention — the
+  guard message names both flags and never mentions the TUI library. That is supporting
+  evidence, not a substitute, under this phase's own deferred-human convention.
+
 ## Summary
 
-total: 11
+total: 12
 passed: 10
 issues: 0
-pending: 1
+pending: 2
 skipped: 0
 blocked: 0
 
