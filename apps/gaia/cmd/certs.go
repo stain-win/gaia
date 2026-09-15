@@ -44,7 +44,14 @@ func getCertsConfig(cmd *cobra.Command) (*config.Config, error) {
 var createCaCmd = &cobra.Command{
 	Use:   "create-ca",
 	Short: "Create a new self-signed Certificate Authority (CA)",
-	Long:  `Creates a new root Certificate Authority for Gaia.\n\nThis command generates two files:\n- ca.crt: The public root certificate.\n- ca.key: The private key for the CA (keep this secure).\n\nThis is the first step in setting up Gaia's mTLS security. The generated CA\nwill be used to sign all server and client certificates.`,
+	Long: `Creates a new root Certificate Authority for Gaia.
+
+This command generates two files:
+- ca.crt: The public root certificate.
+- ca.key: The private key for the CA (keep this secure).
+
+This is the first step in setting up Gaia's mTLS security. The generated CA
+will be used to sign all server and client certificates.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := getCertsConfig(cmd)
 		if err != nil {
@@ -68,7 +75,11 @@ var createCaCmd = &cobra.Command{
 var createServerCmd = &cobra.Command{
 	Use:   "create-server [hostname]",
 	Short: "Create a new server certificate signed by the CA",
-	Long:  `Creates a new server certificate and private key for the Gaia daemon.\n\nThis command requires that a CA has already been created (ca.crt and ca.key).\nIt will use the CA to sign a new certificate for the specified server hostname.\nThe hostname should be the address clients will use to connect to the daemon.`,
+	Long: `Creates a new server certificate and private key for the Gaia daemon.
+
+This command requires that a CA has already been created (ca.crt and ca.key).
+It will use the CA to sign a new certificate for the specified server hostname.
+The hostname should be the address clients will use to connect to the daemon.`,
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := getCertsConfig(cmd)
