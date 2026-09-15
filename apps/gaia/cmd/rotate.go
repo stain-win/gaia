@@ -19,6 +19,16 @@ import (
 // sane way to combine "new value" with "confirm the new value".
 var rotatePassphraseFile string
 
+// rotateUnsafeMode is bound to rotatePasswordCmd's --unsafe flag (WR-02). It
+// mirrors the --unsafe/--dir pattern already used by `start`/`dev`/`init`
+// (see configureUnsafeMode): resolving cfg.UnsafeMode is required both to
+// point cfg.TLS.CertsDirectory at the unsafe daemon's own certs (otherwise
+// this command cannot even dial an unsafe/dev daemon) and so the daemon's
+// existing unsafe-mode strength-validation bypass
+// (TestRotatePassword_UnsafeMode_SkipsValidation) is actually reachable from
+// the CLI. --dir reuses the shared unsafeDir var declared in cmd/daemon.go.
+var rotateUnsafeMode bool
+
 // rotatePasswordCmd represents the `rotate-password` command.
 var rotatePasswordCmd = &cobra.Command{
 	Use:   "rotate-password",
@@ -32,12 +42,29 @@ This operation:
   4. Updates the salt and key hash atomically
 
 The daemon must be running and unlocked to perform this operation.
-A database backup is created before any changes are made.`,
+A database backup is created before any changes are made.
+
+  --unsafe     Target an unsafe local dev daemon (see 'gaia start --unsafe').
+               Relaxes the new-passphrase strength check to match the
+               daemon's own unsafe-mode bypass, and resolves cfg.TLS
+               to the unsafe daemon's own certs directory.
+  --dir        Working directory of the unsafe dev daemon (default:
+               ./gaia-dev; requires --unsafe).`,
 	RunE: runRotatePassword,
 }
 
 func runRotatePassword(cmd *cobra.Command, args []string) error {
 	cfg := gaiaDaemon.GetConfig()
+
+	// Resolve unsafe-mode config the same way start/dev/init do, so this
+	// command can both dial an unsafe/dev daemon (whose certs live under
+	// <dir>/certs, not the safe-mode default) and correctly gate the
+	// unsafe-mode-only behavior below (WR-02).
+	if rotateUnsafeMode {
+		if err := configureUnsafeMode(cfg); err != nil {
+			return err
+		}
+	}
 
 	// Step 1: Resolve the CURRENT passphrase through the shared flag/env/file/
 	// prompt precedence chain (D-17). In safe mode this refuses an inline
@@ -92,9 +119,14 @@ func runRotatePassword(cmd *cobra.Command, args []string) error {
 	}
 	defer secutil.WipeBytes(newPassphrase)
 
-	// Step 3: Client-side password strength validation for fast feedback
-	if _, err := encrypt.ValidatePassword(string(newPassphrase)); err != nil {
-		return fmt.Errorf("new passphrase too weak: %w", err)
+	// Step 3: Client-side password strength validation for fast feedback.
+	// Skipped in unsafe mode so the CLI doesn't reject a passphrase the
+	// target unsafe daemon's own RotatePassword handler would accept
+	// (cfg.UnsafeMode is set above when --unsafe is passed).
+	if !cfg.UnsafeMode {
+		if _, err := encrypt.ValidatePassword(string(newPassphrase)); err != nil {
+			return fmt.Errorf("new passphrase too weak: %w", err)
+		}
 	}
 
 	// Step 4: Make gRPC call with an extended timeout (scrypt + re-encryption can be slow)
@@ -131,4 +163,6 @@ func runRotatePassword(cmd *cobra.Command, args []string) error {
 
 func init() {
 	rotatePasswordCmd.Flags().StringVar(&rotatePassphraseFile, "passphrase-file", "", "Path to a file holding the current master passphrase (or set GAIA_PASSPHRASE_FILE)")
+	rotatePasswordCmd.Flags().BoolVar(&rotateUnsafeMode, "unsafe", false, "Target an unsafe local dev daemon (relaxes new-passphrase strength validation to match the daemon's own bypass)")
+	rotatePasswordCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory of the unsafe dev daemon to target (default: ./gaia-dev; requires --unsafe)")
 }
