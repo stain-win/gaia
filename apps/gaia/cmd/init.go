@@ -364,8 +364,12 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 	fmt.Println()
 	fmt.Println(infoStyle.Render("Generating mTLS certificates..."))
 
-	// Create a certs directory
-	if err := os.MkdirAll(cfg.TLS.CertsDirectory, 0755); err != nil {
+	// Create a certs directory. 0700, not 0755, matching the 0700 convention
+	// documented in CLAUDE.md and already followed by configureUnsafeMode /
+	// writeClientBundle (WR-04) — otherwise any local user can enumerate
+	// ca.crt/ca.key filenames and mtimes even though the files themselves
+	// are 0600/0644.
+	if err := os.MkdirAll(cfg.TLS.CertsDirectory, 0700); err != nil {
 		return false, fmt.Errorf("failed to create certs directory: %w", err)
 	}
 
@@ -402,9 +406,10 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 func initializeDatabase(cfg *config.Config, passphrase string) error {
 	fmt.Println(infoStyle.Render("Creating encrypted database..."))
 
-	// Ensure the directory exists
+	// Ensure the directory exists. 0700, not 0755 (WR-04) — see the
+	// certs-directory comment in handleCertificateSetup above.
 	dbDir := filepath.Dir(cfg.Daemon.DBFile)
-	if err := os.MkdirAll(dbDir, 0755); err != nil {
+	if err := os.MkdirAll(dbDir, 0700); err != nil {
 		return fmt.Errorf("failed to create database directory: %w", err)
 	}
 

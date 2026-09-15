@@ -345,7 +345,10 @@ func createDirectoriesWithProgress(cfg *config.Config) error {
 	action := func() {
 		for _, dir := range dirs {
 			if dir != "" && dir != "." {
-				_ = os.MkdirAll(dir, 0755)
+				// 0700, not 0755 (WR-04) — these dirs hold the db, cert/key
+				// files, and config, matching the 0700 convention documented
+				// in CLAUDE.md.
+				_ = os.MkdirAll(dir, 0700)
 			}
 		}
 	}

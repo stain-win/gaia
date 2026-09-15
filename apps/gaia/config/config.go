@@ -226,7 +226,11 @@ func Save(cfg *Config, path string) (string, error) {
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	// 0700, not 0755: this directory holds gaia-config.yaml (which may carry
+	// audit.hmac_key) alongside cert/key/db paths on some layouts — matching
+	// the 0700 convention documented in CLAUDE.md and already followed by
+	// configureUnsafeMode/writeClientBundle (WR-04).
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return "", fmt.Errorf("failed to create config directory: %w", err)
 	}
 

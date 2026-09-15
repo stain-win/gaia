@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -139,6 +140,60 @@ func TestHandleCertificateSetup_NonInteractiveGuard(t *testing.T) {
 			t.Errorf("expected the guard to fire before the reuse-confirm form, got: %v", err)
 		}
 	})
+}
+
+// assertDirMode0700 fails the test unless dir exists at mode 0700, skipping
+// the assertion on Windows where os.MkdirAll's mode argument is a partial
+// no-op (D-10) — a false "secured" claim there is worse than no assertion.
+func assertDirMode0700(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Log("skipping mode assertion on Windows: os.MkdirAll mode is a partial no-op there (D-10)")
+		return
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("os.Stat(%s): %v", dir, err)
+	}
+	if mode := info.Mode().Perm(); mode != 0700 {
+		t.Errorf("%s mode = %o, want 0700", dir, mode)
+	}
+}
+
+// TestHandleCertificateSetup_CreatesCertsDirAt0700 verifies WR-04's fix: a
+// freshly created certs directory is 0700, not the looser 0755 that let any
+// local user enumerate ca.crt/ca.key filenames and mtimes even though the
+// files themselves are written at 0600/0644.
+func TestHandleCertificateSetup_CreatesCertsDirAt0700(t *testing.T) {
+	withStdinInteractivity(t, false)
+	withAutoGenCerts(t, true)
+
+	cfg := config.NewDefaultConfig()
+	// A nested, not-yet-existing path so MkdirAll actually creates it at the
+	// requested mode instead of a no-op against a pre-existing t.TempDir().
+	cfg.TLS.CertsDirectory = filepath.Join(t.TempDir(), "nested", "certs")
+
+	if _, err := handleCertificateSetup(cfg); err != nil {
+		t.Fatalf("handleCertificateSetup: %v", err)
+	}
+
+	assertDirMode0700(t, cfg.TLS.CertsDirectory)
+}
+
+// TestInitializeDatabase_CreatesDbDirAt0700 verifies WR-04's fix: a freshly
+// created database directory is 0700, not 0755.
+func TestInitializeDatabase_CreatesDbDirAt0700(t *testing.T) {
+	cfg := config.NewDefaultConfig()
+	tmpDir := t.TempDir()
+	cfg.TLS.CertsDirectory = tmpDir
+	dbDir := filepath.Join(tmpDir, "nested", "db")
+	cfg.Daemon.DBFile = filepath.Join(dbDir, "gaia.db")
+
+	if err := initializeDatabase(cfg, "SomeSecurePassphrase123!"); err != nil {
+		t.Fatalf("initializeDatabase: %v", err)
+	}
+
+	assertDirMode0700(t, dbDir)
 }
 
 // TestRunInit_NonInteractivePassphraseGuard covers 01-08-PLAN.md Task 3's
