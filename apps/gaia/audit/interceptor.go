@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	pb "github.com/stain-win/gaia/apps/gaia/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -380,10 +381,33 @@ func getBoolField(obj any, fieldName string) bool {
 	return false
 }
 
-// getSliceLen safely gets the length of a slice field.
-// Note: This is a placeholder for future implementation using reflection.
-func getSliceLen(_ any, _ string) int {
-	// For simplicity, we return -1 if we can't determine the length
-	// A more complete implementation would use reflection
+// getSliceLen safely gets the length of a known list-response slice field,
+// mirroring getField's typed-interface pattern rather than full reflection
+// (WR-05). It covers exactly the three response types extractResponseData
+// calls it for: ListClientsResponse.Clients, ListSecretsResponse.Namespaces
+// (proto Namespace records, not the ListNamespacesResponse's plain string
+// slice — the two RPCs share a field name but not an element type), and
+// ListPoliciesResponse.Policies. Returns -1 for any other type/field
+// combination so callers' existing ">= 0" guard still holds.
+func getSliceLen(obj any, fieldName string) int {
+	type hasClients interface{ GetClients() []*pb.Client }
+	type hasSecretNamespaces interface{ GetNamespaces() []*pb.Namespace }
+	type hasPolicies interface{ GetPolicies() []*pb.Policy }
+
+	switch fieldName {
+	case "Clients":
+		if v, ok := obj.(hasClients); ok {
+			return len(v.GetClients())
+		}
+	case "Namespaces":
+		if v, ok := obj.(hasSecretNamespaces); ok {
+			return len(v.GetNamespaces())
+		}
+	case "Policies":
+		if v, ok := obj.(hasPolicies); ok {
+			return len(v.GetPolicies())
+		}
+	}
+
 	return -1
 }
