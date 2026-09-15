@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -9,9 +10,15 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
+	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
 	gaialog "github.com/stain-win/gaia/apps/gaia/log"
 	"gopkg.in/yaml.v3"
 )
+
+// devCommonClient is the built-in pseudo-client name every registered client
+// can read from. A devSeedSecret with no explicit "client" field seeds into
+// it by default, mirroring the pre-CR-02 behavior for existing seed files.
+const devCommonClient = "common"
 
 var (
 	devDir        string
@@ -25,6 +32,10 @@ type devSeedConfig struct {
 }
 
 type devSeedSecret struct {
+	// Client is the client the secret is scoped to. Optional — defaults to
+	// "common" (the built-in pseudo-client every registered client can read)
+	// when omitted, so existing seed files with no client field keep working.
+	Client    string `yaml:"client"`
 	Namespace string `yaml:"namespace"`
 	Key       string `yaml:"key"`
 	Value     string `yaml:"value"`
@@ -188,8 +199,24 @@ func seedSecrets(d *daemon.Daemon, seedPath string) error {
 	}
 
 	for _, s := range sc.Secrets {
-		if err := d.AddSecret(s.Namespace, s.Namespace, s.Key, s.Value); err != nil {
-			return fmt.Errorf("failed to seed %s/%s: %w", s.Namespace, s.Key, err)
+		client := s.Client
+		if client == "" {
+			client = devCommonClient
+		}
+
+		// Register the seed client on demand — "gaia dev" is meant to work
+		// unattended with no separate registration step, and RegisterClient
+		// rejects "common" as a reserved name, so only register non-common
+		// clients. Tolerate a client that is already registered (e.g. a
+		// previous seed run, or two seed entries sharing a client).
+		if client != devCommonClient {
+			if err := d.RegisterClient(client); err != nil && !errors.Is(err, gaiaerrors.ErrClientExists) {
+				return fmt.Errorf("failed to register seed client %q: %w", client, err)
+			}
+		}
+
+		if err := d.AddSecret(client, s.Namespace, s.Key, s.Value); err != nil {
+			return fmt.Errorf("failed to seed %s/%s/%s: %w", client, s.Namespace, s.Key, err)
 		}
 	}
 	return nil
