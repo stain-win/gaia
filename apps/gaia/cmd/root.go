@@ -57,8 +57,12 @@ command's full "Use this when:" / "Use instead:" guidance.`,
 			return fmt.Errorf("failed to load configuration: %w", err)
 		}
 
-		// Initialize the logger
-		gaialog.Init(gaialog.LevelInfo, "gaia_audit.log", true)
+		// Initialize the logger from the resolved config's log.level /
+		// log.file_path (CR-01). Commands that further rewrite cfg.Log.FilePath
+		// after this point (start --unsafe/--ephemeral, dev) re-init the logger
+		// again once those overrides are applied — see cmd/daemon.go and
+		// cmd/dev.go.
+		gaialog.Init(gaialog.ParseLevel(cfg.Log.Level), cfg.Log.FilePath, true)
 		gaiaDaemon = daemon.NewDaemon(cfg)
 
 		return nil

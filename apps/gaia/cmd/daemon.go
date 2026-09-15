@@ -110,6 +110,10 @@ first-time walkthrough.`,
 			if err := configureUnsafeMode(cfg); err != nil {
 				return err
 			}
+			// configureUnsafeMode rewrites cfg.Log.FilePath to point inside the
+			// unsafe dir — re-init the logger so it (and everything logged
+			// below) actually goes there instead of the pre-override path (CR-01).
+			gaialog.Init(gaialog.ParseLevel(cfg.Log.Level), cfg.Log.FilePath, true)
 			gaialog.Get().Warn("daemon running in UNSAFE LOCAL DEV MODE",
 				"dir", cfg.UnsafeDir,
 				"mode", "unsafe",

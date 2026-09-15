@@ -77,6 +77,11 @@ func runDev(_ *cobra.Command, _ []string) error {
 	}
 	unsafeDir = savedUnsafeDir
 
+	// configureUnsafeMode rewrites cfg.Log.FilePath to point inside the dev
+	// dir — re-init the logger so it goes there instead of the
+	// pre-override path (CR-01).
+	gaialog.Init(gaialog.ParseLevel(cfg.Log.Level), cfg.Log.FilePath, true)
+
 	// Serialize the resolved unsafe-mode config so the connection hint
 	// printDevConnectionInfo already prints below becomes true rather than
 	// aspirational (UAT gap 1). This is the second binding call site of
