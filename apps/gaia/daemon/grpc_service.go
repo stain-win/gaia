@@ -132,6 +132,16 @@ func (s *gaiaAdminServer) DeleteSecret(_ context.Context, req *pb.DeleteSecretRe
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
+	if err := validation.ValidateName(req.ClientName); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid client name: %v", err)
+	}
+	if err := validation.ValidateName(req.Namespace); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid namespace: %v", err)
+	}
+	if err := validation.ValidateKey(req.Id); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
+	}
+
 	if err := s.d.DeleteSecret(req.ClientName, req.Namespace, req.Id); err != nil {
 		return nil, fmt.Errorf("failed to delete secret for client '%s': %w", req.ClientName, err)
 	}
