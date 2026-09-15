@@ -184,6 +184,16 @@ Example:
 	},
 }
 
+// policyDeleteYes is bound to policyDeleteCmd's --yes/-y flag (WR-03). It
+// skips the interactive confirmation prompt only — the underlying
+// DeletePolicy gRPC call still goes through the daemon's normal admin
+// authentication and authorization, so this never bypasses a permission or
+// policy check (D-12), it only removes the TTY dependency for scripted /
+// CI / unattended-agent callers, matching the non-interactive-parity
+// pattern already established by `clients register --force` and
+// `start`/`init --passphrase-file`.
+var policyDeleteYes bool
+
 // policyDeleteCmd deletes a policy.
 var policyDeleteCmd = &cobra.Command{
 	Use:   "delete <client-name>",
@@ -194,21 +204,26 @@ WARNING: After deletion, the client will be denied access to all resources
 until a new policy is created. Consider updating the policy instead of deleting it.
 
 Example:
-  gaia policy delete myapp`,
+  gaia policy delete myapp
+  gaia policy delete myapp --yes   # skip confirmation (non-interactive/CI)`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clientName := args[0]
 
-		// Confirm deletion
-		fmt.Printf("⚠ Warning: This will remove the policy for '%s' and deny all access.\n", clientName)
-		fmt.Print("Continue? (yes/no): ")
-		var confirm string
-		if _, err := fmt.Scanln(&confirm); err != nil {
-			return fmt.Errorf("failed to read input: %w", err)
-		}
-		if confirm != "yes" {
-			fmt.Println("Aborted.")
-			return nil
+		// Confirm deletion, unless --yes was passed (WR-03: non-interactive
+		// callers — CI, an unattended agent — have no TTY for fmt.Scanln to
+		// read from).
+		if !policyDeleteYes {
+			fmt.Printf("⚠ Warning: This will remove the policy for '%s' and deny all access.\n", clientName)
+			fmt.Print("Continue? (yes/no): ")
+			var confirm string
+			if _, err := fmt.Scanln(&confirm); err != nil {
+				return fmt.Errorf("failed to read input: %w", err)
+			}
+			if confirm != "yes" {
+				fmt.Println("Aborted.")
+				return nil
+			}
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -291,6 +306,8 @@ func init() {
 	policyCmd.AddCommand(policySetCmd)
 	policyCmd.AddCommand(policyDeleteCmd)
 	policyCmd.AddCommand(policyValidateCmd)
+
+	policyDeleteCmd.Flags().BoolVarP(&policyDeleteYes, "yes", "y", false, "Skip the confirmation prompt (for non-interactive/CI use)")
 }
 
 // Helper functions

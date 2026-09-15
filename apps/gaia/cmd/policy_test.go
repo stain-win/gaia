@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/daemon"
 )
 
 // TestLoadPolicyFile covers 01-08-PLAN.md Task 4's policy-file pre-flight
@@ -118,4 +122,43 @@ func TestLoadPolicyFile(t *testing.T) {
 			t.Errorf("expected policy.ValidatePolicy's error to still surface, got: %v", err)
 		}
 	})
+}
+
+// TestPolicyDeleteCmd_YesFlagSkipsConfirmationPrompt verifies WR-03's fix: with
+// --yes set, policyDeleteCmd.RunE must never block on fmt.Scanln reading
+// stdin — it should proceed straight to the (here, failing) gRPC call. This
+// is asserted by running it with no stdin attached and a bounded timeout: a
+// reintroduced blocking prompt would hang the test until the suite's overall
+// timeout instead of returning quickly with a connection error.
+func TestPolicyDeleteCmd_YesFlagSkipsConfirmationPrompt(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := config.NewDefaultConfig()
+	cfg.TLS.CertsDirectory = tmpDir // no cert files present -> getClientConn fails fast
+
+	savedDaemon := gaiaDaemon
+	savedYes := policyDeleteYes
+	t.Cleanup(func() {
+		gaiaDaemon = savedDaemon
+		policyDeleteYes = savedYes
+	})
+
+	gaiaDaemon = daemon.NewDaemon(cfg)
+	policyDeleteYes = true
+
+	done := make(chan error, 1)
+	go func() {
+		done <- policyDeleteCmd.RunE(policyDeleteCmd, []string{"someclient"})
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected an error connecting to a nonexistent daemon, got nil")
+		}
+		if !strings.Contains(err.Error(), "could not connect to daemon") {
+			t.Errorf("expected a connection error, got: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("policyDeleteCmd.RunE did not return within 5s — --yes may not be skipping the confirmation prompt")
+	}
 }
