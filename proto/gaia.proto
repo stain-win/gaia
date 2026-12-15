@@ -4,234 +4,510 @@ package gaia;
 
 option go_package = "github.com/stain-win/gaia/apps/gaia/proto";
 
+// GaiaAdmin is the privileged administration API used by the gaia CLI, the TUI and admin tooling.
+//
+// Every method requires an admin identity: the caller's mTLS certificate must carry the
+// "gaia-admin" Organizational Unit, or its Common Name must be listed in the daemon's
+// tls.admin_common_names setting. A connection without a client certificate is rejected with
+// UNAUTHENTICATED; any other certificate is rejected with PERMISSION_DENIED ("caller is not
+// authorized for admin operations"). Certificates issued by RegisterClient never carry the admin
+// marker.
+//
+// Unless a method says otherwise it requires the daemon to be unlocked and returns
+// FAILED_PRECONDITION while the daemon is locked. Names (client, namespace, secret id) are 1-63
+// characters of lowercase letters, digits, hyphens and underscores, starting and ending with a
+// letter or digit; "common" is reserved. A domain error that a handler returns unmapped reaches
+// the caller as UNKNOWN; one that the daemon maps without a specific code is INTERNAL
+// ("internal server error"). Each method below lists the codes of its main failure cases.
 service GaiaAdmin {
+  // AddSecret stores a secret for a client, encrypted at rest, replacing any existing secret with
+  // the same client, namespace and id.
+  //
+  // Requires the daemon to be unlocked. The client must already be registered. The client name,
+  // namespace and id are validated against the naming rules. Failures: FAILED_PRECONDITION when
+  // locked; INVALID_ARGUMENT for an invalid client name, namespace or id. A storage failure or an
+  // unregistered client is not a gRPC error: the call succeeds with success=false and the reason
+  // in message.
   rpc AddSecret(AddSecretRequest) returns (AddSecretResponse);
+  // DeleteSecret removes one secret of a client.
+  //
+  // Requires the daemon to be unlocked. Deleting a secret that does not exist succeeds. Failures:
+  // FAILED_PRECONDITION when locked; INVALID_ARGUMENT for an invalid client name, namespace or id;
+  // UNKNOWN for an unregistered client.
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+  // ListSecrets returns every secret of one client, grouped by namespace, with plaintext values.
+  //
+  // Requires the daemon to be unlocked. The order of namespaces and secrets is not specified. Use
+  // ListSecretsStream for large sets. Failures: FAILED_PRECONDITION when locked;
+  // INVALID_ARGUMENT for an invalid client name; UNKNOWN for an unregistered client.
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
+  // GetStatus reports the daemon's state.
+  //
+  // Works whether the daemon is locked or unlocked and never fails for state reasons.
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // Stop asks the daemon to shut down.
+  //
+  // Works whether the daemon is locked or unlocked. It only signals the shutdown and returns
+  // success=true; calling it again is harmless.
   rpc Stop(StopRequest) returns (StopResponse);
+  // Unlock decrypts the master key with the passphrase and opens the secrets database.
+  //
+  // Unlock attempts are rate limited: after 5 failed attempts the daemon refuses further unlock
+  // attempts for 5 minutes, and a successful unlock resets the counter. Failures: UNAUTHENTICATED
+  // ("invalid passphrase") for a wrong passphrase; RESOURCE_EXHAUSTED while rate limited. On
+  // failure the call returns an error status and no response body.
   rpc Unlock(UnlockRequest) returns (UnlockResponse);
+  // Lock closes the secrets database and wipes the master key from memory.
+  //
+  // It has no precondition and returns success=true. While locked, secret and client operations
+  // return FAILED_PRECONDITION until Unlock succeeds.
   rpc Lock(LockRequest) returns (LockResponse);
+  // RegisterClient registers an application client and issues its mTLS credentials.
+  //
+  // Requires the daemon to be unlocked. The daemon signs a new client certificate whose Common
+  // Name is the client name, using its built-in CA, and creates a default policy that allows read
+  // and list on "common/*" and on "<client name>/*". The certificate, its private key and the CA
+  // certificate are returned once, in this response; the daemon does not store the private key.
+  // Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT for an invalid or reserved
+  // ("common") client name; ALREADY_EXISTS when the name is registered.
   rpc RegisterClient(RegisterClientRequest) returns (RegisterClientResponse);
+  // ListClients returns the registered clients.
+  //
+  // Requires the daemon to be unlocked. Only name and time_created are populated; id and status
+  // are currently left empty. Failures: FAILED_PRECONDITION when locked.
   rpc ListClients(ListClientsRequest) returns (ListClientsResponse);
+  // ListNamespaces returns the names of the namespaces in which a client has at least one secret.
+  //
+  // Requires the daemon to be unlocked. The order is not specified. Failures:
+  // FAILED_PRECONDITION when locked; NOT_FOUND for an unregistered client.
   rpc ListNamespaces(ListNamespacesRequest) returns (ListNamespacesResponse);
+  // RevokeClient marks a client as revoked.
+  //
+  // Requires the daemon to be unlocked. The client's certificate stays valid at the TLS layer,
+  // but every later GaiaClient call with it fails with PERMISSION_DENIED ("client has been
+  // revoked"). Secrets and policy of the client are kept. Failures: FAILED_PRECONDITION when
+  // locked; INVALID_ARGUMENT for an invalid or reserved ("common") client name; NOT_FOUND for an
+  // unregistered client; INTERNAL when the client is already revoked.
   rpc RevokeClient(RevokeClientRequest) returns (RevokeClientResponse);
+  // ImportSecrets bulk-imports secrets in one all-or-nothing transaction.
+  //
+  // Client-streaming: the first message must carry config and every following message must carry
+  // an item. Nothing is written until the stream is closed by the caller. The import fails as a
+  // whole, writing nothing, if any item names an unregistered client or if an item already exists
+  // and config.overwrite is false. Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT
+  // when the first message is not config or a later message is not an item; UNKNOWN when the
+  // import itself fails.
   rpc ImportSecrets(stream ImportSecretsRequest) returns (ImportSecretsResponse);
+  // ListSecretsStream streams every secret of one client, one message per secret.
+  //
+  // Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client
+  // name is not validated. Failures end the stream with an error whose code is UNKNOWN, including
+  // when the daemon is locked or the client is not registered.
   rpc ListSecretsStream(ListSecretsRequest) returns (stream ListSecretsStreamResponse);
 
-  // Policy management
+  // ListPolicies returns the access policy of every client that has one.
+  //
+  // Requires the daemon to be unlocked. Failures: FAILED_PRECONDITION when locked; INTERNAL when
+  // the policies cannot be read.
   rpc ListPolicies(ListPoliciesRequest) returns (ListPoliciesResponse);
+  // GetPolicy returns the access policy of one client.
+  //
+  // Requires the daemon to be unlocked. Failures: FAILED_PRECONDITION when locked;
+  // INVALID_ARGUMENT for an invalid or reserved ("common") client name; NOT_FOUND when the client
+  // has no policy.
   rpc GetPolicy(GetPolicyRequest) returns (GetPolicyResponse);
+  // SetPolicy stores the access policy of a client, replacing any existing policy of that client.
+  //
+  // Requires the daemon to be unlocked. The policy must name a client, hold at least one rule, and
+  // every rule must have a path and at least one capability. The client is not checked for
+  // registration. A rejected or unstorable policy is not a gRPC error: the call succeeds with
+  // success=false and the reason in message. Failures: FAILED_PRECONDITION when locked.
   rpc SetPolicy(SetPolicyRequest) returns (SetPolicyResponse);
+  // DeletePolicy removes the access policy of a client.
+  //
+  // Requires the daemon to be unlocked. Deleting a policy that does not exist succeeds. A client
+  // without a policy is denied every GetSecret call. Failures: FAILED_PRECONDITION when locked;
+  // INVALID_ARGUMENT for an invalid or reserved ("common") client name. A storage failure is not
+  // a gRPC error: the call succeeds with success=false and the reason in message.
   rpc DeletePolicy(DeletePolicyRequest) returns (DeletePolicyResponse);
 
-  // Password rotation
+  // RotatePassword re-encrypts all secrets under a key derived from a new passphrase.
+  //
+  // Requires the daemon to be unlocked. The current passphrase is verified first. A backup of the
+  // database is written before any change, and the re-encryption runs in one transaction: if it
+  // fails the database is unchanged. The new passphrase must differ from the current one and,
+  // unless the daemon runs in unsafe dev mode, must pass the passphrase strength check. On
+  // failure the call returns an error status and no response body. Failures:
+  // FAILED_PRECONDITION when locked; UNAUTHENTICATED when the current passphrase is wrong;
+  // INVALID_ARGUMENT when the new passphrase equals the current one; INTERNAL for a too-weak new
+  // passphrase or a storage or crypto failure.
   rpc RotatePassword(RotatePasswordRequest) returns (RotatePasswordResponse);
 }
 
+// GaiaClient is the read-only API that application clients use to fetch their secrets.
+//
+// A caller authenticates with the mTLS client certificate issued by the daemon when the client
+// was registered. The daemon identifies the client by the certificate's Common Name, which is the
+// registered client name. A connection without a client certificate is rejected with
+// UNAUTHENTICATED. A revoked client is rejected before the handler runs with PERMISSION_DENIED
+// ("client has been revoked"). While the daemon is locked, every method returns
+// FAILED_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
 service GaiaClient {
+  // GetSecret returns the plaintext value of one secret.
+  //
+  // Requires the daemon to be unlocked. The request names the secret by namespace and id. The
+  // daemon resolves the namespace to its owner (the registered client of that name, or the
+  // reserved "common" namespace) and then checks the caller's policy for read access on the path
+  // "<owner>/<namespace>/<id>". A client created with the default policy can read "common/*" and
+  // "<client name>/*".
+  //
+  // Failures: FAILED_PRECONDITION when the daemon is locked; NOT_FOUND when the secret does not
+  // exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or
+  // inactive caller, a namespace with no owner, and a policy denial are currently all reported
+  // as INTERNAL with the message "internal server error".
   rpc GetSecret(GetSecretRequest) returns (Secret);
-  // ListSecrets returns all secrets for the authenticated client (derived from mTLS certificate).
-  // If namespace is provided, only secrets from that namespace are returned.
-  // The special "common" namespace is always included when namespace is empty or explicitly set to "common".
+  // ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values.
+  //
+  // Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When
+  // the request namespace is empty, the response holds every namespace of the caller plus the
+  // "common" secrets. When it is "common", the response holds just the "common" namespace. When
+  // it names any other namespace, only that namespace of the caller is returned. If a namespace
+  // exists for both the caller and "common", the caller's version is returned. An unknown
+  // namespace yields an empty response, not an error. This method does not
+  // evaluate policy rules and does not return an error for a caller that has no secrets of its
+  // own.
+  //
+  // Failures: FAILED_PRECONDITION when the daemon is locked; UNAUTHENTICATED when no usable
+  // client certificate is presented.
   rpc ListSecrets(ClientListSecretsRequest) returns (ListSecretsResponse);
 }
 
+// Secret is one secret: its id (the key name) and its plaintext value. The value is protected in
+// transit by mTLS and encrypted at rest by the daemon; never log it.
 message Secret {
+  // Name of the secret within its namespace. 1-63 characters: lowercase letters, digits, hyphens
+  // and underscores, starting and ending with a letter or digit.
   string id = 1;
+  // Plaintext value of the secret, as it was stored.
   string value = 2;
 }
 
+// A Namespace contains a collection of secrets.
 message Namespace {
+  // Name of the namespace. 1-63 characters: lowercase letters, digits, hyphens and underscores,
+  // starting and ending with a letter or digit.
   string name = 1;
+  // Secrets stored in this namespace. The order is not specified.
   repeated Secret secrets = 2;
 }
 
+// AddSecretRequest carries one secret to store with the client and namespace it belongs to.
 message AddSecretRequest {
+  // Namespace to store the secret in. Follows the naming rules.
   string namespace = 1;
+  // Id of the secret within the namespace. Follows the naming rules. An existing secret with the
+  // same client, namespace and id is replaced.
   string id = 2;
+  // Plaintext value to encrypt and store. Never logged by the daemon.
   string value = 3;
+  // Name of the registered client that owns the secret. Follows the naming rules.
   string client_name = 4; // Add this field for the admin
 }
 
+// AddSecretResponse reports the outcome of AddSecret.
 message AddSecretResponse {
+  // True when the secret was stored. False when storing failed; see message.
   bool success = 1;
+  // "secret added successfully" on success, otherwise the reason storing failed.
   string message = 2;
 }
 
+// GetSecretRequest selects one secret to read.
 message GetSecretRequest {
+  // Namespace that holds the secret, which also identifies the owner of the secret: a registered
+  // client name, or "common" for secrets shared with every client.
   string namespace = 1;
+  // Id of the secret within the namespace.
   string id = 2;
 }
 
+// ClientListSecretsRequest optionally narrows a client listing to one namespace.
 message ClientListSecretsRequest {
+  // Optional namespace filter. Empty returns every namespace of the caller plus "common". A name
+  // returns only that namespace.
   string namespace = 1; // optional filter; empty returns all namespaces for client + common
 }
 
+// GetStatusRequest takes no parameters.
 message GetStatusRequest {}
 
+// GetStatusResponse carries the daemon's state.
 message GetStatusResponse {
+  // One of "locked" or "unlocked" while the daemon is running, otherwise the daemon's own state:
+  // "starting" or "stopped".
   string status = 1;
 }
 
+// StopRequest takes no parameters.
 message StopRequest {}
 
+// StopResponse acknowledges a shutdown request.
 message StopResponse {
+  // Always true on an OK response: the shutdown signal was sent.
   bool success = 1;
 }
 
+// UnlockRequest carries the passphrase that protects the master key.
 message UnlockRequest {
+  // The daemon passphrase. Sensitive: never log it and wipe it from memory after use.
   string passphrase = 1;
 }
 
+// UnlockResponse reports the outcome of Unlock.
 message UnlockResponse {
+  // True on an OK response. A failed unlock is reported as an error status instead.
   bool success = 1;
 }
 
+// LockRequest takes no parameters.
 message LockRequest {}
 
+// LockResponse acknowledges that the daemon is locked.
 message LockResponse {
+  // Always true on an OK response: the master key was wiped and the database closed.
   bool success = 1;
 }
 
+// RegisterClientRequest names the client to register.
 message RegisterClientRequest {
+  // Name of the new client; it becomes the Common Name of the issued certificate and the name by
+  // which the client is identified. Follows the naming rules and must not be "common".
   string client_name = 1;
 }
 
+// RegisterClientResponse carries the newly issued mTLS credentials. They are returned only once.
 message RegisterClientResponse {
+  // PEM-encoded client certificate, signed by the daemon's CA. Its Common Name is the client name.
   string certificate = 1; // PEM-encoded cert
+  // PEM-encoded private key of the client certificate. Secret: the daemon does not keep a copy,
+  // so store it with restrictive permissions and never log it.
   string private_key = 2; // PEM-encoded key
+  // PEM-encoded certificate of the CA that issued the client certificate. The client uses it to
+  // verify the daemon's server certificate.
   string ca_certificate = 3; // PEM-encoded issuing CA certificate
 }
 
+// Client is a registered application client.
 message Client {
+  // Unique id of the client. Currently left empty by ListClients.
   string id = 1;
+  // Name of the client, as given at registration.
   string name = 2;
+  // Registration state: "active" or "revoked". Currently left empty by ListClients.
   string status = 3;
+  // Registration time as an RFC 3339 UTC timestamp.
   string time_created = 4;
 }
 
+// ListClientsRequest takes no parameters.
 message ListClientsRequest {}
 
+// ListClientsResponse carries the registered clients.
 message ListClientsResponse {
+  // The registered clients. The order is not specified.
   repeated Client clients = 1;
 }
 
+// ListNamespacesRequest names the client whose namespaces are listed.
 message ListNamespacesRequest {
+  // Name of a registered client.
   string client_name = 1;
 }
+// ListNamespacesResponse carries namespace names.
 message ListNamespacesResponse {
+  // Names of the namespaces in which the client has at least one secret. The order is not
+  // specified.
   repeated string namespaces = 1;
 }
 
+// RevokeClientRequest names the client to revoke.
 message RevokeClientRequest {
+  // Name of a registered client. Follows the naming rules and must not be "common".
   string client_name = 1;
 }
 
+// RevokeClientResponse acknowledges a revocation.
 message RevokeClientResponse {
+  // Always true on an OK response: the client is now revoked.
   bool success = 1;
 }
 
+// DeleteSecretRequest selects the secret to delete.
 message DeleteSecretRequest {
+  // Name of the client that owns the secret. Follows the naming rules.
   string client_name = 1;
+  // Namespace of the secret. Follows the naming rules.
   string namespace = 2;
+  // Id of the secret within the namespace. Follows the naming rules.
   string id = 3;
 }
 
+// DeleteSecretResponse acknowledges a deletion.
 message DeleteSecretResponse {
+  // Always true on an OK response, including when the secret did not exist.
   bool success = 1;
 }
 
+// ImportSecretsConfig is the first message of an ImportSecrets stream and sets import options.
 message ImportSecretsConfig {
+  // When true, an imported secret replaces an existing one with the same client, namespace and
+  // id. When false, an existing secret makes the whole import fail.
   bool overwrite = 1;
 }
 
+// ImportSecretItem is one secret to import.
 message ImportSecretItem {
+  // Name of the registered client that owns the secret.
   string client_name = 1;
+  // Namespace to import the secret into.
   string namespace = 2;
+  // Id of the secret within the namespace.
   string id = 3;
+  // Plaintext value to encrypt and store. Never logged by the daemon.
   string value = 4;
 }
 
-// Wrapper message for the stream to handle config and items
+// Wrapper message for the stream to handle config and items. The first message of the stream must
+// set config and every following message must set item.
 message ImportSecretsRequest {
+  // Exactly one of config or item is set.
   oneof payload {
+    // Import options. Valid only as the first message of the stream.
     ImportSecretsConfig config = 1;
+    // One secret to import. Valid only after the config message.
     ImportSecretItem item = 2;
   }
 }
 
+// ImportSecretsResponse reports the outcome of a completed import.
 message ImportSecretsResponse {
+  // Number of secrets written.
   int32 secrets_imported = 1;
+  // "secrets imported successfully" on success.
   string message = 2;
 }
 
+// ListSecretsResponse is a set of secrets grouped by namespace.
 message ListSecretsResponse {
+  // Namespaces with their secrets. The order of namespaces is not specified. Empty when nothing
+  // matches.
   repeated Namespace namespaces = 1;
 }
 
+// ListSecretsRequest names the client whose secrets are listed.
 message ListSecretsRequest {
+  // Name of a registered client. ListSecrets validates it against the naming rules;
+  // ListSecretsStream does not.
   string client_name = 1;
 }
 
+// ListSecretsStreamResponse is one secret of a ListSecretsStream.
 message ListSecretsStreamResponse {
+  // Namespace the secret belongs to.
   string namespace = 1;
+  // The secret, with its plaintext value.
   Secret secret = 2;
 }
 
-// Policy messages
+// Policy is the access policy of one client: a list of path rules. A GetSecret call is allowed
+// when any rule matches the requested path and grants the read capability; a client without a
+// policy is denied.
 message Policy {
+  // Name of the client the policy applies to.
   string client_name = 1;
+  // The rules. A policy needs at least one.
   repeated PolicyRule rules = 2;
 }
 
+// PolicyRule grants capabilities on the secret paths that match its pattern.
 message PolicyRule {
+  // Path pattern over "<owner>/<namespace>/<id>". "prefix/*" matches everything under the prefix;
+  // a trailing "*" without a slash completes only the current path segment; other patterns use
+  // glob matching. Required.
   string path = 1;
+  // Allowed actions, from "read", "write", "delete" and "list". At least one is required; any
+  // other value is rejected.
   repeated string capabilities = 2;
+  // Optional human-readable note about the rule.
   string description = 3;
 }
 
+// ListPoliciesRequest takes no parameters.
 message ListPoliciesRequest {}
 
+// ListPoliciesResponse carries every stored policy.
 message ListPoliciesResponse {
+  // The policies, one per client that has one.
   repeated Policy policies = 1;
 }
 
+// GetPolicyRequest names the client whose policy is read.
 message GetPolicyRequest {
+  // Name of the client. Follows the naming rules and must not be "common".
   string client_name = 1;
 }
 
+// GetPolicyResponse carries one policy.
 message GetPolicyResponse {
+  // The client's policy.
   Policy policy = 1;
 }
 
+// SetPolicyRequest carries the policy to store.
 message SetPolicyRequest {
+  // The policy to store. Its client_name selects whose policy is replaced.
   Policy policy = 1;
 }
 
+// SetPolicyResponse reports the outcome of SetPolicy.
 message SetPolicyResponse {
+  // True when the policy was stored. False when it was rejected or could not be stored.
   bool success = 1;
+  // "policy set successfully" on success, otherwise the reason it was rejected.
   string message = 2;
 }
 
+// DeletePolicyRequest names the client whose policy is removed.
 message DeletePolicyRequest {
+  // Name of the client. Follows the naming rules and must not be "common".
   string client_name = 1;
 }
 
+// DeletePolicyResponse reports the outcome of DeletePolicy.
 message DeletePolicyResponse {
+  // True when the policy was removed or did not exist. False when removal failed.
   bool success = 1;
+  // "policy deleted successfully" on success, otherwise the reason removal failed.
   string message = 2;
 }
 
-// Password rotation messages
+// RotatePasswordRequest carries the current and the new passphrase.
 message RotatePasswordRequest {
+  // The current daemon passphrase. Sensitive: never log it.
   string current_passphrase = 1;
+  // The new daemon passphrase. Must differ from the current one and, outside unsafe dev mode,
+  // pass the passphrase strength check. Sensitive: never log it.
   string new_passphrase = 2;
 }
 
+// RotatePasswordResponse reports a completed rotation.
 message RotatePasswordResponse {
+  // True on an OK response: all secrets were re-encrypted under the new passphrase.
   bool success = 1;
+  // Human-readable summary, including how many secrets were re-encrypted.
   string message = 2;
+  // Number of secrets that were re-encrypted.
   int32 secrets_rotated = 3;
+  // Filesystem path, on the daemon host, of the database backup written before the rotation.
   string backup_path = 4;
 }

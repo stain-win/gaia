@@ -26,9 +26,42 @@ const (
 // GaiaClientClient is the client API for GaiaClient service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// GaiaClient is the read-only API that application clients use to fetch their secrets.
+//
+// A caller authenticates with the mTLS client certificate issued by the daemon when the client
+// was registered. The daemon identifies the client by the certificate's Common Name, which is the
+// registered client name. A connection without a client certificate is rejected with
+// UNAUTHENTICATED. A revoked client is rejected before the handler runs with PERMISSION_DENIED
+// ("client has been revoked"). While the daemon is locked, every method returns
+// FAILED_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
 type GaiaClientClient interface {
+	// GetSecret returns the plaintext value of one secret.
+	//
+	// Requires the daemon to be unlocked. The request names the secret by namespace and id. The
+	// daemon resolves the namespace to its owner (the registered client of that name, or the
+	// reserved "common" namespace) and then checks the caller's policy for read access on the path
+	// "<owner>/<namespace>/<id>". A client created with the default policy can read "common/*" and
+	// "<client name>/*".
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; NOT_FOUND when the secret does not
+	// exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or
+	// inactive caller, a namespace with no owner, and a policy denial are currently all reported
+	// as INTERNAL with the message "internal server error".
 	GetSecret(ctx context.Context, in *GetSecretRequest, opts ...grpc.CallOption) (*Secret, error)
-	// New: ListSecrets returns all secrets for the authenticated client plus common when not filtered.
+	// ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values.
+	//
+	// Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When
+	// the request namespace is empty, the response holds every namespace of the caller plus the
+	// "common" secrets. When it is "common", the response holds just the "common" namespace. When
+	// it names any other namespace, only that namespace of the caller is returned. If a namespace
+	// exists for both the caller and "common", the caller's version is returned. An unknown
+	// namespace yields an empty response, not an error. This method does not
+	// evaluate policy rules and does not return an error for a caller that has no secrets of its
+	// own.
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; UNAUTHENTICATED when no usable
+	// client certificate is presented.
 	ListSecrets(ctx context.Context, in *ClientListSecretsRequest, opts ...grpc.CallOption) (*ListSecretsResponse, error)
 }
 
@@ -63,9 +96,42 @@ func (c *gaiaClientClient) ListSecrets(ctx context.Context, in *ClientListSecret
 // GaiaClientServer is the server API for GaiaClient service.
 // All implementations must embed UnimplementedGaiaClientServer
 // for forward compatibility.
+//
+// GaiaClient is the read-only API that application clients use to fetch their secrets.
+//
+// A caller authenticates with the mTLS client certificate issued by the daemon when the client
+// was registered. The daemon identifies the client by the certificate's Common Name, which is the
+// registered client name. A connection without a client certificate is rejected with
+// UNAUTHENTICATED. A revoked client is rejected before the handler runs with PERMISSION_DENIED
+// ("client has been revoked"). While the daemon is locked, every method returns
+// FAILED_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
 type GaiaClientServer interface {
+	// GetSecret returns the plaintext value of one secret.
+	//
+	// Requires the daemon to be unlocked. The request names the secret by namespace and id. The
+	// daemon resolves the namespace to its owner (the registered client of that name, or the
+	// reserved "common" namespace) and then checks the caller's policy for read access on the path
+	// "<owner>/<namespace>/<id>". A client created with the default policy can read "common/*" and
+	// "<client name>/*".
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; NOT_FOUND when the secret does not
+	// exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or
+	// inactive caller, a namespace with no owner, and a policy denial are currently all reported
+	// as INTERNAL with the message "internal server error".
 	GetSecret(context.Context, *GetSecretRequest) (*Secret, error)
-	// New: ListSecrets returns all secrets for the authenticated client plus common when not filtered.
+	// ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values.
+	//
+	// Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When
+	// the request namespace is empty, the response holds every namespace of the caller plus the
+	// "common" secrets. When it is "common", the response holds just the "common" namespace. When
+	// it names any other namespace, only that namespace of the caller is returned. If a namespace
+	// exists for both the caller and "common", the caller's version is returned. An unknown
+	// namespace yields an empty response, not an error. This method does not
+	// evaluate policy rules and does not return an error for a caller that has no secrets of its
+	// own.
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; UNAUTHENTICATED when no usable
+	// client certificate is presented.
 	ListSecrets(context.Context, *ClientListSecretsRequest) (*ListSecretsResponse, error)
 	mustEmbedUnimplementedGaiaClientServer()
 }
