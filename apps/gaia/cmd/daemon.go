@@ -167,6 +167,12 @@ first-time walkthrough.`,
 		// Re-create daemon with updated config
 		gaiaDaemon = daemon.NewDaemon(cfg)
 
+		// SIGINT/SIGTERM take the same graceful path as `gaia stop`. Installed
+		// before Start so a signal landing while Start is still loading
+		// credentials or reading the passphrase file is not lost: Start checks
+		// for it immediately before binding the listener.
+		signalReceived, releaseShutdown := notifyShutdown(gaiaDaemon, shutdownGrace, os.Exit)
+
 		if cfg.UnsafeMode || cfg.EphemeralMode {
 			host, _, err := net.SplitHostPort(cfg.Daemon.ListenAddr)
 			if err == nil && host != "127.0.0.1" && host != "::1" && host != "localhost" {
@@ -176,6 +182,7 @@ first-time walkthrough.`,
 		}
 
 		err := gaiaDaemon.Start(cfg)
+		releaseShutdown()
 
 		// Clean up ephemeral temp dir after daemon stops
 		if ephemeralMode && cfg.EphemeralDir != "" {
@@ -183,6 +190,14 @@ first-time walkthrough.`,
 		}
 
 		if err != nil {
+			// A signal that landed before the listener was bound: no listener
+			// was ever bound and the key was wiped. Exit 128+signal so a
+			// supervisor sees the interrupted start for what it is.
+			if errors.Is(err, daemon.ErrStartInterrupted) {
+				sig := signalReceived()
+				fmt.Fprintf(os.Stderr, "daemon start interrupted by %v; no listener was bound\n", sig)
+				os.Exit(exitCodeForSignal(sig))
+			}
 			// A failed non-interactive unlock gets a distinct exit code so an
 			// orchestrator can tell "won't unlock" apart from any other startup
 			// failure instead of seeing a generic exit 1 (D-16).

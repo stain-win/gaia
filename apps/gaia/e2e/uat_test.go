@@ -677,16 +677,18 @@ func TestUAT04to07_UnattendedChain(t *testing.T) {
 	})
 
 	t.Run("UAT05 register --json stdout is a single JSON document", func(t *testing.T) {
-		var doc map[string]any
+		var doc struct {
+			ClientName string `json:"client_name"`
+		}
 		if err := json.Unmarshal([]byte(regOut.stdout), &doc); err != nil {
-			// KNOWN DEFECT (found by this suite, 2026-12-11): cmd/clients.go prints
-			// "Registering new client: <name>" on stdout ahead of the JSON, so
-			// `gaia clients register --json | jq .` fails for an unattended caller.
-			// `gaia doctor --json` already holds this contract
-			// (TestRenderDoctor_JSONOnlyOnStdout). Delete this Skip once the
-			// progress line moves to stderr; the test then gates the fix.
-			t.Skipf("KNOWN DEFECT: register --json stdout is not pure JSON (%v); first line: %q",
+			t.Fatalf("register --json stdout is not a single JSON document: %v; first line: %q",
 				err, strings.SplitN(regOut.stdout, "\n", 2)[0])
+		}
+		if doc.ClientName != "my-app" {
+			t.Errorf("client_name = %q, want my-app", doc.ClientName)
+		}
+		if !strings.Contains(regOut.stderr, "Registering new client: my-app") {
+			t.Errorf("stderr = %q, want the progress line", regOut.stderr)
 		}
 	})
 
@@ -1362,13 +1364,12 @@ func deliverPassphrase(t *testing.T, fifo *os.File) {
 //
 // NOT automatable, and still a human/code-review judgment: "the passphrase
 // buffer is wiped on that path". Nothing outside the process can observe its
-// heap, and for a signal-terminated process the claim reduces to "the kernel
-// reclaimed the address space". Note for that review: the daemon installs no
-// signal handler (no signal.Notify anywhere in apps/gaia), so SIGINT/SIGTERM
-// terminate the process through the Go runtime's default action WITHOUT
-// running deferred functions — the `defer secutil.WipeBytes` in
-// selfUnlockFromPassphraseFile does not execute on a signal, contrary to the
-// reasoning recorded in 01-UAT.md test 11.
+// heap. SIGKILL cannot be handled, so for those cases the claim reduces to "the
+// kernel reclaimed the address space". SIGTERM and SIGINT are different: `gaia
+// start` installs a handler that routes them to Daemon.RequestStop, Start stops
+// at its pre-listen check, the deferred `secutil.WipeBytes` in
+// selfUnlockFromPassphraseFile runs on the way out, and the process exits
+// 128+signal (143 / 130) instead of dying from the signal.
 func TestUAT11_InterruptBetweenPassphraseReadAndUnlock(t *testing.T) {
 	e := newSafeEnv(t)
 
@@ -1399,6 +1400,9 @@ func TestUAT11_InterruptBetweenPassphraseReadAndUnlock(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.waitExit(t, 10*time.Second)
+		if code := d.cmd.ProcessState.ExitCode(); code != 0 {
+			t.Errorf("SIGTERM on a running daemon exited %d, want 0 (graceful stop)\nstderr:\n%s", code, d.stderr.String())
+		}
 	})
 	if window == 0 {
 		t.Fatal("control run did not complete; interrupt cases would be meaningless")
@@ -1411,12 +1415,16 @@ func TestUAT11_InterruptBetweenPassphraseReadAndUnlock(t *testing.T) {
 		name     string
 		sig      syscall.Signal
 		fraction float64
+		// wantExit is the exit code a handled signal must produce (128+signal).
+		// Zero means the signal cannot be handled (SIGKILL) and the process must
+		// die from it.
+		wantExit int
 	}{
-		{"SIGKILL immediately after the read", syscall.SIGKILL, 0},
-		{"SIGKILL a third of the way into unlock", syscall.SIGKILL, 1.0 / 3},
-		{"SIGTERM immediately after the read", syscall.SIGTERM, 0},
-		{"SIGTERM a third of the way into unlock", syscall.SIGTERM, 1.0 / 3},
-		{"SIGINT (Ctrl+C) immediately after the read", syscall.SIGINT, 0},
+		{"SIGKILL immediately after the read", syscall.SIGKILL, 0, 0},
+		{"SIGKILL a third of the way into unlock", syscall.SIGKILL, 1.0 / 3, 0},
+		{"SIGTERM immediately after the read", syscall.SIGTERM, 0, 143},
+		{"SIGTERM a third of the way into unlock", syscall.SIGTERM, 1.0 / 3, 143},
+		{"SIGINT (Ctrl+C) immediately after the read", syscall.SIGINT, 0, 130},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1436,9 +1444,14 @@ func TestUAT11_InterruptBetweenPassphraseReadAndUnlock(t *testing.T) {
 			if d.cmd.ProcessState.Success() {
 				t.Errorf("interrupted start exited 0")
 			}
-			if ws := d.waitStatus(); !ws.Signaled() || ws.Signal() != tc.sig {
-				t.Errorf("daemon did not die from %v (signaled=%v, exit=%d) — did the unlock finish before the signal landed?\nstderr:\n%s",
-					tc.sig, ws.Signaled(), d.cmd.ProcessState.ExitCode(), d.stderr.String())
+			if tc.wantExit == 0 {
+				if ws := d.waitStatus(); !ws.Signaled() || ws.Signal() != tc.sig {
+					t.Errorf("daemon did not die from %v (signaled=%v, exit=%d) — did the unlock finish before the signal landed?\nstderr:\n%s",
+						tc.sig, ws.Signaled(), d.cmd.ProcessState.ExitCode(), d.stderr.String())
+				}
+			} else if code := d.cmd.ProcessState.ExitCode(); code != tc.wantExit {
+				t.Errorf("daemon exited %d after %v, want %d — did the unlock finish before the signal landed?\nstderr:\n%s",
+					code, tc.sig, tc.wantExit, d.stderr.String())
 			}
 			if bound {
 				t.Errorf("a gRPC listener was bound on %s during an interrupted start", e.addr)

@@ -125,6 +125,10 @@ func runDev(_ *cobra.Command, _ []string) error {
 	// Create the daemon instance
 	gaiaDaemon = daemon.NewDaemon(cfg)
 
+	// SIGINT/SIGTERM take the same graceful path as `gaia stop` (and `gaia start`).
+	signalReceived, releaseShutdown := notifyShutdown(gaiaDaemon, shutdownGrace, os.Exit)
+	defer releaseShutdown()
+
 	// Start daemon in the background
 	startErr := make(chan error, 1)
 	go func() {
@@ -133,6 +137,11 @@ func runDev(_ *cobra.Command, _ []string) error {
 
 	// Wait until the daemon is running (in locked state)
 	if err := waitForDaemon(gaiaDaemon, 30*time.Second, startErr); err != nil {
+		if errors.Is(err, daemon.ErrStartInterrupted) {
+			sig := signalReceived()
+			fmt.Fprintf(os.Stderr, "daemon start interrupted by %v; no listener was bound\n", sig)
+			os.Exit(exitCodeForSignal(sig))
+		}
 		return err
 	}
 

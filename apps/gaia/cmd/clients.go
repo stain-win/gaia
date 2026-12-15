@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -223,6 +224,13 @@ func printRegisterSummary(clientName string, paths bundlePaths, policyRequested,
 	// a distinct non-zero exit, after this summary is printed (D-07).
 }
 
+// printRegisterProgress writes the "Registering new client" progress line to w.
+// RunE passes cmd.ErrOrStderr() so stdout carries only the --json document (or
+// the human summary), the same stdout contract `gaia doctor --json` holds.
+func printRegisterProgress(w io.Writer, name string) {
+	_, _ = fmt.Fprintf(w, "Registering new client: %s\n", name)
+}
+
 // registerClientCmd represents the `clients register` subcommand.
 var registerClientCmd = &cobra.Command{
 	Use:   "register [name]",
@@ -265,7 +273,7 @@ creating a client record.`,
 	Args: cobra.ExactArgs(1), // Enforce that the client name is provided as an argument.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
-		fmt.Printf("Registering new client: %s\n", name)
+		printRegisterProgress(cmd.ErrOrStderr(), name)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
