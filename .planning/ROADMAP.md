@@ -83,14 +83,14 @@ Plans:
   4. Fetching any docs page as an agent returns clean flat markdown rather than rendered HTML, and `llms.txt` at the docs root lists the current page set and is regenerated on every build
   5. Following `llms.txt` to a linked page yields a 200 with non-empty content and no unclosed code fences
 
-**Plans**: 14 plans
+**Plans**: 3/14 plans executed
 **UI hint**: yes
 
 Plans:
 **Wave 1**
-- [ ] 02-01-PLAN.md — Tracer segment 1 (wave 1): CLI reference generated from the Cobra tree by the Go `docgen` generator into committed, deterministic markdown + `generated/site.json` (`make docs-generate`) (REF-01, DOCS-01)
-- [ ] 02-02-PLAN.md — Folded fixes (wave 1): `register --json` stdout is one JSON document; SIGINT/SIGTERM take the graceful path with key wipe and no listener on interrupted start (REF-01)
-- [ ] 02-12-PLAN.md — Proto comments (wave 1): every RPC/message/field/enum in both protos documented from handler behaviour, comment-only, wire contract and lib copies unchanged (REF-02)
+- [x] 02-01-PLAN.md — Tracer segment 1 (wave 1): CLI reference generated from the Cobra tree by the Go `docgen` generator into committed, deterministic markdown + `generated/site.json` (`make docs-generate`) (REF-01, DOCS-01)
+- [x] 02-02-PLAN.md — Folded fixes (wave 1): `register --json` stdout is one JSON document; SIGINT/SIGTERM take the graceful path with key wipe and no listener on interrupted start (REF-01)
+- [x] 02-12-PLAN.md — Proto comments (wave 1): every RPC/message/field/enum in both protos documented from handler behaviour, comment-only, wire contract and lib copies unchanged (REF-02)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 02-10-PLAN.md — Tracer segment 2 (wave 2): pinned Nextra static export (next 16.1.7 legitimacy checkpoint), site base URL (canonical links) and `llms.txt` from the one docs-host value, `.md` siblings from one page list, raw-HTML/MDX allowlist content gate (DOCS-01, AGENT-01, AGENT-02)
@@ -258,7 +258,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
-| 2. Docs Site & Drift-Proof Reference | 0/TBD | Not started | - |
+| 2. Docs Site & Drift-Proof Reference | 3/14 | In Progress | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
