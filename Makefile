@@ -27,7 +27,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate help
 
 # Default command to run everything
 all: protoc build
@@ -48,9 +48,17 @@ help:
 	@echo "  make protoc-client-go - Generate Go client proto"
 	@echo "  make protoc-client-js - Copy proto for JS client"
 	@echo ""
+	@echo "Documentation:"
+	@echo "  make docs-generate    - Regenerate the committed reference docs under apps/docs"
+	@echo ""
 	@echo "Other:"
 	@echo "  make debug_build      - Build with debug flags"
 	@echo ""
+
+# Regenerate the committed reference docs (CLI pages, generated/site.json) from
+# the Cobra tree. Output is deterministic; CI regenerates and diffs it.
+docs-generate:
+	cd $(APP_DIR) && go run ./tools/gen-docs --docs-dir ../docs --proto-dir ../../$(PROTO_DIR)
 
 # Build the JavaScript/TypeScript client library
 build-js-client: protoc-client-js

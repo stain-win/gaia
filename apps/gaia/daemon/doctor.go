@@ -36,7 +36,13 @@ const (
 	CheckIDCertPermissions  = "cert.permissions"
 )
 
-// docsURLHost is the base host `remediation.docs_url` is built against.
+// DefaultDocsHost is the single source of the default docs host (D-03). The
+// docs generator serializes it into apps/docs/generated/site.json so the
+// docs site and `remediation.docs_url` can never disagree about the default.
+const DefaultDocsHost = "https://docs.gaia.dev"
+
+// docsURLHost is the base host `remediation.docs_url` is built against. It
+// starts at DefaultDocsHost, the one place the default is spelled out.
 // Overridable at build time via ldflags exactly like cmd.version / cmd.
 // gitCommit / cmd.buildDate (see the Makefile's -X flags for the established
 // pattern — e.g. -X 'github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost=
@@ -44,7 +50,7 @@ const (
 // once the docs site exists; per the Task 1 checkpoint decision recorded in
 // 01-04-SUMMARY.md, only the HOST may change here — the path shape
 // "/troubleshooting/<check-id>" built by docsURL below is locked.
-var docsURLHost = "https://docs.gaia.dev"
+var docsURLHost = DefaultDocsHost
 
 // docsURL builds the immutable-shape remediation URL for a check id. See
 // docsURLHost's comment for what may and may not change.
