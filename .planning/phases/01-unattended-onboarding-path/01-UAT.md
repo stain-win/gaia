@@ -3,12 +3,12 @@ status: diagnosed
 phase: 01-unattended-onboarding-path
 source: [01-VERIFICATION.md, 01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-04-SUMMARY.md, 01-05-SUMMARY.md, 01-06-SUMMARY.md, 01-07-SUMMARY.md, 01-08-SUMMARY.md]
 started: 2026-08-09T10:45:00Z
-updated: 2026-08-24T03:05:00Z
+updated: 2026-12-15T00:00:00Z
 ---
 
 ## Current Test
 
-[gaps closed by 01-08 — 2 tests still outstanding]
+[gaps closed by 01-08 — all 12 tests passed; test 11 accepted as-is by user 2026-12-15]
 
 number: 11
 name: Interrupted start between passphrase read and unlock completion (01-01 D7)
@@ -17,12 +17,17 @@ status: still awaiting user response — not answered before the session moved t
   on existing behavior, not a defect), but the phase is not fully UAT-signed-off until
   it is answered. Re-enter with /gsd-verify-work 1.
 
-next: 12
-next_name: Cold readability of the two user-facing strings 01-08 changed (ONBRD-06 delta)
-next_status: added 2026-08-24 after re-verification. 01-08 reworded `--port`'s help text and
-  introduced a new non-interactive-guard error message, both of which postdate test 1's
-  user-confirmed help-surface reading. Confirmatory judgment on new user-facing text, not a
-  registered defect.
+automation_note: |
+  2026-12-11 — the externally observable half of test 11 is automated and passing
+  (TestUAT11_InterruptBetweenPassphraseReadAndUnlock, apps/gaia/e2e/uat_test.go): SIGKILL,
+  SIGTERM and SIGINT landed between passphrase read and unlock completion all exit non-zero
+  with no listener ever bound. What remains open is only "the passphrase buffer is wiped on
+  that path". Finding: the daemon installs no signal handler, so the `defer secutil.WipeBytes`
+  does NOT run on SIGINT/SIGTERM — the why_human reasoning under test 11 below is incorrect on
+  that point; the memory is reclaimed by the OS instead. DECIDED 2026-12-15: user accepted
+  as-is; test 11 is passed.
+
+test_12: passed — confirmed by user 2026-12-15 (see test 12 below).
 
 gaps_closed: |
   All four gaps recorded in the Gaps section below were closed by plan 01-08 and confirmed
@@ -192,7 +197,15 @@ confirmed_by: mechanical 2026-08-24
 
 expected: A `gaia start` interrupted between reading the passphrase file and completing unlock
   exits non-zero with no gRPC listener bound, and the passphrase buffer is wiped on that path.
-result: [pending]
+result: pass
+confirmed_by: user (2026-12-15) — accepted as-is.
+acceptance_note: |
+  Exit-non-zero / no-listener half is automated and passing
+  (TestUAT11_InterruptBetweenPassphraseReadAndUnlock, apps/gaia/e2e/uat_test.go, commit 3b7608f).
+  The "buffer is wiped" half is accepted with a known deviation: the daemon has no signal
+  handler, so the deferred wipe does not run on SIGINT/SIGTERM (the why_human reasoning below is
+  incorrect on that point); the OS reclaims the process memory instead. Adding a signal handler
+  is a possible follow-up, not a Phase 01 requirement.
 why_human: |
   Not exercised by any test, and not reliably reproducible from outside the process: the
   window between ReadPassphraseFile returning and UnlockDB completing is milliseconds under
@@ -209,7 +222,10 @@ expected: Read `gaia start --help` and trigger `gaia init` on a non-interactive 
   `--auto-certs`/`--skip-certs`. The `--port` help text (reworded by 01-08 Task 4) and the new
   non-interactive-guard error message both read as unambiguous to a genuinely first-time
   reader, and remain consistent with the signposting test 1 already signed off.
-result: [pending]
+result: pass
+confirmed_by: user (2026-12-15) — also re-confirmed test 1 against the post-01-08 help surface.
+  Content pinned by TestUAT01_HelpSurfaceSignposting and TestUAT12_PortHelpAndNonInteractiveGuard
+  (apps/gaia/e2e/uat_test.go, commit 3b7608f).
 why_human: |
   Readability/UX judgment, and a scoped delta rather than a fresh pass. Test 1 above confirmed
   the help surface with a real user on 2026-08-11, but that predates both of these strings:
@@ -225,9 +241,9 @@ why_human: |
 ## Summary
 
 total: 12
-passed: 10
+passed: 12
 issues: 0
-pending: 2
+pending: 0
 skipped: 0
 blocked: 0
 
