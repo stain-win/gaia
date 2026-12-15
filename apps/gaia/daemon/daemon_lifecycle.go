@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -25,6 +26,21 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 )
+
+// ErrStartInterrupted is returned by Start when a shutdown request (RequestStop)
+// arrived before the gRPC listener was bound. Nothing was bound and the master
+// key was wiped before Start returned.
+var ErrStartInterrupted = errors.New("daemon start interrupted by a shutdown request before the listener was bound")
+
+// RequestStop asks a running or starting daemon to shut down. It is safe to call
+// from any goroutine, any number of times, and before Start has been called: the
+// stop channel is closed exactly once. A running daemon takes the graceful path;
+// a daemon still starting returns ErrStartInterrupted before it binds a listener.
+func (d *Daemon) RequestStop() {
+	d.stopOnce.Do(func() {
+		close(d.stopChannel)
+	})
+}
 
 // Start launches the gRPC server and opens the database in a locked (read-only) state.
 func (d *Daemon) Start(cfg *config.Config) error {
@@ -133,11 +149,27 @@ func (d *Daemon) Start(cfg *config.Config) error {
 	pb.RegisterGaiaAdminServer(d.server, &gaiaAdminServer{d: d})
 	pb.RegisterGaiaClientServer(d.server, &gaiaClientServer{daemon: d})
 
+	// A shutdown requested while Start was still loading credentials, opening the
+	// database or reading the passphrase file must never be followed by a bound
+	// listener. This non-blocking check is the last point before net.Listen.
+	select {
+	case <-d.stopChannel:
+		gaialog.Get().Info("Shutdown requested before the listener was bound, aborting start")
+		if d.auditLogger != nil {
+			if closeErr := d.auditLogger.Close(); closeErr != nil {
+				gaialog.Get().Error("failed to close audit logger", "error", closeErr)
+			}
+		}
+		d.LockDB()
+		d.status = StatusStopped
+		return ErrStartInterrupted
+	default:
+	}
+
 	listener, err := net.Listen("tcp", d.config.Daemon.ListenAddr)
 	if err != nil {
-		if closeErr := d.db.Close(); closeErr != nil {
-			gaialog.Get().Error("failed to close database after listen error", "error", closeErr)
-		}
+		// LockDB closes the database and zeroes the master key.
+		d.LockDB()
 		d.status = StatusStopped
 		return fmt.Errorf("failed to listen: %w", err)
 	}
@@ -179,9 +211,7 @@ func (d *Daemon) Start(cfg *config.Config) error {
 
 	case err := <-errChan:
 		d.status = StatusStopped
-		if closeErr := d.db.Close(); closeErr != nil {
-			gaialog.Get().Error("failed to close database", "error", closeErr)
-		}
+		d.LockDB()
 		return err
 	}
 
@@ -194,9 +224,9 @@ func (d *Daemon) Start(cfg *config.Config) error {
 		}
 	}
 
-	if err := d.db.Close(); err != nil {
-		gaialog.Get().Error("failed to close database during shutdown", "error", err)
-	}
+	// LockDB closes the database and zeroes the master key so a signal- or
+	// RPC-driven stop leaves no key material behind in this process.
+	d.LockDB()
 	return nil
 }
 
@@ -232,10 +262,8 @@ func (d *Daemon) Restart(ctx context.Context) error {
 func (s *gaiaAdminServer) Stop(_ context.Context, _ *pb.StopRequest) (*pb.StopResponse, error) {
 	gaialog.Get().Info("Received stop request via gRPC")
 
-	// Use sync.Once to ensure shutdown happens only once
-	s.d.stopOnce.Do(func() {
-		close(s.d.stopChannel)
-	})
+	// RequestStop uses sync.Once to ensure shutdown happens only once
+	s.d.RequestStop()
 	return &pb.StopResponse{Success: true}, nil
 }
 
