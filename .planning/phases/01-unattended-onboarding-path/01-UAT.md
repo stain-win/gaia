@@ -1,42 +1,14 @@
 ---
-status: diagnosed
+status: complete
 phase: 01-unattended-onboarding-path
 source: [01-VERIFICATION.md, 01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-04-SUMMARY.md, 01-05-SUMMARY.md, 01-06-SUMMARY.md, 01-07-SUMMARY.md, 01-08-SUMMARY.md]
 started: 2026-08-09T10:45:00Z
-updated: 2026-12-15T00:00:00Z
+updated: 2026-12-15T19:32:33.668Z
 ---
 
 ## Current Test
 
-[gaps closed by 01-08 — all 12 tests passed; test 11 accepted as-is by user 2026-12-15]
-
-number: 11
-name: Interrupted start between passphrase read and unlock completion (01-01 D7)
-status: still awaiting user response — not answered before the session moved to gap
-  diagnosis on 2026-08-24. It does not block gap closure (it is a confirmatory judgment
-  on existing behavior, not a defect), but the phase is not fully UAT-signed-off until
-  it is answered. Re-enter with /gsd-verify-work 1.
-
-automation_note: |
-  2026-12-11 — the externally observable half of test 11 is automated and passing
-  (TestUAT11_InterruptBetweenPassphraseReadAndUnlock, apps/gaia/e2e/uat_test.go): SIGKILL,
-  SIGTERM and SIGINT landed between passphrase read and unlock completion all exit non-zero
-  with no listener ever bound. What remains open is only "the passphrase buffer is wiped on
-  that path". Finding: the daemon installs no signal handler, so the `defer secutil.WipeBytes`
-  does NOT run on SIGINT/SIGTERM — the why_human reasoning under test 11 below is incorrect on
-  that point; the memory is reclaimed by the OS instead. DECIDED 2026-12-15: user accepted
-  as-is; test 11 is passed.
-
-test_12: passed — confirmed by user 2026-12-15 (see test 12 below).
-
-gaps_closed: |
-  All four gaps recorded in the Gaps section below were closed by plan 01-08 and confirmed
-  by direct execution against a freshly built binary during re-verification on 2026-08-24:
-  the unsafe-mode config file is now written (0600, correct listen_addr, never overwritten,
-  stale-address notice on divergence), `gaia init` fails usefully off a non-TTY naming both
-  flags, `-p 50078` and `-p :50078` resolve identically, and an omitted policy `client_name`
-  is named as missing. The Gaps section is retained as the historical record of what was
-  found and why 01-08 existed.
+[testing complete]
 
 ## Tests
 
