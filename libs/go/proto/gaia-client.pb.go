@@ -22,10 +22,15 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Secret is one secret: its id (the key name) and its plaintext value. The value is protected in
+// transit by mTLS and encrypted at rest by the daemon; never log it.
 type Secret struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the secret within its namespace. 1-63 characters: lowercase letters, digits, hyphens
+	// and underscores, starting and ending with a letter or digit.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Plaintext value of the secret, as it was stored.
+	Value         string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -76,9 +81,12 @@ func (x *Secret) GetValue() string {
 
 // A Namespace contains a collection of secrets.
 type Namespace struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Secrets       []*Secret              `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the namespace. 1-63 characters: lowercase letters, digits, hyphens and underscores,
+	// starting and ending with a letter or digit.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Secrets stored in this namespace. The order is not specified.
+	Secrets       []*Secret `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -127,10 +135,14 @@ func (x *Namespace) GetSecrets() []*Secret {
 	return nil
 }
 
+// GetSecretRequest selects one secret to read.
 type GetSecretRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"` // Namespace to which the secret belongs
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Namespace that holds the secret, which also identifies the owner of the secret: a registered
+	// client name, or "common" for secrets shared with every client.
+	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"` // Namespace to which the secret belongs
+	// Id of the secret within the namespace.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -179,9 +191,12 @@ func (x *GetSecretRequest) GetId() string {
 	return ""
 }
 
+// ClientListSecretsRequest optionally narrows a client listing to one namespace.
 type ClientListSecretsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"` // optional filter; empty => all client namespaces + common
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional namespace filter. Empty returns every namespace of the caller plus "common". A name
+	// returns only that namespace.
+	Namespace     string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"` // optional filter; empty => all client namespaces + common
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -223,9 +238,12 @@ func (x *ClientListSecretsRequest) GetNamespace() string {
 	return ""
 }
 
+// ListSecretsResponse is a set of secrets grouped by namespace.
 type ListSecretsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespaces    []*Namespace           `protobuf:"bytes,1,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Namespaces with their secrets. The order of namespaces is not specified. Empty when nothing
+	// matches.
+	Namespaces    []*Namespace `protobuf:"bytes,1,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

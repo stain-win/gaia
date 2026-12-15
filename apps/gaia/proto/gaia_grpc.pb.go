@@ -42,26 +42,142 @@ const (
 // GaiaAdminClient is the client API for GaiaAdmin service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// GaiaAdmin is the privileged administration API used by the gaia CLI, the TUI and admin tooling.
+//
+// Every method requires an admin identity: the caller's mTLS certificate must carry the
+// "gaia-admin" Organizational Unit, or its Common Name must be listed in the daemon's
+// tls.admin_common_names setting. A connection without a client certificate is rejected with
+// UNAUTHENTICATED; any other certificate is rejected with PERMISSION_DENIED ("caller is not
+// authorized for admin operations"). Certificates issued by RegisterClient never carry the admin
+// marker.
+//
+// Unless a method says otherwise it requires the daemon to be unlocked and returns
+// FAILED_PRECONDITION while the daemon is locked. Names (client, namespace, secret id) are 1-63
+// characters of lowercase letters, digits, hyphens and underscores, starting and ending with a
+// letter or digit; "common" is reserved. A domain error that a handler returns unmapped reaches
+// the caller as UNKNOWN; one that the daemon maps without a specific code is INTERNAL
+// ("internal server error"). Each method below lists the codes of its main failure cases.
 type GaiaAdminClient interface {
+	// AddSecret stores a secret for a client, encrypted at rest, replacing any existing secret with
+	// the same client, namespace and id.
+	//
+	// Requires the daemon to be unlocked. The client must already be registered. The client name,
+	// namespace and id are validated against the naming rules. Failures: FAILED_PRECONDITION when
+	// locked; INVALID_ARGUMENT for an invalid client name, namespace or id. A storage failure or an
+	// unregistered client is not a gRPC error: the call succeeds with success=false and the reason
+	// in message.
 	AddSecret(ctx context.Context, in *AddSecretRequest, opts ...grpc.CallOption) (*AddSecretResponse, error)
+	// DeleteSecret removes one secret of a client.
+	//
+	// Requires the daemon to be unlocked. Deleting a secret that does not exist succeeds. Failures:
+	// FAILED_PRECONDITION when locked; INVALID_ARGUMENT for an invalid client name, namespace or id;
+	// UNKNOWN for an unregistered client.
 	DeleteSecret(ctx context.Context, in *DeleteSecretRequest, opts ...grpc.CallOption) (*DeleteSecretResponse, error)
+	// ListSecrets returns every secret of one client, grouped by namespace, with plaintext values.
+	//
+	// Requires the daemon to be unlocked. The order of namespaces and secrets is not specified. Use
+	// ListSecretsStream for large sets. Failures: FAILED_PRECONDITION when locked;
+	// INVALID_ARGUMENT for an invalid client name; UNKNOWN for an unregistered client.
 	ListSecrets(ctx context.Context, in *ListSecretsRequest, opts ...grpc.CallOption) (*ListSecretsResponse, error)
+	// GetStatus reports the daemon's state.
+	//
+	// Works whether the daemon is locked or unlocked and never fails for state reasons.
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
+	// Stop asks the daemon to shut down.
+	//
+	// Works whether the daemon is locked or unlocked. It only signals the shutdown and returns
+	// success=true; calling it again is harmless.
 	Stop(ctx context.Context, in *StopRequest, opts ...grpc.CallOption) (*StopResponse, error)
+	// Unlock decrypts the master key with the passphrase and opens the secrets database.
+	//
+	// Unlock attempts are rate limited: after 5 failed attempts the daemon refuses further unlock
+	// attempts for 5 minutes, and a successful unlock resets the counter. Failures: UNAUTHENTICATED
+	// ("invalid passphrase") for a wrong passphrase; RESOURCE_EXHAUSTED while rate limited. On
+	// failure the call returns an error status and no response body.
 	Unlock(ctx context.Context, in *UnlockRequest, opts ...grpc.CallOption) (*UnlockResponse, error)
+	// Lock closes the secrets database and wipes the master key from memory.
+	//
+	// It has no precondition and returns success=true. While locked, secret and client operations
+	// return FAILED_PRECONDITION until Unlock succeeds.
 	Lock(ctx context.Context, in *LockRequest, opts ...grpc.CallOption) (*LockResponse, error)
+	// RegisterClient registers an application client and issues its mTLS credentials.
+	//
+	// Requires the daemon to be unlocked. The daemon signs a new client certificate whose Common
+	// Name is the client name, using its built-in CA, and creates a default policy that allows read
+	// and list on "common/*" and on "<client name>/*". The certificate, its private key and the CA
+	// certificate are returned once, in this response; the daemon does not store the private key.
+	// Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT for an invalid or reserved
+	// ("common") client name; ALREADY_EXISTS when the name is registered.
 	RegisterClient(ctx context.Context, in *RegisterClientRequest, opts ...grpc.CallOption) (*RegisterClientResponse, error)
+	// ListClients returns the registered clients.
+	//
+	// Requires the daemon to be unlocked. Only name and time_created are populated; id and status
+	// are currently left empty. Failures: FAILED_PRECONDITION when locked.
 	ListClients(ctx context.Context, in *ListClientsRequest, opts ...grpc.CallOption) (*ListClientsResponse, error)
+	// ListNamespaces returns the names of the namespaces in which a client has at least one secret.
+	//
+	// Requires the daemon to be unlocked. The order is not specified. Failures:
+	// FAILED_PRECONDITION when locked; NOT_FOUND for an unregistered client.
 	ListNamespaces(ctx context.Context, in *ListNamespacesRequest, opts ...grpc.CallOption) (*ListNamespacesResponse, error)
+	// RevokeClient marks a client as revoked.
+	//
+	// Requires the daemon to be unlocked. The client's certificate stays valid at the TLS layer,
+	// but every later GaiaClient call with it fails with PERMISSION_DENIED ("client has been
+	// revoked"). Secrets and policy of the client are kept. Failures: FAILED_PRECONDITION when
+	// locked; INVALID_ARGUMENT for an invalid or reserved ("common") client name; NOT_FOUND for an
+	// unregistered client; INTERNAL when the client is already revoked.
 	RevokeClient(ctx context.Context, in *RevokeClientRequest, opts ...grpc.CallOption) (*RevokeClientResponse, error)
+	// ImportSecrets bulk-imports secrets in one all-or-nothing transaction.
+	//
+	// Client-streaming: the first message must carry config and every following message must carry
+	// an item. Nothing is written until the stream is closed by the caller. The import fails as a
+	// whole, writing nothing, if any item names an unregistered client or if an item already exists
+	// and config.overwrite is false. Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT
+	// when the first message is not config or a later message is not an item; UNKNOWN when the
+	// import itself fails.
 	ImportSecrets(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ImportSecretsRequest, ImportSecretsResponse], error)
+	// ListSecretsStream streams every secret of one client, one message per secret.
+	//
+	// Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client
+	// name is not validated. Failures end the stream with an error whose code is UNKNOWN, including
+	// when the daemon is locked or the client is not registered.
 	ListSecretsStream(ctx context.Context, in *ListSecretsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ListSecretsStreamResponse], error)
-	// Policy management
+	// ListPolicies returns the access policy of every client that has one.
+	//
+	// Requires the daemon to be unlocked. Failures: FAILED_PRECONDITION when locked; INTERNAL when
+	// the policies cannot be read.
 	ListPolicies(ctx context.Context, in *ListPoliciesRequest, opts ...grpc.CallOption) (*ListPoliciesResponse, error)
+	// GetPolicy returns the access policy of one client.
+	//
+	// Requires the daemon to be unlocked. Failures: FAILED_PRECONDITION when locked;
+	// INVALID_ARGUMENT for an invalid or reserved ("common") client name; NOT_FOUND when the client
+	// has no policy.
 	GetPolicy(ctx context.Context, in *GetPolicyRequest, opts ...grpc.CallOption) (*GetPolicyResponse, error)
+	// SetPolicy stores the access policy of a client, replacing any existing policy of that client.
+	//
+	// Requires the daemon to be unlocked. The policy must name a client, hold at least one rule, and
+	// every rule must have a path and at least one capability. The client is not checked for
+	// registration. A rejected or unstorable policy is not a gRPC error: the call succeeds with
+	// success=false and the reason in message. Failures: FAILED_PRECONDITION when locked.
 	SetPolicy(ctx context.Context, in *SetPolicyRequest, opts ...grpc.CallOption) (*SetPolicyResponse, error)
+	// DeletePolicy removes the access policy of a client.
+	//
+	// Requires the daemon to be unlocked. Deleting a policy that does not exist succeeds. A client
+	// without a policy is denied every GetSecret call. Failures: FAILED_PRECONDITION when locked;
+	// INVALID_ARGUMENT for an invalid or reserved ("common") client name. A storage failure is not
+	// a gRPC error: the call succeeds with success=false and the reason in message.
 	DeletePolicy(ctx context.Context, in *DeletePolicyRequest, opts ...grpc.CallOption) (*DeletePolicyResponse, error)
-	// Password rotation
+	// RotatePassword re-encrypts all secrets under a key derived from a new passphrase.
+	//
+	// Requires the daemon to be unlocked. The current passphrase is verified first. A backup of the
+	// database is written before any change, and the re-encryption runs in one transaction: if it
+	// fails the database is unchanged. The new passphrase must differ from the current one and,
+	// unless the daemon runs in unsafe dev mode, must pass the passphrase strength check. On
+	// failure the call returns an error status and no response body. Failures:
+	// FAILED_PRECONDITION when locked; UNAUTHENTICATED when the current passphrase is wrong;
+	// INVALID_ARGUMENT when the new passphrase equals the current one; INTERNAL for a too-weak new
+	// passphrase or a storage or crypto failure.
 	RotatePassword(ctx context.Context, in *RotatePasswordRequest, opts ...grpc.CallOption) (*RotatePasswordResponse, error)
 }
 
@@ -268,26 +384,142 @@ func (c *gaiaAdminClient) RotatePassword(ctx context.Context, in *RotatePassword
 // GaiaAdminServer is the server API for GaiaAdmin service.
 // All implementations must embed UnimplementedGaiaAdminServer
 // for forward compatibility.
+//
+// GaiaAdmin is the privileged administration API used by the gaia CLI, the TUI and admin tooling.
+//
+// Every method requires an admin identity: the caller's mTLS certificate must carry the
+// "gaia-admin" Organizational Unit, or its Common Name must be listed in the daemon's
+// tls.admin_common_names setting. A connection without a client certificate is rejected with
+// UNAUTHENTICATED; any other certificate is rejected with PERMISSION_DENIED ("caller is not
+// authorized for admin operations"). Certificates issued by RegisterClient never carry the admin
+// marker.
+//
+// Unless a method says otherwise it requires the daemon to be unlocked and returns
+// FAILED_PRECONDITION while the daemon is locked. Names (client, namespace, secret id) are 1-63
+// characters of lowercase letters, digits, hyphens and underscores, starting and ending with a
+// letter or digit; "common" is reserved. A domain error that a handler returns unmapped reaches
+// the caller as UNKNOWN; one that the daemon maps without a specific code is INTERNAL
+// ("internal server error"). Each method below lists the codes of its main failure cases.
 type GaiaAdminServer interface {
+	// AddSecret stores a secret for a client, encrypted at rest, replacing any existing secret with
+	// the same client, namespace and id.
+	//
+	// Requires the daemon to be unlocked. The client must already be registered. The client name,
+	// namespace and id are validated against the naming rules. Failures: FAILED_PRECONDITION when
+	// locked; INVALID_ARGUMENT for an invalid client name, namespace or id. A storage failure or an
+	// unregistered client is not a gRPC error: the call succeeds with success=false and the reason
+	// in message.
 	AddSecret(context.Context, *AddSecretRequest) (*AddSecretResponse, error)
+	// DeleteSecret removes one secret of a client.
+	//
+	// Requires the daemon to be unlocked. Deleting a secret that does not exist succeeds. Failures:
+	// FAILED_PRECONDITION when locked; INVALID_ARGUMENT for an invalid client name, namespace or id;
+	// UNKNOWN for an unregistered client.
 	DeleteSecret(context.Context, *DeleteSecretRequest) (*DeleteSecretResponse, error)
+	// ListSecrets returns every secret of one client, grouped by namespace, with plaintext values.
+	//
+	// Requires the daemon to be unlocked. The order of namespaces and secrets is not specified. Use
+	// ListSecretsStream for large sets. Failures: FAILED_PRECONDITION when locked;
+	// INVALID_ARGUMENT for an invalid client name; UNKNOWN for an unregistered client.
 	ListSecrets(context.Context, *ListSecretsRequest) (*ListSecretsResponse, error)
+	// GetStatus reports the daemon's state.
+	//
+	// Works whether the daemon is locked or unlocked and never fails for state reasons.
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
+	// Stop asks the daemon to shut down.
+	//
+	// Works whether the daemon is locked or unlocked. It only signals the shutdown and returns
+	// success=true; calling it again is harmless.
 	Stop(context.Context, *StopRequest) (*StopResponse, error)
+	// Unlock decrypts the master key with the passphrase and opens the secrets database.
+	//
+	// Unlock attempts are rate limited: after 5 failed attempts the daemon refuses further unlock
+	// attempts for 5 minutes, and a successful unlock resets the counter. Failures: UNAUTHENTICATED
+	// ("invalid passphrase") for a wrong passphrase; RESOURCE_EXHAUSTED while rate limited. On
+	// failure the call returns an error status and no response body.
 	Unlock(context.Context, *UnlockRequest) (*UnlockResponse, error)
+	// Lock closes the secrets database and wipes the master key from memory.
+	//
+	// It has no precondition and returns success=true. While locked, secret and client operations
+	// return FAILED_PRECONDITION until Unlock succeeds.
 	Lock(context.Context, *LockRequest) (*LockResponse, error)
+	// RegisterClient registers an application client and issues its mTLS credentials.
+	//
+	// Requires the daemon to be unlocked. The daemon signs a new client certificate whose Common
+	// Name is the client name, using its built-in CA, and creates a default policy that allows read
+	// and list on "common/*" and on "<client name>/*". The certificate, its private key and the CA
+	// certificate are returned once, in this response; the daemon does not store the private key.
+	// Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT for an invalid or reserved
+	// ("common") client name; ALREADY_EXISTS when the name is registered.
 	RegisterClient(context.Context, *RegisterClientRequest) (*RegisterClientResponse, error)
+	// ListClients returns the registered clients.
+	//
+	// Requires the daemon to be unlocked. Only name and time_created are populated; id and status
+	// are currently left empty. Failures: FAILED_PRECONDITION when locked.
 	ListClients(context.Context, *ListClientsRequest) (*ListClientsResponse, error)
+	// ListNamespaces returns the names of the namespaces in which a client has at least one secret.
+	//
+	// Requires the daemon to be unlocked. The order is not specified. Failures:
+	// FAILED_PRECONDITION when locked; NOT_FOUND for an unregistered client.
 	ListNamespaces(context.Context, *ListNamespacesRequest) (*ListNamespacesResponse, error)
+	// RevokeClient marks a client as revoked.
+	//
+	// Requires the daemon to be unlocked. The client's certificate stays valid at the TLS layer,
+	// but every later GaiaClient call with it fails with PERMISSION_DENIED ("client has been
+	// revoked"). Secrets and policy of the client are kept. Failures: FAILED_PRECONDITION when
+	// locked; INVALID_ARGUMENT for an invalid or reserved ("common") client name; NOT_FOUND for an
+	// unregistered client; INTERNAL when the client is already revoked.
 	RevokeClient(context.Context, *RevokeClientRequest) (*RevokeClientResponse, error)
+	// ImportSecrets bulk-imports secrets in one all-or-nothing transaction.
+	//
+	// Client-streaming: the first message must carry config and every following message must carry
+	// an item. Nothing is written until the stream is closed by the caller. The import fails as a
+	// whole, writing nothing, if any item names an unregistered client or if an item already exists
+	// and config.overwrite is false. Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT
+	// when the first message is not config or a later message is not an item; UNKNOWN when the
+	// import itself fails.
 	ImportSecrets(grpc.ClientStreamingServer[ImportSecretsRequest, ImportSecretsResponse]) error
+	// ListSecretsStream streams every secret of one client, one message per secret.
+	//
+	// Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client
+	// name is not validated. Failures end the stream with an error whose code is UNKNOWN, including
+	// when the daemon is locked or the client is not registered.
 	ListSecretsStream(*ListSecretsRequest, grpc.ServerStreamingServer[ListSecretsStreamResponse]) error
-	// Policy management
+	// ListPolicies returns the access policy of every client that has one.
+	//
+	// Requires the daemon to be unlocked. Failures: FAILED_PRECONDITION when locked; INTERNAL when
+	// the policies cannot be read.
 	ListPolicies(context.Context, *ListPoliciesRequest) (*ListPoliciesResponse, error)
+	// GetPolicy returns the access policy of one client.
+	//
+	// Requires the daemon to be unlocked. Failures: FAILED_PRECONDITION when locked;
+	// INVALID_ARGUMENT for an invalid or reserved ("common") client name; NOT_FOUND when the client
+	// has no policy.
 	GetPolicy(context.Context, *GetPolicyRequest) (*GetPolicyResponse, error)
+	// SetPolicy stores the access policy of a client, replacing any existing policy of that client.
+	//
+	// Requires the daemon to be unlocked. The policy must name a client, hold at least one rule, and
+	// every rule must have a path and at least one capability. The client is not checked for
+	// registration. A rejected or unstorable policy is not a gRPC error: the call succeeds with
+	// success=false and the reason in message. Failures: FAILED_PRECONDITION when locked.
 	SetPolicy(context.Context, *SetPolicyRequest) (*SetPolicyResponse, error)
+	// DeletePolicy removes the access policy of a client.
+	//
+	// Requires the daemon to be unlocked. Deleting a policy that does not exist succeeds. A client
+	// without a policy is denied every GetSecret call. Failures: FAILED_PRECONDITION when locked;
+	// INVALID_ARGUMENT for an invalid or reserved ("common") client name. A storage failure is not
+	// a gRPC error: the call succeeds with success=false and the reason in message.
 	DeletePolicy(context.Context, *DeletePolicyRequest) (*DeletePolicyResponse, error)
-	// Password rotation
+	// RotatePassword re-encrypts all secrets under a key derived from a new passphrase.
+	//
+	// Requires the daemon to be unlocked. The current passphrase is verified first. A backup of the
+	// database is written before any change, and the re-encryption runs in one transaction: if it
+	// fails the database is unchanged. The new passphrase must differ from the current one and,
+	// unless the daemon runs in unsafe dev mode, must pass the passphrase strength check. On
+	// failure the call returns an error status and no response body. Failures:
+	// FAILED_PRECONDITION when locked; UNAUTHENTICATED when the current passphrase is wrong;
+	// INVALID_ARGUMENT when the new passphrase equals the current one; INTERNAL for a too-weak new
+	// passphrase or a storage or crypto failure.
 	RotatePassword(context.Context, *RotatePasswordRequest) (*RotatePasswordResponse, error)
 	mustEmbedUnimplementedGaiaAdminServer()
 }
@@ -775,11 +1007,42 @@ const (
 // GaiaClientClient is the client API for GaiaClient service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// GaiaClient is the read-only API that application clients use to fetch their secrets.
+//
+// A caller authenticates with the mTLS client certificate issued by the daemon when the client
+// was registered. The daemon identifies the client by the certificate's Common Name, which is the
+// registered client name. A connection without a client certificate is rejected with
+// UNAUTHENTICATED. A revoked client is rejected before the handler runs with PERMISSION_DENIED
+// ("client has been revoked"). While the daemon is locked, every method returns
+// FAILED_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
 type GaiaClientClient interface {
+	// GetSecret returns the plaintext value of one secret.
+	//
+	// Requires the daemon to be unlocked. The request names the secret by namespace and id. The
+	// daemon resolves the namespace to its owner (the registered client of that name, or the
+	// reserved "common" namespace) and then checks the caller's policy for read access on the path
+	// "<owner>/<namespace>/<id>". A client created with the default policy can read "common/*" and
+	// "<client name>/*".
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; NOT_FOUND when the secret does not
+	// exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or
+	// inactive caller, a namespace with no owner, and a policy denial are currently all reported
+	// as INTERNAL with the message "internal server error".
 	GetSecret(ctx context.Context, in *GetSecretRequest, opts ...grpc.CallOption) (*Secret, error)
-	// ListSecrets returns all secrets for the authenticated client (derived from mTLS certificate).
-	// If namespace is provided, only secrets from that namespace are returned.
-	// The special "common" namespace is always included when namespace is empty or explicitly set to "common".
+	// ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values.
+	//
+	// Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When
+	// the request namespace is empty, the response holds every namespace of the caller plus the
+	// "common" secrets. When it is "common", the response holds just the "common" namespace. When
+	// it names any other namespace, only that namespace of the caller is returned. If a namespace
+	// exists for both the caller and "common", the caller's version is returned. An unknown
+	// namespace yields an empty response, not an error. This method does not
+	// evaluate policy rules and does not return an error for a caller that has no secrets of its
+	// own.
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; UNAUTHENTICATED when no usable
+	// client certificate is presented.
 	ListSecrets(ctx context.Context, in *ClientListSecretsRequest, opts ...grpc.CallOption) (*ListSecretsResponse, error)
 }
 
@@ -814,11 +1077,42 @@ func (c *gaiaClientClient) ListSecrets(ctx context.Context, in *ClientListSecret
 // GaiaClientServer is the server API for GaiaClient service.
 // All implementations must embed UnimplementedGaiaClientServer
 // for forward compatibility.
+//
+// GaiaClient is the read-only API that application clients use to fetch their secrets.
+//
+// A caller authenticates with the mTLS client certificate issued by the daemon when the client
+// was registered. The daemon identifies the client by the certificate's Common Name, which is the
+// registered client name. A connection without a client certificate is rejected with
+// UNAUTHENTICATED. A revoked client is rejected before the handler runs with PERMISSION_DENIED
+// ("client has been revoked"). While the daemon is locked, every method returns
+// FAILED_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
 type GaiaClientServer interface {
+	// GetSecret returns the plaintext value of one secret.
+	//
+	// Requires the daemon to be unlocked. The request names the secret by namespace and id. The
+	// daemon resolves the namespace to its owner (the registered client of that name, or the
+	// reserved "common" namespace) and then checks the caller's policy for read access on the path
+	// "<owner>/<namespace>/<id>". A client created with the default policy can read "common/*" and
+	// "<client name>/*".
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; NOT_FOUND when the secret does not
+	// exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or
+	// inactive caller, a namespace with no owner, and a policy denial are currently all reported
+	// as INTERNAL with the message "internal server error".
 	GetSecret(context.Context, *GetSecretRequest) (*Secret, error)
-	// ListSecrets returns all secrets for the authenticated client (derived from mTLS certificate).
-	// If namespace is provided, only secrets from that namespace are returned.
-	// The special "common" namespace is always included when namespace is empty or explicitly set to "common".
+	// ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values.
+	//
+	// Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When
+	// the request namespace is empty, the response holds every namespace of the caller plus the
+	// "common" secrets. When it is "common", the response holds just the "common" namespace. When
+	// it names any other namespace, only that namespace of the caller is returned. If a namespace
+	// exists for both the caller and "common", the caller's version is returned. An unknown
+	// namespace yields an empty response, not an error. This method does not
+	// evaluate policy rules and does not return an error for a caller that has no secrets of its
+	// own.
+	//
+	// Failures: FAILED_PRECONDITION when the daemon is locked; UNAUTHENTICATED when no usable
+	// client certificate is presented.
 	ListSecrets(context.Context, *ClientListSecretsRequest) (*ListSecretsResponse, error)
 	mustEmbedUnimplementedGaiaClientServer()
 }

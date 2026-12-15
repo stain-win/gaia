@@ -21,10 +21,15 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Secret is one secret: its id (the key name) and its plaintext value. The value is protected in
+// transit by mTLS and encrypted at rest by the daemon; never log it.
 type Secret struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the secret within its namespace. 1-63 characters: lowercase letters, digits, hyphens
+	// and underscores, starting and ending with a letter or digit.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Plaintext value of the secret, as it was stored.
+	Value         string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -73,10 +78,14 @@ func (x *Secret) GetValue() string {
 	return ""
 }
 
+// A Namespace contains a collection of secrets.
 type Namespace struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Secrets       []*Secret              `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the namespace. 1-63 characters: lowercase letters, digits, hyphens and underscores,
+	// starting and ending with a letter or digit.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Secrets stored in this namespace. The order is not specified.
+	Secrets       []*Secret `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -125,12 +134,18 @@ func (x *Namespace) GetSecrets() []*Secret {
 	return nil
 }
 
+// AddSecretRequest carries one secret to store with the client and namespace it belongs to.
 type AddSecretRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
-	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
-	ClientName    string                 `protobuf:"bytes,4,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"` // Add this field for the admin
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Namespace to store the secret in. Follows the naming rules.
+	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// Id of the secret within the namespace. Follows the naming rules. An existing secret with the
+	// same client, namespace and id is replaced.
+	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// Plaintext value to encrypt and store. Never logged by the daemon.
+	Value string `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	// Name of the registered client that owns the secret. Follows the naming rules.
+	ClientName    string `protobuf:"bytes,4,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"` // Add this field for the admin
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -193,10 +208,13 @@ func (x *AddSecretRequest) GetClientName() string {
 	return ""
 }
 
+// AddSecretResponse reports the outcome of AddSecret.
 type AddSecretResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when the secret was stored. False when storing failed; see message.
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// "secret added successfully" on success, otherwise the reason storing failed.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -245,10 +263,14 @@ func (x *AddSecretResponse) GetMessage() string {
 	return ""
 }
 
+// GetSecretRequest selects one secret to read.
 type GetSecretRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Namespace that holds the secret, which also identifies the owner of the secret: a registered
+	// client name, or "common" for secrets shared with every client.
+	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// Id of the secret within the namespace.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -297,9 +319,12 @@ func (x *GetSecretRequest) GetId() string {
 	return ""
 }
 
+// ClientListSecretsRequest optionally narrows a client listing to one namespace.
 type ClientListSecretsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"` // optional filter; empty returns all namespaces for client + common
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional namespace filter. Empty returns every namespace of the caller plus "common". A name
+	// returns only that namespace.
+	Namespace     string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"` // optional filter; empty returns all namespaces for client + common
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -341,6 +366,7 @@ func (x *ClientListSecretsRequest) GetNamespace() string {
 	return ""
 }
 
+// GetStatusRequest takes no parameters.
 type GetStatusRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -377,9 +403,12 @@ func (*GetStatusRequest) Descriptor() ([]byte, []int) {
 	return file_gaia_proto_rawDescGZIP(), []int{6}
 }
 
+// GetStatusResponse carries the daemon's state.
 type GetStatusResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One of "locked" or "unlocked" while the daemon is running, otherwise the daemon's own state:
+	// "starting" or "stopped".
+	Status        string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -421,6 +450,7 @@ func (x *GetStatusResponse) GetStatus() string {
 	return ""
 }
 
+// StopRequest takes no parameters.
 type StopRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -457,9 +487,11 @@ func (*StopRequest) Descriptor() ([]byte, []int) {
 	return file_gaia_proto_rawDescGZIP(), []int{8}
 }
 
+// StopResponse acknowledges a shutdown request.
 type StopResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Always true on an OK response: the shutdown signal was sent.
+	Success       bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -501,9 +533,11 @@ func (x *StopResponse) GetSuccess() bool {
 	return false
 }
 
+// UnlockRequest carries the passphrase that protects the master key.
 type UnlockRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Passphrase    string                 `protobuf:"bytes,1,opt,name=passphrase,proto3" json:"passphrase,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The daemon passphrase. Sensitive: never log it and wipe it from memory after use.
+	Passphrase    string `protobuf:"bytes,1,opt,name=passphrase,proto3" json:"passphrase,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -545,9 +579,11 @@ func (x *UnlockRequest) GetPassphrase() string {
 	return ""
 }
 
+// UnlockResponse reports the outcome of Unlock.
 type UnlockResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True on an OK response. A failed unlock is reported as an error status instead.
+	Success       bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -589,6 +625,7 @@ func (x *UnlockResponse) GetSuccess() bool {
 	return false
 }
 
+// LockRequest takes no parameters.
 type LockRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -625,9 +662,11 @@ func (*LockRequest) Descriptor() ([]byte, []int) {
 	return file_gaia_proto_rawDescGZIP(), []int{12}
 }
 
+// LockResponse acknowledges that the daemon is locked.
 type LockResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Always true on an OK response: the master key was wiped and the database closed.
+	Success       bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -669,9 +708,12 @@ func (x *LockResponse) GetSuccess() bool {
 	return false
 }
 
+// RegisterClientRequest names the client to register.
 type RegisterClientRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the new client; it becomes the Common Name of the issued certificate and the name by
+	// which the client is identified. Follows the naming rules and must not be "common".
+	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -713,11 +755,17 @@ func (x *RegisterClientRequest) GetClientName() string {
 	return ""
 }
 
+// RegisterClientResponse carries the newly issued mTLS credentials. They are returned only once.
 type RegisterClientResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Certificate   string                 `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`                          // PEM-encoded cert
-	PrivateKey    string                 `protobuf:"bytes,2,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"`          // PEM-encoded key
-	CaCertificate string                 `protobuf:"bytes,3,opt,name=ca_certificate,json=caCertificate,proto3" json:"ca_certificate,omitempty"` // PEM-encoded issuing CA certificate
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// PEM-encoded client certificate, signed by the daemon's CA. Its Common Name is the client name.
+	Certificate string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"` // PEM-encoded cert
+	// PEM-encoded private key of the client certificate. Secret: the daemon does not keep a copy,
+	// so store it with restrictive permissions and never log it.
+	PrivateKey string `protobuf:"bytes,2,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"` // PEM-encoded key
+	// PEM-encoded certificate of the CA that issued the client certificate. The client uses it to
+	// verify the daemon's server certificate.
+	CaCertificate string `protobuf:"bytes,3,opt,name=ca_certificate,json=caCertificate,proto3" json:"ca_certificate,omitempty"` // PEM-encoded issuing CA certificate
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -773,12 +821,17 @@ func (x *RegisterClientResponse) GetCaCertificate() string {
 	return ""
 }
 
+// Client is a registered application client.
 type Client struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
-	TimeCreated   string                 `protobuf:"bytes,4,opt,name=time_created,json=timeCreated,proto3" json:"time_created,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unique id of the client. Currently left empty by ListClients.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Name of the client, as given at registration.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Registration state: "active" or "revoked". Currently left empty by ListClients.
+	Status string `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	// Registration time as an RFC 3339 UTC timestamp.
+	TimeCreated   string `protobuf:"bytes,4,opt,name=time_created,json=timeCreated,proto3" json:"time_created,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -841,6 +894,7 @@ func (x *Client) GetTimeCreated() string {
 	return ""
 }
 
+// ListClientsRequest takes no parameters.
 type ListClientsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -877,9 +931,11 @@ func (*ListClientsRequest) Descriptor() ([]byte, []int) {
 	return file_gaia_proto_rawDescGZIP(), []int{17}
 }
 
+// ListClientsResponse carries the registered clients.
 type ListClientsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Clients       []*Client              `protobuf:"bytes,1,rep,name=clients,proto3" json:"clients,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The registered clients. The order is not specified.
+	Clients       []*Client `protobuf:"bytes,1,rep,name=clients,proto3" json:"clients,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -921,9 +977,11 @@ func (x *ListClientsResponse) GetClients() []*Client {
 	return nil
 }
 
+// ListNamespacesRequest names the client whose namespaces are listed.
 type ListNamespacesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of a registered client.
+	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -965,9 +1023,12 @@ func (x *ListNamespacesRequest) GetClientName() string {
 	return ""
 }
 
+// ListNamespacesResponse carries namespace names.
 type ListNamespacesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespaces    []string               `protobuf:"bytes,1,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Names of the namespaces in which the client has at least one secret. The order is not
+	// specified.
+	Namespaces    []string `protobuf:"bytes,1,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1009,9 +1070,11 @@ func (x *ListNamespacesResponse) GetNamespaces() []string {
 	return nil
 }
 
+// RevokeClientRequest names the client to revoke.
 type RevokeClientRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of a registered client. Follows the naming rules and must not be "common".
+	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1053,9 +1116,11 @@ func (x *RevokeClientRequest) GetClientName() string {
 	return ""
 }
 
+// RevokeClientResponse acknowledges a revocation.
 type RevokeClientResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Always true on an OK response: the client is now revoked.
+	Success       bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1097,11 +1162,15 @@ func (x *RevokeClientResponse) GetSuccess() bool {
 	return false
 }
 
+// DeleteSecretRequest selects the secret to delete.
 type DeleteSecretRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the client that owns the secret. Follows the naming rules.
+	ClientName string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	// Namespace of the secret. Follows the naming rules.
+	Namespace string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// Id of the secret within the namespace. Follows the naming rules.
+	Id            string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1157,9 +1226,11 @@ func (x *DeleteSecretRequest) GetId() string {
 	return ""
 }
 
+// DeleteSecretResponse acknowledges a deletion.
 type DeleteSecretResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Always true on an OK response, including when the secret did not exist.
+	Success       bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1201,9 +1272,12 @@ func (x *DeleteSecretResponse) GetSuccess() bool {
 	return false
 }
 
+// ImportSecretsConfig is the first message of an ImportSecrets stream and sets import options.
 type ImportSecretsConfig struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Overwrite     bool                   `protobuf:"varint,1,opt,name=overwrite,proto3" json:"overwrite,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// When true, an imported secret replaces an existing one with the same client, namespace and
+	// id. When false, an existing secret makes the whole import fail.
+	Overwrite     bool `protobuf:"varint,1,opt,name=overwrite,proto3" json:"overwrite,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1245,12 +1319,17 @@ func (x *ImportSecretsConfig) GetOverwrite() bool {
 	return false
 }
 
+// ImportSecretItem is one secret to import.
 type ImportSecretItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
-	Value         string                 `protobuf:"bytes,4,opt,name=value,proto3" json:"value,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the registered client that owns the secret.
+	ClientName string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	// Namespace to import the secret into.
+	Namespace string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// Id of the secret within the namespace.
+	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	// Plaintext value to encrypt and store. Never logged by the daemon.
+	Value         string `protobuf:"bytes,4,opt,name=value,proto3" json:"value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1313,9 +1392,12 @@ func (x *ImportSecretItem) GetValue() string {
 	return ""
 }
 
-// Wrapper message for the stream to handle config and items
+// Wrapper message for the stream to handle config and items. The first message of the stream must
+// set config and every following message must set item.
 type ImportSecretsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exactly one of config or item is set.
+	//
 	// Types that are valid to be assigned to Payload:
 	//
 	//	*ImportSecretsRequest_Config
@@ -1385,10 +1467,12 @@ type isImportSecretsRequest_Payload interface {
 }
 
 type ImportSecretsRequest_Config struct {
+	// Import options. Valid only as the first message of the stream.
 	Config *ImportSecretsConfig `protobuf:"bytes,1,opt,name=config,proto3,oneof"`
 }
 
 type ImportSecretsRequest_Item struct {
+	// One secret to import. Valid only after the config message.
 	Item *ImportSecretItem `protobuf:"bytes,2,opt,name=item,proto3,oneof"`
 }
 
@@ -1396,12 +1480,15 @@ func (*ImportSecretsRequest_Config) isImportSecretsRequest_Payload() {}
 
 func (*ImportSecretsRequest_Item) isImportSecretsRequest_Payload() {}
 
+// ImportSecretsResponse reports the outcome of a completed import.
 type ImportSecretsResponse struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	SecretsImported int32                  `protobuf:"varint,1,opt,name=secrets_imported,json=secretsImported,proto3" json:"secrets_imported,omitempty"`
-	Message         string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Number of secrets written.
+	SecretsImported int32 `protobuf:"varint,1,opt,name=secrets_imported,json=secretsImported,proto3" json:"secrets_imported,omitempty"`
+	// "secrets imported successfully" on success.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportSecretsResponse) Reset() {
@@ -1448,9 +1535,12 @@ func (x *ImportSecretsResponse) GetMessage() string {
 	return ""
 }
 
+// ListSecretsResponse is a set of secrets grouped by namespace.
 type ListSecretsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespaces    []*Namespace           `protobuf:"bytes,1,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Namespaces with their secrets. The order of namespaces is not specified. Empty when nothing
+	// matches.
+	Namespaces    []*Namespace `protobuf:"bytes,1,rep,name=namespaces,proto3" json:"namespaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1492,9 +1582,12 @@ func (x *ListSecretsResponse) GetNamespaces() []*Namespace {
 	return nil
 }
 
+// ListSecretsRequest names the client whose secrets are listed.
 type ListSecretsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of a registered client. ListSecrets validates it against the naming rules;
+	// ListSecretsStream does not.
+	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1536,10 +1629,13 @@ func (x *ListSecretsRequest) GetClientName() string {
 	return ""
 }
 
+// ListSecretsStreamResponse is one secret of a ListSecretsStream.
 type ListSecretsStreamResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Secret        *Secret                `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Namespace the secret belongs to.
+	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// The secret, with its plaintext value.
+	Secret        *Secret `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1588,11 +1684,15 @@ func (x *ListSecretsStreamResponse) GetSecret() *Secret {
 	return nil
 }
 
-// Policy messages
+// Policy is the access policy of one client: a list of path rules. A GetSecret call is allowed
+// when any rule matches the requested path and grants the read capability; a client without a
+// policy is denied.
 type Policy struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
-	Rules         []*PolicyRule          `protobuf:"bytes,2,rep,name=rules,proto3" json:"rules,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the client the policy applies to.
+	ClientName string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	// The rules. A policy needs at least one.
+	Rules         []*PolicyRule `protobuf:"bytes,2,rep,name=rules,proto3" json:"rules,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1641,11 +1741,18 @@ func (x *Policy) GetRules() []*PolicyRule {
 	return nil
 }
 
+// PolicyRule grants capabilities on the secret paths that match its pattern.
 type PolicyRule struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Capabilities  []string               `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Path pattern over "<owner>/<namespace>/<id>". "prefix/*" matches everything under the prefix;
+	// a trailing "*" without a slash completes only the current path segment; other patterns use
+	// glob matching. Required.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Allowed actions, from "read", "write", "delete" and "list". At least one is required; any
+	// other value is rejected.
+	Capabilities []string `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	// Optional human-readable note about the rule.
+	Description   string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1701,6 +1808,7 @@ func (x *PolicyRule) GetDescription() string {
 	return ""
 }
 
+// ListPoliciesRequest takes no parameters.
 type ListPoliciesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1737,9 +1845,11 @@ func (*ListPoliciesRequest) Descriptor() ([]byte, []int) {
 	return file_gaia_proto_rawDescGZIP(), []int{34}
 }
 
+// ListPoliciesResponse carries every stored policy.
 type ListPoliciesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Policies      []*Policy              `protobuf:"bytes,1,rep,name=policies,proto3" json:"policies,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The policies, one per client that has one.
+	Policies      []*Policy `protobuf:"bytes,1,rep,name=policies,proto3" json:"policies,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1781,9 +1891,11 @@ func (x *ListPoliciesResponse) GetPolicies() []*Policy {
 	return nil
 }
 
+// GetPolicyRequest names the client whose policy is read.
 type GetPolicyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the client. Follows the naming rules and must not be "common".
+	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1825,9 +1937,11 @@ func (x *GetPolicyRequest) GetClientName() string {
 	return ""
 }
 
+// GetPolicyResponse carries one policy.
 type GetPolicyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Policy        *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The client's policy.
+	Policy        *Policy `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1869,9 +1983,11 @@ func (x *GetPolicyResponse) GetPolicy() *Policy {
 	return nil
 }
 
+// SetPolicyRequest carries the policy to store.
 type SetPolicyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Policy        *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The policy to store. Its client_name selects whose policy is replaced.
+	Policy        *Policy `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1913,10 +2029,13 @@ func (x *SetPolicyRequest) GetPolicy() *Policy {
 	return nil
 }
 
+// SetPolicyResponse reports the outcome of SetPolicy.
 type SetPolicyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when the policy was stored. False when it was rejected or could not be stored.
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// "policy set successfully" on success, otherwise the reason it was rejected.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1965,9 +2084,11 @@ func (x *SetPolicyResponse) GetMessage() string {
 	return ""
 }
 
+// DeletePolicyRequest names the client whose policy is removed.
 type DeletePolicyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientName    string                 `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the client. Follows the naming rules and must not be "common".
+	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2009,10 +2130,13 @@ func (x *DeletePolicyRequest) GetClientName() string {
 	return ""
 }
 
+// DeletePolicyResponse reports the outcome of DeletePolicy.
 type DeletePolicyResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when the policy was removed or did not exist. False when removal failed.
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// "policy deleted successfully" on success, otherwise the reason removal failed.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2061,13 +2185,16 @@ func (x *DeletePolicyResponse) GetMessage() string {
 	return ""
 }
 
-// Password rotation messages
+// RotatePasswordRequest carries the current and the new passphrase.
 type RotatePasswordRequest struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	CurrentPassphrase string                 `protobuf:"bytes,1,opt,name=current_passphrase,json=currentPassphrase,proto3" json:"current_passphrase,omitempty"`
-	NewPassphrase     string                 `protobuf:"bytes,2,opt,name=new_passphrase,json=newPassphrase,proto3" json:"new_passphrase,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The current daemon passphrase. Sensitive: never log it.
+	CurrentPassphrase string `protobuf:"bytes,1,opt,name=current_passphrase,json=currentPassphrase,proto3" json:"current_passphrase,omitempty"`
+	// The new daemon passphrase. Must differ from the current one and, outside unsafe dev mode,
+	// pass the passphrase strength check. Sensitive: never log it.
+	NewPassphrase string `protobuf:"bytes,2,opt,name=new_passphrase,json=newPassphrase,proto3" json:"new_passphrase,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RotatePasswordRequest) Reset() {
@@ -2114,14 +2241,19 @@ func (x *RotatePasswordRequest) GetNewPassphrase() string {
 	return ""
 }
 
+// RotatePasswordResponse reports a completed rotation.
 type RotatePasswordResponse struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Success        bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	Message        string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	SecretsRotated int32                  `protobuf:"varint,3,opt,name=secrets_rotated,json=secretsRotated,proto3" json:"secrets_rotated,omitempty"`
-	BackupPath     string                 `protobuf:"bytes,4,opt,name=backup_path,json=backupPath,proto3" json:"backup_path,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True on an OK response: all secrets were re-encrypted under the new passphrase.
+	Success bool `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	// Human-readable summary, including how many secrets were re-encrypted.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// Number of secrets that were re-encrypted.
+	SecretsRotated int32 `protobuf:"varint,3,opt,name=secrets_rotated,json=secretsRotated,proto3" json:"secrets_rotated,omitempty"`
+	// Filesystem path, on the daemon host, of the database backup written before the rotation.
+	BackupPath    string `protobuf:"bytes,4,opt,name=backup_path,json=backupPath,proto3" json:"backup_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RotatePasswordResponse) Reset() {
