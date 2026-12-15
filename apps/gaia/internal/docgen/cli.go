@@ -26,6 +26,8 @@ func (cliSection) Render(in Inputs) ([]File, error) {
 	if in.Root == nil {
 		return nil, errors.New("Inputs.Root is required")
 	}
+	prepareTree(in.Root)
+
 	var files []File
 	bySlug := map[string]string{} // slug -> command path
 	var walk func(c *cobra.Command) error
@@ -54,6 +56,20 @@ func (cliSection) Render(in Inputs) ([]File, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
+}
+
+// prepareTree puts every command into the state Cobra itself reaches before it
+// prints help: parent persistent flags merged in and the default --help flag
+// added. Cobra's UseLine and flag sets are lazily computed and cache that
+// work on the command, so without this step the rendered usage line (the
+// "[flags]" suffix) would depend on whether anything had already inspected the
+// command, and a second Generate over the same tree would differ from the
+// first. Both calls are idempotent.
+func prepareTree(c *cobra.Command) {
+	c.InitDefaultHelpFlag()
+	for _, child := range c.Commands() {
+		prepareTree(child)
+	}
 }
 
 // cliSlug is CommandPath() minus the leading root word, joined with "-". The

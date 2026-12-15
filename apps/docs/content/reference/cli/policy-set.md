@@ -9,7 +9,7 @@ Set policy for a client from a JSON file
 
 ## Usage
 
-`gaia policy set <client-name> <policy-file>`
+`gaia policy set <client-name> <policy-file> [flags]`
 
 ## Details
 

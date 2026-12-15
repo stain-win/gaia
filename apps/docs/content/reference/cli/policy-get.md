@@ -9,7 +9,7 @@ Get policy for a specific client
 
 ## Usage
 
-`gaia policy get <client-name>`
+`gaia policy get <client-name> [flags]`
 
 ## Details
 

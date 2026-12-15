@@ -9,7 +9,7 @@ Manage client authorization policies
 
 ## Usage
 
-`gaia policy`
+`gaia policy [flags]`
 
 ## Subcommands
 

@@ -9,7 +9,7 @@ Print the version of Gaia
 
 ## Usage
 
-`gaia version`
+`gaia version [flags]`
 
 ## Details
 

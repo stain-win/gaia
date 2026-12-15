@@ -9,7 +9,7 @@ Manage Gaia's mTLS certificates
 
 ## Usage
 
-`gaia certs`
+`gaia certs [flags]`
 
 ## Flags
 

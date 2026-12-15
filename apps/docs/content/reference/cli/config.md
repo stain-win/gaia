@@ -9,7 +9,7 @@ Inspect Gaia's configuration
 
 ## Usage
 
-`gaia config`
+`gaia config [flags]`
 
 ## Subcommands
 

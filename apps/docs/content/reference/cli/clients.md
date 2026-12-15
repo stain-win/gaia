@@ -9,7 +9,7 @@ Manage Gaia clients and their certificates
 
 ## Usage
 
-`gaia clients`
+`gaia clients [flags]`
 
 ## Subcommands
 

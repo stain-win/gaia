@@ -9,7 +9,7 @@ Validate a policy file
 
 ## Usage
 
-`gaia policy validate <policy-file>`
+`gaia policy validate <policy-file> [flags]`
 
 ## Details
 

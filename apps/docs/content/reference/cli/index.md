@@ -9,7 +9,7 @@ Gaia is a secure runtime context daemon for web applications.
 
 ## Usage
 
-`gaia`
+`gaia [flags]`
 
 ## Flags
 

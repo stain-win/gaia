@@ -9,7 +9,7 @@ Manage secrets in Gaia
 
 ## Usage
 
-`gaia secrets`
+`gaia secrets [flags]`
 
 ## Subcommands
 

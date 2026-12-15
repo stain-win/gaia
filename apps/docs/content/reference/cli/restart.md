@@ -9,7 +9,7 @@ Restart the Gaia daemon
 
 ## Usage
 
-`gaia restart`
+`gaia restart [flags]`
 
 ## Details
 

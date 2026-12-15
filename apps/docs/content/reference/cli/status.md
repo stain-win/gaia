@@ -9,7 +9,7 @@ Show the status of the Gaia daemon
 
 ## Usage
 
-`gaia status`
+`gaia status [flags]`
 
 ## Details
 

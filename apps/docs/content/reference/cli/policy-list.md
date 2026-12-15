@@ -9,7 +9,7 @@ List all client policies
 
 ## Usage
 
-`gaia policy list`
+`gaia policy list [flags]`
 
 ## Details
 

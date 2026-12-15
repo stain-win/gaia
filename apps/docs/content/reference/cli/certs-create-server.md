@@ -9,7 +9,7 @@ Create a new server certificate signed by the CA
 
 ## Usage
 
-`gaia certs create-server [hostname]`
+`gaia certs create-server [hostname] [flags]`
 
 ## Details
 

@@ -9,7 +9,7 @@ Stop the Gaia daemon
 
 ## Usage
 
-`gaia stop`
+`gaia stop [flags]`
 
 ## Details
 

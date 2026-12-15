@@ -9,7 +9,7 @@ Lock the Gaia daemon
 
 ## Usage
 
-`gaia lock`
+`gaia lock [flags]`
 
 ## Details
 
