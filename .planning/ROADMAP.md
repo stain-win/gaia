@@ -83,8 +83,19 @@ Plans:
   4. Fetching any docs page as an agent returns clean flat markdown rather than rendered HTML, and `llms.txt` at the docs root lists the current page set and is regenerated on every build
   5. Following `llms.txt` to a linked page yields a 200 with non-empty content and no unclosed code fences
 
-**Plans**: TBD
+**Plans**: 9 plans
 **UI hint**: yes
+
+Plans:
+- [ ] 02-01-PLAN.md — Tracer: CLI reference from the Cobra tree through the Go generator, pinned Nextra static export, `.md` siblings + `llms.txt`, Caddy container and HTTP check; content gate (DOCS-01, REF-01, AGENT-01, AGENT-02)
+- [ ] 02-02-PLAN.md — Folded fixes: `register --json` stdout is one JSON document; SIGINT/SIGTERM take the graceful path with key wipe and no listener on interrupted start (REF-01)
+- [ ] 02-03-PLAN.md — Complete CLI reference: per-command "since", inherited flags, dev-only annotations and admonitions, help text may cite only real flags (REF-01, REF-04)
+- [ ] 02-04-PLAN.md — gRPC reference: comment every proto element (comment-only, wire unchanged), generate GaiaAdmin/GaiaClient pages, parity test (REF-02, REF-04)
+- [ ] 02-05-PLAN.md — Config reference from struct tags: schema, per-OS defaults, precedence, env/flag guard tests (REF-03, REF-04)
+- [ ] 02-06-PLAN.md — Troubleshooting pages for the five doctor URLs from the check registry; docs-host decision and ldflags wiring (AGENT-03, DOCS-01)
+- [ ] 02-07-PLAN.md — Agent surface: MDX flattening, canonical line, `llms-full.txt`, version stamp, no third-party assets, pin and `.md`+Accept gates (AGENT-01, AGENT-02)
+- [ ] 02-08-PLAN.md — URL contract: append-only manifest, validated redirects, reserved prefixes, navigation order, container walk of every URL (AGENT-02, AGENT-03, DOCS-01)
+- [ ] 02-09-PLAN.md — CI: drift gate (`make docs-check-drift`) and served-site job, Nx wrappers (REF-04, DOCS-01, AGENT-02, AGENT-03)
 
 ### Phase 3: Hero Deployment & Core-Value Proof
 
