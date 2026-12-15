@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build --webpack && node scripts/build-agent-surface.mjs",
+    "build": "node scripts/check-content.mjs && next build --webpack && node scripts/build-agent-surface.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
