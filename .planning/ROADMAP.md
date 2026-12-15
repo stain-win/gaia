@@ -13,7 +13,7 @@ Gaia's daemon works; picking it up does not. This milestone removes the four pla
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Unattended Onboarding Path** - The four friction points fixed in the product, so a machine can get credentials, unlock, and self-diagnose with no human at a terminal
+- [x] **Phase 1: Unattended Onboarding Path** - The four friction points fixed in the product, so a machine can get credentials, unlock, and self-diagnose with no human at a terminal (completed 2026-12-15)
 - [ ] **Phase 2: Docs Site & Drift-Proof Reference** - A self-hosted static site serving CLI/gRPC/config reference generated from source, agent-fetchable, with CI failing on drift
 - [ ] **Phase 3: Hero Deployment & Core-Value Proof** - Docker Compose/systemd deployment plus the quickstart, concepts, and skill an agent needs — validated by the actual core-value test
 - [ ] **Phase 4: Language Reference Integrations** - Copy-ready, CI-verified Go, Rust/Actix, and Next.js integrations with documented failure states and per-integration skills
@@ -39,7 +39,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. `gaia config paths` prints the resolved database, config, certs, log, and audit-log locations for the current platform, so nobody has to read Go source to find a file
   5. Reading `--help` gives one obvious answer for when to use `init` vs `setup` vs `start` vs `--unsafe` vs ephemeral, and the four-row safe/unsafe database matrix still refuses every disallowed start combination
 
-**Plans:** 8/8 plans executed in 6 waves (7/8 executed; 01-07 and 01-08 are gap-closure plans)
+**Plans:** 8/8 plans complete in 6 waves (7/8 executed; 01-07 and 01-08 are gap-closure plans)
 
 Plans:
 **Wave 1**
@@ -218,7 +218,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Unattended Onboarding Path | 8/8 | In Progress|  |
+| 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 0/TBD | Not started | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |

@@ -33,6 +33,10 @@ Inferred from the existing codebase (see `.planning/codebase/`). These are shipp
 - ✓ Memory wiping of sensitive byte slices via `internal/secutil` — existing
 - ✓ Release pipeline: GoReleaser cross-builds, npm publish, crates.io publish, sigstore-verifiable checksums — existing
 - ✓ Deployment assets: Docker Compose, Ansible playbooks, systemd units — existing
+- ✓ mTLS certificate distribution friction removed: `gaia clients register -o <dir> --json` writes the three-file bundle with correct permissions in one command — Phase 1
+- ✓ Unattended unlock: `gaia start --passphrase-file` (or `GAIA_PASSPHRASE_FILE`) self-unlocks with no human at a terminal; wrong passphrase exits 3 with no listener bound — Phase 1
+- ✓ Entry points signposted: root situation table plus "Use this when:" / "Use instead:" blocks on `init`, `setup`, `start`, `dev`, `certs create-client` — Phase 1
+- ✓ Config and file-path discovery: `gaia config paths` reports resolved locations and which layer chose each; `gaia doctor [--json]` diagnoses a broken install with copy-exact remediations — Phase 1
 
 ### Active
 
@@ -40,10 +44,6 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 
 - [ ] Self-hosted documentation site (Next.js / Nextra) that is the canonical source of truth for Gaia
 - [ ] Agent-readable documentation output — `llms.txt`, flat markdown, stable anchors — so any coding agent can fetch and follow docs accurately
-- [ ] Reduce time-to-first-secret by fixing mTLS certificate distribution friction (registering a client and getting three files to the right paths with the right permissions)
-- [ ] Reduce friction in the unlock lifecycle — unlocking across restarts and in unattended contexts (Docker, systemd) without a human at a terminal
-- [ ] Collapse or clearly signpost the entry-point confusion between `init`, `setup`, `start`, `--unsafe`, and ephemeral mode
-- [ ] Make config and file-path discovery obvious — where artifacts land per-OS, what the config file accepts, which flags override what
 - [ ] Working reference integration: Go service consuming Gaia via the native client
 - [ ] Working reference integration: Rust / Actix service (build on `RUST_ACTIX_GAIA_INTEGRATION_GUIDE.md`)
 - [ ] Working reference integration: Next.js / Node (harden the existing playground SSR demo)
@@ -88,7 +88,8 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 | MCP server gets **full admin** authority (read/write/delete/rotate) | User's explicit choice after being shown the narrower metadata-only and read-only options. Accepted tradeoff: an admin mTLS identity lives in the agent's hands, and secret values pass through agent context and any transcript or log it writes. Mitigated by explicit opt-in, admin cert requirement, full audit coverage, and confirmation gates on destructive ops — not by narrowing capability. | — Pending |
 | Docs site built with Next.js / Nextra, self-hosted | Matches existing playground stack and Node tooling; self-hosting matches Gaia's philosophy | — Pending |
 | `docs/` journal will be mined then deleted | It is a work journal masquerading as documentation and an active drift source; git history preserves it | — Pending |
-| Fix onboarding friction *in the product*, not just document around it | Four friction points (certs, unlock, entry points, config discovery) are the exact places an unattended agent stalls — documentation cannot route around them | — Pending |
+| Fix onboarding friction *in the product*, not just document around it | Four friction points (certs, unlock, entry points, config discovery) are the exact places an unattended agent stalls — documentation cannot route around them | ✓ Phase 1 — all four fixed in the product; the unattended chain (init → self-unlocking start → register → doctor → remediation → all-pass) runs end to end and is gated in CI by `apps/gaia/e2e/uat_test.go` |
+| Daemon has no SIGINT/SIGTERM handler; accepted as-is for Phase 1 | Deferred wipes do not run on a signal, but the process dies and the OS reclaims its memory; the observable guarantee (non-zero exit, no listener bound) holds and is tested. User decision 2026-12-15 | Accepted — follow-up todo logged; revisit with the systemd/Docker deployment work (Phase 3) |
 | TUI completion and test-coverage debt deferred to a later milestone | Real and tracked, but orthogonal to the adoption goal; bundling them would dilute the milestone | — Pending |
 
 ## Evolution
@@ -109,4 +110,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-08 after initialization*
+*Last updated: 2026-12-15 after Phase 1*

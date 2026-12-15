@@ -1,19 +1,20 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.0
-current_phase: 01
-current_phase_name: unattended-onboarding-path
-status: executing
-stopped_at: Phase 1 context gathered
-last_updated: "2026-08-24T00:06:19.885Z"
-last_activity: 2026-08-24
-last_activity_desc: Phase 01 execution resumed (wave continue)
-state_head: a104f4b1e32fe55e459f84468b85a8144736e71a
+current_phase: 2
+current_phase_name: Docs Site & Drift-Proof Reference
+status: planning
+stopped_at: Phase 01 complete, ready to plan Phase 2
+last_updated: "2026-12-15T19:32:54.213Z"
+last_activity: 2026-12-15
+last_activity_desc: Phase 01 complete, transitioned to Phase 2
+state_head: d8dae26945736e2e5f8e3f09da09eb67bd277168
 progress:
   total_phases: 8
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 8
   completed_plans: 7
+  percent: 13
 milestone_name: milestone
 ---
 
@@ -21,25 +22,25 @@ milestone_name: milestone
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-08-08)
+See: .planning/PROJECT.md (updated 2026-12-15)
 
 **Core value:** An AI coding agent can wire Gaia into a new project unattended, end to end — register the client, place the certs, add the code — with no human hand-holding.
-**Current focus:** Phase 01 — unattended-onboarding-path
+**Current focus:** Phase 2 — Docs Site & Drift-Proof Reference
 
 ## Current Position
 
-Phase: 01 (unattended-onboarding-path) — EXECUTING
-Plan: 1 of 6
-Status: Executing Phase 01
-Last activity: 2026-08-24 — Phase 01 execution resumed (wave continue)
+Phase: 2 — Docs Site & Drift-Proof Reference
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-15 — Phase 01 complete, transitioned to Phase 2
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 13%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 0
+- Total plans completed: 8
 - Average duration: —
 - Total execution time: 0.0 hours
 
@@ -47,7 +48,7 @@ Progress: [░░░░░░░░░░] 0%
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 01 | 8 | - | - |
 
 **Recent Trend:**
 
@@ -68,10 +69,17 @@ Recent decisions affecting current work:
 - [Roadmap]: MCP sequenced last with its own arc; MCP-01 threat model is a standalone gate phase (Phase 6), never merged into implementation
 - [Roadmap]: Phase 7 ships a non-destructive MCP tool surface only; destructive tools do not exist until Phase 8's confirmation and cap exist
 - [Roadmap]: Phases 1∥2 and 5∥6 can run concurrently; all other ordering is a hard dependency
+- [Phase 1]: Onboarding friction fixed in the product — `--passphrase-file` self-unlock, one-command credential bundle, `gaia doctor`, `gaia config paths`, signposted help
+- [Phase 1]: Phase 1 UAT checklist is automated as a spawned-binary suite (`apps/gaia/e2e/uat_test.go`) that runs under `make test`
+- [Phase 1]: No SIGINT/SIGTERM handler in the daemon — accepted as-is by the user 2026-12-15 (UAT 11)
 
 ### Pending Todos
 
-None yet.
+See `.planning/todos/pending/`:
+
+- `stale-gaia-binary-shadows-new-commands.md` (major) — an old `gaia` on PATH hides `dev`, `doctor`, `config`
+- `register-json-stdout-not-pure-json.md` (major) — `clients register --json` prints a prose line before the JSON
+- `daemon-has-no-signal-handler.md` (minor) — optional follow-up to the accepted UAT 11 deviation
 
 ### Blockers/Concerns
 
@@ -80,6 +88,9 @@ None yet.
 - [Research] Generator output quality unverified — review `cobra/doc` and `protoc-gen-doc` markdown before wiring into site nav (affects Phase 2)
 - [Research] Cold-start verification scope undecided — is the quickstart smoke test a CI container job or a manual gate? Resolve during Phase 3 planning
 - [Research] Skills versioning mechanism undefined — decide the model during Phase 5 (AGENT-07)
+- ⚠️ [Phase 1] Pre-existing data race under `go test -race ./daemon/...` (`Status()` vs `Start()` in the doctor test helpers) — deferred, no owning plan (see `01-.../deferred-items.md`)
+- ⚠️ [Phase 1] `gaia clients register --json` stdout is not pure JSON — breaks `| jq` for an unattended caller; affects the Phase 3 core-value proof and any Phase 2 reference page documenting `--json`
+- ⚠️ [Phase 1] Daemon exits on SIGTERM without the graceful path (no key wipe, no DB close) — this is how systemd/Docker stop services; decide during Phase 3 planning
 
 ## Deferred Items
 
@@ -91,6 +102,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-08T22:03:50.407Z
-Stopped at: Phase 1 context gathered
-Resume file: .planning/phases/01-unattended-onboarding-path/01-CONTEXT.md
+Last session: 2026-12-15T19:35:00Z
+Stopped at: Phase 01 complete, ready to plan Phase 2
+Resume file: None
