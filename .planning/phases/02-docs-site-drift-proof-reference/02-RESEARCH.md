@@ -630,28 +630,33 @@ func DefaultPathsFor(goos, home, appData string) DefaultPaths
 | A8 | The `.md` sibling of a section page (e.g. `/reference/cli`) is `/reference/cli.md`, per D-10, not `/reference/cli/index.md` | Pattern 6 | llmstxt.org suggests `index.md` for filename-less URLs; D-10 wins, but an extra alias could be added later |
 | A9 | Proto comment authoring (wording of every RPC/message description) is in scope for this phase | Pattern 4 | If deferred, REF-02 is signature-only and weaker against the "accurate reference" goal |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Next.js 16.1.x pin versus published advisories**
+1. **Next.js 16.1.x pin versus published advisories** — RESOLVED
    - What we know: `npm audit` on the exact pinned set reports `next` as critical/high (list in Pitfall 11); all are runtime-server features unused by a Caddy-served export. Nextra 4.6.1 + `zod@4.3.6` exported cleanly on `next@16.2.12` and `16.5.2`.
    - What's unclear: whether the user wants to honour the locked "16.1.x" literally or accept a patched line.
    - Recommendation: keep `next@16.1.7` as locked, make it a single exact pin, record the accepted-advisories rationale in `apps/docs/README` and the plan; surface this question to the user once. Moving the pin later is a one-line change plus a rebuild.
+   - **Resolution (user decision during `/gsd-plan-phase 2`, 2026-12-15):** keep `next@16.1.7` as one exact pin with the accepted-advisories rationale; no unscoped `npm audit` gate. Implemented by Plan 02-10 (decisions block, `apps/docs/README.md` "Accepted advisories", threat T-02-05 `accept`, blocking-human legitimacy checkpoint before the first install).
 
-2. **What is the real default docs host?**
+2. **What is the real default docs host?** — RESOLVED
    - What we know: `docsURLHost` is the placeholder `https://docs.gaia.dev` `[VERIFIED: doctor.go:47]`; `doctor` and `config paths` are not in any tag yet, so no shipped binary carries it.
    - What's unclear: the domain the team will actually serve from (D-04 leaves hosting manual).
    - Recommendation: settle before the first release that includes `doctor`. Until then keep the placeholder as `DefaultDocsHost`, and make sure the plan's final verification prints the effective value.
+   - **Resolution (user decision during `/gsd-plan-phase 2`, 2026-12-15):** keep the placeholder `https://docs.gaia.dev` as `daemon.DefaultDocsHost` (Plan 02-01) and gate the release wiring behind a `checkpoint:decision` (Plan 02-06 Task 2: keep-placeholder / real-host / release-env-only) placed before the ldflags wiring task (Plan 02-06 Task 3).
 
-3. **Where does the `daemon.Checker` metadata live and who words it?**
+3. **Where does the `daemon.Checker` metadata live and who words it?** — RESOLVED
    - Recommendation: `Summary()` + `RemediationTemplate()` on `Checker`, wording authored in Go, rendered unchanged on the stub pages; no new check ids (D-24 stays five).
+   - **Resolution (Plan 02-06 Task 1):** adopted as recommended, with the method pluralised to `Checker.RemediationTemplates() []string` because some checks emit more than one command shape; `CheckInfo` + `CheckCatalog()` expose the registry to the `troubleshooting` docgen section; the five check ids are unchanged and `TestRemediationTemplatePrefixes` ties each template to what the check really emits.
 
-4. **Do `errors.go` `DocsURL` values (GitHub anchors) move to the docs host now?**
+4. **Do `errors.go` `DocsURL` values (GitHub anchors) move to the docs host now?** — RESOLVED
    - What we know: they point at `https://github.com/stain-win/gaia#...`; no docs pages exist for them yet.
    - Recommendation: out of scope for Phase 2 (repointing at pages that do not exist would publish dead URLs); leave to Phase 5 when troubleshooting content lands.
+   - **Resolution:** out of scope for Phase 2 as recommended — no Phase 2 plan edits `apps/gaia/internal/errors/errors.go` (Plan 02-12 only reads it to describe gRPC failure codes in proto comments). Left to Phase 5 (DOCS-05).
 
-5. **Interaction of the folded signal handler with Phase 1 tests**
+5. **Interaction of the folded signal handler with Phase 1 tests** — RESOLVED
    - What we know: `TestUAT11_InterruptBetweenPassphraseReadAndUnlock` currently asserts death *from the signal*; with a handler it must assert a non-zero exit (todo text). `Start` already has a `stopChannel` graceful path `[VERIFIED: daemon_lifecycle.go:159-175]`.
    - Recommendation: a self-contained task (own plan or own wave slot): `signal.NotifyContext(os.Interrupt, syscall.SIGTERM)` in `cmd/daemon.go` routed to the existing stop path; update the UAT assertions; re-run the e2e suite; keep "no listener left bound" and non-zero exit.
+   - **Resolution (Plan 02-02 Task 2, wave 1, isolated from the docs work):** a signal handler in `cmd/signals.go` (`signal.Notify(ch, os.Interrupt, syscall.SIGTERM)` delegating to `watchShutdown`, rather than `NotifyContext`) routes SIGINT/SIGTERM into the existing graceful stop path in `daemon_lifecycle.go` (deferred wipes, master-key wipe, BoltDB close); `TestUAT11_InterruptBetweenPassphraseReadAndUnlock` is updated to assert a non-zero exit and that the database is intact, and the e2e suite is re-run; non-zero exit and "no listener left bound" are kept.
 
 ## Environment Availability
 
