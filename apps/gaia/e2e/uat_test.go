@@ -677,16 +677,18 @@ func TestUAT04to07_UnattendedChain(t *testing.T) {
 	})
 
 	t.Run("UAT05 register --json stdout is a single JSON document", func(t *testing.T) {
-		var doc map[string]any
+		var doc struct {
+			ClientName string `json:"client_name"`
+		}
 		if err := json.Unmarshal([]byte(regOut.stdout), &doc); err != nil {
-			// KNOWN DEFECT (found by this suite, 2026-12-11): cmd/clients.go prints
-			// "Registering new client: <name>" on stdout ahead of the JSON, so
-			// `gaia clients register --json | jq .` fails for an unattended caller.
-			// `gaia doctor --json` already holds this contract
-			// (TestRenderDoctor_JSONOnlyOnStdout). Delete this Skip once the
-			// progress line moves to stderr; the test then gates the fix.
-			t.Skipf("KNOWN DEFECT: register --json stdout is not pure JSON (%v); first line: %q",
+			t.Fatalf("register --json stdout is not a single JSON document: %v; first line: %q",
 				err, strings.SplitN(regOut.stdout, "\n", 2)[0])
+		}
+		if doc.ClientName != "my-app" {
+			t.Errorf("client_name = %q, want my-app", doc.ClientName)
+		}
+		if !strings.Contains(regOut.stderr, "Registering new client: my-app") {
+			t.Errorf("stderr = %q, want the progress line", regOut.stderr)
 		}
 	})
 

@@ -1,12 +1,16 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // TestWriteClientBundle covers every row of 01-02-PLAN.md Task 2's behavior
@@ -216,5 +220,24 @@ func TestRegisterResult_JSONKeys(t *testing.T) {
 func TestRegisterCmd_HasNoAdminFlag(t *testing.T) {
 	if registerClientCmd.Flags().Lookup("admin") != nil {
 		t.Error("registerClientCmd must not have an --admin flag")
+	}
+}
+
+// TestRegisterProgress_WritesToStderrOnly asserts the "Registering new client"
+// progress line is written to the command's error stream and never to its
+// output stream, so `gaia clients register --json | jq .` sees only JSON.
+func TestRegisterProgress_WritesToStderrOnly(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	cmd := &cobra.Command{Use: "register"}
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+
+	printRegisterProgress(cmd.ErrOrStderr(), "my-app")
+
+	if stdout.Len() != 0 {
+		t.Errorf("progress line leaked to stdout: %q", stdout.String())
+	}
+	if got := stderr.String(); !strings.Contains(got, "Registering new client: my-app") {
+		t.Errorf("stderr = %q, want it to contain the progress line", got)
 	}
 }
