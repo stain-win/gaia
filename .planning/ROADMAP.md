@@ -83,7 +83,7 @@ Plans:
   4. Fetching any docs page as an agent returns clean flat markdown rather than rendered HTML, and `llms.txt` at the docs root lists the current page set and is regenerated on every build
   5. Following `llms.txt` to a linked page yields a 200 with non-empty content and no unclosed code fences
 
-**Plans**: 6/16 plans executed
+**Plans**: 7/16 plans executed
 **UI hint**: yes
 
 Plans:
@@ -102,7 +102,7 @@ Plans:
 - [x] 02-03-PLAN.md — Dev-only surfaces (wave 4): source annotations on `dev`, `--unsafe`, `--ephemeral`, `start --dir`; one dev-only marker renderer with a build-confirmed warning callout (UI-SPEC R3), asserted by literal tests in either outcome (REF-01)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 02-16-PLAN.md — Complete CLI reference (wave 5): per-command "since", inherited flags, help text may cite only real flags, golden, round-trip, page-set and ordering tests (REF-01, REF-04)
+- [x] 02-16-PLAN.md — Complete CLI reference (wave 5): per-command "since", inherited flags, help text may cite only real flags, golden, round-trip, page-set and ordering tests (REF-01, REF-04)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 02-04-PLAN.md — gRPC reference (wave 6): generate GaiaAdmin/GaiaClient pages from the commented protos, refuse undocumented elements, parity test (REF-02, REF-04)
@@ -264,7 +264,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
-| 2. Docs Site & Drift-Proof Reference | 6/16 | In Progress | - |
+| 2. Docs Site & Drift-Proof Reference | 7/16 | In Progress | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
