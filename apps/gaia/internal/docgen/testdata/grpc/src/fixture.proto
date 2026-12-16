@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package fixture;
+
+option go_package = "example.test/fixture";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// Widgets manages widgets <safely> & in bulk.
+//
+// A second paragraph mentions `code`, a | pipe, a {brace} and a [bracket] so the
+// renderer has to escape every one of them.
+service Widgets {
+  // GetWidget returns one widget by id.
+  //
+  // The <id> placeholder must name an existing widget. Failures: NOT_FOUND when
+  // it does not exist.
+  rpc GetWidget(GetWidgetRequest) returns (Widget);
+  // WatchWidgets streams every change to the widget set. It never ends on its own.
+  rpc WatchWidgets(google.protobuf.Empty) returns (stream Widget);
+  // Upload sends a batch of widgets and returns a summary.
+  rpc Upload(stream Widget) returns (UploadSummary);
+  // Sync exchanges widget changes in both directions.
+  rpc Sync(stream Widget) returns (stream Widget);
+}
+
+// Color is the paint color of a widget.
+enum Color {
+  // COLOR_UNSPECIFIED means no color was chosen.
+  COLOR_UNSPECIFIED = 0;
+  // COLOR_RED is red paint.
+  COLOR_RED = 1;
+  // COLOR_BLUE is blue paint, also written as `blue` or "b|b".
+  COLOR_BLUE = 2;
+}
+
+// GetWidgetRequest selects one widget.
+message GetWidgetRequest {
+  // Id of the widget, as returned by Upload.
+  string id = 1;
+}
+
+// Widget is one widget.
+message Widget {
+  // Detail holds an optional second-level description.
+  message Detail {
+    // Text of the description.
+    string text = 1;
+  }
+
+  // Id of the widget.
+  string id = 1;
+  // Tags attached to the widget, in the order they were added.
+  repeated string tags = 2;
+  // Labels maps a label key to its value; keys with a | are rejected.
+  map<string, string> labels = 3;
+  // Parts maps a part name to the part widget.
+  map<string, Widget> parts = 4;
+  // Paint color of the widget.
+  Color color = 5;
+  // Created is when the widget was made.
+  google.protobuf.Timestamp created = 6;
+  // Detail is an optional nested description.
+  Detail detail = 7;
+  // Nickname is an optional alias; unset is different from empty.
+  optional string nickname = 8;
+  // Exactly one of the two location fields is set.
+  oneof location {
+    // Shelf the widget is stored on.
+    string shelf = 9;
+    // Bin the widget is stored in.
+    int32 bin = 10;
+  }
+}
+
+// UploadSummary reports the outcome of an Upload.
+message UploadSummary {
+  // Count of widgets stored.
+  int64 count = 1;
+}
+
+// Orphan is not reachable from any RPC and must not appear on the service page.
+message Orphan {
+  // Note is free text.
+  string note = 1;
+}
+
+// Spare is an enum no RPC reaches.
+enum Spare {
+  // SPARE_UNSPECIFIED is the zero value.
+  SPARE_UNSPECIFIED = 0;
+}
