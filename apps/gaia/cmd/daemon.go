@@ -58,7 +58,7 @@ intervenes.
 Configuration values can be overridden from the config file using flags.
 For example:
   gaia start --db-file /var/lib/gaia/data.db
-  gaia start --grpc-port :60051
+  gaia start --port :60051
 
 Use this when: running the daemon for real — a service manager (systemd,
 launchd, Docker, Kubernetes) supervises the process in the foreground. By
@@ -309,7 +309,7 @@ var statusCmd = &cobra.Command{
 // A bare port (no colon) normalizes to ":PORT" — all interfaces — per
 // Decision 2 in 01-08-PLAN.md: "-p :50078" already works today and has
 // always meant all interfaces, and the command's own Long text already
-// documents "--grpc-port :60051". Normalizing a bare port to loopback
+// documents "--port :60051". Normalizing a bare port to loopback
 // instead would make "-p 50078" and "-p :50078" bind different addresses,
 // a worse trap than the one being fixed (T-08-03, an accepted residual —
 // the loopback default itself is unchanged when the flag is absent).

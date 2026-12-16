@@ -23,6 +23,7 @@ func TestFlagMentions(t *testing.T) {
 		{"only a field that is exactly -- is a separator", "gaia exec --- --nope", []string{"nope"}},
 		{"name stops at the equals sign", "set --name=value", []string{"name"}},
 		{"duplicates are kept", "--a then --a", []string{"a", "a"}},
+		{"only the first bare -- decides", "run it -- gaia exec -- --nope", []string{"nope"}},
 		{"no mentions", "nothing to see", nil},
 		{"empty text", "", nil},
 		{"a lone -- is not a mention", "gaia exec -- ./bin", nil},
