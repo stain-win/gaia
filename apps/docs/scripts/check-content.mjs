@@ -1,5 +1,5 @@
 // Content gate (D-12): fail the build on raw HTML in any content file and on
-// MDX components, expressions or imports outside the allowlist.
+// MDX components, attributes, expressions or imports outside the allowlist.
 //
 // In `.md`, `<name>` is parsed as a raw HTML tag and swallows its text on the
 // rendered page; in `.mdx` it is a compile error. Placeholders belong in code
@@ -11,6 +11,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkMdx from 'remark-mdx'
 import remarkFrontmatter from 'remark-frontmatter'
+import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
 import { listPages } from './lib/pages.mjs'
 
@@ -19,12 +20,68 @@ const ALLOW = new Set(['Callout', 'Tabs', 'Tabs.Tab'])
 // components that exist as exports (`Tabs.Tab` is reached through `Tabs`).
 const IMPORTABLE = new Set(['Callout', 'Tabs'])
 
+// Attributes an allowlisted component may carry, each with a check of its
+// value. Anything else is rejected: an attribute is where an expression (a
+// handler, `dangerouslySetInnerHTML`, a spread) would otherwise ride in on an
+// allowed component name.
+const CALLOUT_TYPES = new Set(['default', 'info', 'warning', 'error', 'important'])
+const ATTRIBUTES = {
+  Callout: {
+    type: (value) =>
+      (typeof value === 'string' && CALLOUT_TYPES.has(value)) ||
+      `must be one of ${[...CALLOUT_TYPES].join(', ')}`,
+  },
+  Tabs: {
+    items: (value) => isStringArray(value) || 'must be an array of string literals',
+    defaultIndex: (value) =>
+      (typeof value === 'string' && /^\d+$/.test(value)) || 'must be a quoted whole number',
+  },
+  'Tabs.Tab': {},
+}
+
+/** True when an attribute value is `{['a', 'b']}`: only plain string literals. */
+function isStringArray(value) {
+  const body = value?.data?.estree?.body
+  if (!Array.isArray(body) || body.length !== 1) return false
+  const expr = body[0].type === 'ExpressionStatement' ? body[0].expression : null
+  return (
+    expr?.type === 'ArrayExpression' &&
+    expr.elements.every((el) => el?.type === 'Literal' && typeof el.value === 'string')
+  )
+}
+
+/** Error messages (without line prefix) for the attributes of an allowed element. */
+function attributeErrors(node) {
+  const allowed = ATTRIBUTES[node.name]
+  const names = Object.keys(allowed)
+  const hint = names.length ? `allowed: ${names.join(', ')}` : 'it takes no attributes'
+  const errors = []
+  for (const attr of node.attributes ?? []) {
+    if (attr.type !== 'mdxJsxAttribute') {
+      errors.push(`spread attribute on <${node.name}> is not allowed`)
+      continue
+    }
+    if (!Object.hasOwn(allowed, attr.name)) {
+      errors.push(`attribute "${attr.name}" on <${node.name}> is not allowed (${hint})`)
+      continue
+    }
+    const verdict = allowed[attr.name](attr.value)
+    if (verdict !== true) {
+      errors.push(`attribute "${attr.name}" on <${node.name}> ${verdict}`)
+    }
+  }
+  return errors
+}
+
 const IMPORT_STATEMENT =
   /^[ \t]*import\s*\{([^}]*)\}\s*from\s*(['"])nextra\/components\2[ \t]*;?[ \t]*$/gm
 
 /** Return error strings of the form `line <n>: <message>`; empty when clean. */
 export function checkContent(source, { mdx }) {
-  const proc = unified().use(remarkParse).use(remarkFrontmatter, ['yaml'])
+  // remark-gfm because the site renders with it: without it, text that only
+  // GFM treats as content (a footnote definition, for one) is parsed as
+  // something else and raw HTML inside it is never seen.
+  const proc = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml'])
   if (mdx) proc.use(remarkMdx)
   let tree
   try {
@@ -43,13 +100,16 @@ export function checkContent(source, { mdx }) {
       )
     }
     if (!mdx) return
-    if (
-      (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') &&
-      !ALLOW.has(node.name)
-    ) {
-      errors.push(
-        `line ${at(node)}: disallowed component <${node.name ?? ''}> (allowed: ${[...ALLOW].join(', ')})`
-      )
+    if (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') {
+      if (!ALLOW.has(node.name)) {
+        errors.push(
+          `line ${at(node)}: disallowed component <${node.name ?? ''}> (allowed: ${[...ALLOW].join(', ')})`
+        )
+      } else {
+        for (const message of attributeErrors(node)) {
+          errors.push(`line ${at(node)}: ${message}`)
+        }
+      }
     }
     if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression') {
       errors.push(`line ${at(node)}: expression {${node.value}} is not allowed`)

@@ -63,8 +63,8 @@ test('mdx: allowlisted components pass', () => {
     ''
   ].join('\n')
   const errors = mdx(src)
-  // The `items={[]}` attribute expression is an attribute, not a flow/text
-  // expression node; only body expressions are rejected.
+  // `items={[]}` is an attribute expression, not a flow/text expression node.
+  // An array of string literals (here empty) is the one expression allowed.
   assert.deepEqual(errors, [])
 })
 
@@ -132,5 +132,86 @@ test('script mode prints file:line and exits 1 on a planted placeholder', () => 
   } finally {
     rmSync(scratch, { force: true })
     assert.equal(existsSync(scratch), false)
+  }
+})
+
+// --- Parser parity with the renderer (GFM) ---------------------------------
+// Nextra renders with remark-gfm. The gate must parse the same way, or
+// constructs that only exist under GFM hide raw HTML from it.
+
+test('md: raw HTML inside a GFM footnote definition is rejected', () => {
+  // Without GFM line 3 is a link reference definition whose destination is
+  // the angle-bracketed text, so the tree holds no html node at all.
+  const source = 'Text[^1]\n\n[^1]: <img src=x onerror=alert(1)>\n'
+  for (const check of [md, mdx]) {
+    const errors = check(source)
+    assert.ok(errors.length >= 1, 'footnote HTML slipped through')
+    assert.match(errors.join('\n'), /line 3: /)
+  }
+})
+
+test('md: raw HTML inside a GFM table cell is rejected', () => {
+  const errors = md('| a | b |\n| - | - |\n| x | <b>y</b> |\n')
+  assert.ok(errors.length >= 1)
+  assert.match(errors[0], /^line 3: /)
+})
+
+test('md: GFM tables, task lists, strikethrough and footnotes without HTML pass', () => {
+  const source =
+    '| Flag | Default |\n| ---- | ------- |\n| `--dir` | `./gaia-dev` |\n\n' +
+    '- [x] done\n- [ ] todo\n\n~~old~~ new[^n]\n\n[^n]: A plain note.\n'
+  assert.deepEqual(md(source), [])
+  assert.deepEqual(mdx(source), [])
+})
+
+// --- Attributes of allowlisted components ----------------------------------
+
+test('mdx: the documented props of allowlisted components pass', () => {
+  assert.deepEqual(mdx('<Callout type="info">\nText\n</Callout>\n'), [])
+  assert.deepEqual(mdx('<Callout>\nText\n</Callout>\n'), [])
+  assert.deepEqual(
+    mdx(
+      "<Tabs items={['Browser', \"Agent\"]} defaultIndex=\"1\">\n<Tabs.Tab>\nA\n</Tabs.Tab>\n<Tabs.Tab>\nB\n</Tabs.Tab>\n</Tabs>\n"
+    ),
+    []
+  )
+})
+
+test('mdx: a spread attribute on an allowlisted component is rejected', () => {
+  const errors = mdx('<Callout {...props}>\nText\n</Callout>\n')
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /^line 1: /)
+  assert.match(errors[0], /spread/)
+})
+
+test('mdx: an unknown attribute on an allowlisted component is rejected', () => {
+  for (const source of [
+    '<Callout dangerouslySetInnerHTML={{ __html: "<b>x</b>" }}>\nText\n</Callout>\n',
+    '<Callout onClick={() => fetch("https://example.com")}>\nText\n</Callout>\n',
+    '<Callout className="x">\nText\n</Callout>\n',
+    '<Callout emoji={<img src="x" />}>\nText\n</Callout>\n',
+    "<Tabs items={['a']} onChange={() => 1}>\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+    "<Tabs items={['a']}>\n<Tabs.Tab id=\"x\">\nA\n</Tabs.Tab>\n</Tabs>\n",
+  ]) {
+    const errors = mdx(source)
+    assert.ok(errors.length >= 1, `accepted: ${source}`)
+    assert.match(errors.join('\n'), /attribute/)
+  }
+})
+
+test('mdx: an allowed attribute with a non-literal value is rejected', () => {
+  for (const source of [
+    '<Callout type={process.env.X}>\nText\n</Callout>\n',
+    '<Callout type="banner">\nText\n</Callout>\n',
+    '<Callout type>\nText\n</Callout>\n',
+    "<Tabs items={globalThis.items}>\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+    "<Tabs items={['a', fetch('https://example.com')]}>\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+    "<Tabs items={['a', ...more]}>\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+    "<Tabs items={[`a${1}`]}>\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+    "<Tabs items=\"a\">\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+    "<Tabs items={['a']} defaultIndex={idx}>\n<Tabs.Tab>\nA\n</Tabs.Tab>\n</Tabs>\n",
+  ]) {
+    const errors = mdx(source)
+    assert.ok(errors.length >= 1, `accepted: ${source}`)
   }
 })
