@@ -3,6 +3,7 @@
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { unescapeProse } from './lib/agent-copy.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -60,12 +61,14 @@ function dropAlertOpeners(body) {
 // Flat copy: frontmatter already removed by listPages. For `.mdx`, the
 // `import ... from 'nextra/components'` lines (the only imports the content
 // gate permits) are dropped; they mean nothing outside the site build.
+// Prose escapes are removed last (see unescapeProse): an agent reads this file
+// as text and must see identifiers exactly as it has to type them.
 function flatten(page) {
   let body = dropAlertOpeners(page.body)
   if (page.mdx) {
     body = body.replace(/^import\s.*from\s+['"]nextra\/components['"];?[ \t]*\n/gm, '')
   }
-  body = body.replace(/\s+$/, '')
+  body = unescapeProse(body).replace(/\s+$/, '')
   const text = hasH1(body) ? body : `# ${page.title}\n\n${body}`
   return text.replace(/\s+$/, '') + '\n'
 }
