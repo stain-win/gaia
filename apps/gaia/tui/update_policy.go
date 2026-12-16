@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
 )
@@ -100,6 +101,11 @@ func (m *model) updatePolicyManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) updateListPolicies(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		// While the filter is being typed every key belongs to the list: "b"
+		// is text, enter applies the filter and esc cancels it.
+		if m.policyListView.FilterState() == list.Filtering {
+			break
+		}
 		switch msg.String() {
 		case "b", "esc":
 			m.activeScreen = policyManagement

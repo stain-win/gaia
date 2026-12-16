@@ -423,6 +423,47 @@ func TestQuitKeyNotStolenFromTextEntry(t *testing.T) {
 		}
 	})
 
+	t.Run("b, esc and enter belong to the policy list filter", func(t *testing.T) {
+		m := newTestModel(t, 80, 24)
+		seedFixtures(m)
+		m.activeScreen = listPolicies
+		next, _ := m.Update(runeKey("/"))
+		m = next.(*model)
+		if m.policyListView.FilterState() != list.Filtering {
+			t.Fatal("policy list did not enter filter mode")
+		}
+		next, _ = m.Update(runeKey("b"))
+		m = next.(*model)
+		if m.activeScreen != listPolicies {
+			t.Fatalf("typing b in the filter left the screen: %v", m.activeScreen)
+		}
+		if got := m.policyListView.FilterValue(); got != "b" {
+			t.Errorf("filter = %q, want %q", got, "b")
+		}
+		next, cmd := m.Update(keyEnter)
+		m = next.(*model)
+		if m.policyOperation == "view" || strings.Contains(m.statusMessage, "Loading policy") {
+			t.Error("enter while filtering opened a policy instead of applying the filter")
+		}
+		_ = cmd
+		next, _ = m.Update(runeKey("/"))
+		m = next.(*model)
+		next, _ = m.Update(keyEsc)
+		m = next.(*model)
+		if m.activeScreen != listPolicies {
+			t.Errorf("esc while filtering left the screen: %v", m.activeScreen)
+		}
+		if m.policyListView.FilterState() == list.Filtering {
+			t.Error("esc did not cancel the filter")
+		}
+		// Outside filter mode b still goes back.
+		m.policyListView.ResetFilter()
+		next, _ = m.Update(runeKey("b"))
+		if got := next.(*model).activeScreen; got != policyManagement {
+			t.Errorf("b outside the filter: screen = %v, want policyManagement", got)
+		}
+	})
+
 	t.Run("q still quits on a menu", func(t *testing.T) {
 		m := newTestModel(t, 80, 24)
 		m.activeScreen = dataManagement
