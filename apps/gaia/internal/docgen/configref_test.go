@@ -257,7 +257,8 @@ func TestConfigDevOnlyMarker(t *testing.T) {
 		t.Errorf("marker lead appears %d times, want 1", n)
 	}
 
-	env := sectionBody(page, "## Environment variables")
+	// sectionBody drops the blank line that ends the section; restore it.
+	env := sectionBody(page, "## Environment variables") + "\n"
 	if !strings.Contains(env, block) {
 		t.Error("the marker is not inside the Environment variables section")
 	}
