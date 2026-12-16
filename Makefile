@@ -70,8 +70,13 @@ docs-site:
 	npm --prefix apps/docs ci --ignore-scripts && npm --prefix apps/docs run build
 
 # Build the docs container image on its own (docs-up builds it too).
+# The version and commit reach docker through the environment, never through the
+# command text: a git tag name can contain shell metacharacters, and make would
+# paste $(GIT_VERSION) into the shell line.
+docs-image: export DOCS_VERSION := $(GIT_VERSION)
+docs-image: export DOCS_COMMIT := $(GIT_COMMIT)
 docs-image:
-	docker build -f deploy/docker/Dockerfile.docs --build-arg DOCS_VERSION=$(GIT_VERSION) --build-arg DOCS_COMMIT=$(GIT_COMMIT) -t gaia-docs:local .
+	docker build -f deploy/docker/Dockerfile.docs --build-arg DOCS_VERSION --build-arg DOCS_COMMIT -t gaia-docs:local .
 
 # Run the docs container locally, bound to 127.0.0.1 only.
 docs-up:
