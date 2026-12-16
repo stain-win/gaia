@@ -5,10 +5,10 @@ current_phase: 02
 current_phase_name: Docs Site & Drift-Proof Reference
 status: executing
 stopped_at: Phase 2 context gathered
-last_updated: "2026-12-15T22:52:57.324Z"
-last_activity: 2026-12-15
+last_updated: "2026-12-16T00:27:50.792Z"
+last_activity: 2026-12-16
 last_activity_desc: Phase 02 execution started
-state_head: e11a547969b482b0dc3be5694794287b05dc3417
+state_head: 0fd489f4487ad72fd4985506dafaed583f7f66c1
 progress:
   total_phases: 8
   completed_phases: 1
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-15)
 Phase: 02 (Docs Site & Drift-Proof Reference) — EXECUTING
 Plan: 1 of 14
 Status: Executing Phase 02
-Last activity: 2026-12-15 — Phase 02 execution started
+Last activity: 2026-12-16 - Completed quick task 261216-1bb: Refresh the TUI splash and overhaul the TUI
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -90,6 +90,12 @@ See `.planning/todos/pending/`:
 - ⚠️ [Phase 1] Pre-existing data race under `go test -race ./daemon/...` (`Status()` vs `Start()` in the doctor test helpers) — deferred, no owning plan (see `01-.../deferred-items.md`)
 - ⚠️ [Phase 1] `gaia clients register --json` stdout is not pure JSON — breaks `| jq` for an unattended caller; affects the Phase 3 core-value proof and any Phase 2 reference page documenting `--json`
 - ⚠️ [Phase 1] Daemon exits on SIGTERM without the graceful path (no key wipe, no DB close) — this is how systemd/Docker stop services; decide during Phase 3 planning
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261216-1bb | Refresh the TUI splash and overhaul the TUI: one palette, one shared frame, update.go split per screen | 2026-12-16 | 0fd489f | [261216-1bb-refresh-the-tui-splash-screen-and-overha](./quick/261216-1bb-refresh-the-tui-splash-screen-and-overha/) |
 
 ## Deferred Items
 
