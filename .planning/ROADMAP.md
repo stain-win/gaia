@@ -83,7 +83,7 @@ Plans:
   4. Fetching any docs page as an agent returns clean flat markdown rather than rendered HTML, and `llms.txt` at the docs root lists the current page set and is regenerated on every build
   5. Following `llms.txt` to a linked page yields a 200 with non-empty content and no unclosed code fences
 
-**Plans**: 13/16 plans executed
+**Plans**: 14/16 plans executed
 **UI hint**: yes
 
 Plans:
@@ -123,7 +123,7 @@ Plans:
 - [x] 02-15-PLAN.md — Site chrome and hardening gates (wave 11): footer stamp, no copy-page menu, meta description equal to the `llms.txt` summary, custom 404 page, no third-party assets, pin and `.md`+Accept gates (AGENT-01, AGENT-02, DOCS-01)
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 02-08-PLAN.md — URL contract (wave 12): append-only manifest, validated redirects, reserved prefixes, enforced on every build (AGENT-03, DOCS-01)
+- [x] 02-08-PLAN.md — URL contract (wave 12): append-only manifest, validated redirects, reserved prefixes, enforced on every build (AGENT-03, DOCS-01)
 
 **Wave 13** *(blocked on Wave 12 completion)*
 - [ ] 02-13-PLAN.md — Navigation and URL walk (wave 13): `_meta.js` order shared by sidebar and `llms.txt`, `/reference` overview added via `urls:update`, container walk of every manifest URL as HTML and `.md` (AGENT-02, AGENT-03, DOCS-01)
@@ -264,7 +264,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
-| 2. Docs Site & Drift-Proof Reference | 13/16 | In Progress | - |
+| 2. Docs Site & Drift-Proof Reference | 14/16 | In Progress | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
