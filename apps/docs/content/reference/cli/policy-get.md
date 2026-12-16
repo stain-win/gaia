@@ -7,9 +7,17 @@ description: "Get policy for a specific client"
 
 Get policy for a specific client
 
+Available since: v0.0.1-rc.6
+
 ## Usage
 
 `gaia policy get <client-name> [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

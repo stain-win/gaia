@@ -7,6 +7,8 @@ description: "Export secrets to JSON or YAML format"
 
 Export secrets to JSON or YAML format
 
+Available since: v0.0.1-rc.6
+
 ## Usage
 
 `gaia secrets export [flags]`
@@ -18,6 +20,12 @@ Export secrets to JSON or YAML format
 | `--client` |  | Export secrets for a specific client (if not specified, exports all clients) |
 | `--format`, `-f` | `json` | Output format: json or yaml |
 | `--namespace` |  | Export secrets from a specific namespace (requires --client) |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

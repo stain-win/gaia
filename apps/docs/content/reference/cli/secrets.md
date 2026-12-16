@@ -7,9 +7,17 @@ description: "Manage secrets in Gaia"
 
 Manage secrets in Gaia
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia secrets [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Subcommands
 

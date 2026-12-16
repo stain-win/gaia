@@ -7,6 +7,8 @@ description: "Create a new self-signed Certificate Authority (CA)"
 
 Create a new self-signed Certificate Authority (CA)
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia certs create-ca [flags]`
@@ -16,6 +18,13 @@ Create a new self-signed Certificate Authority (CA)
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--ca-name` | `Gaia Root CA` | The Common Name for the Root CA |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
+| `--output-dir`, `-o` |  | Override the certificates directory from config |
 
 ## Details
 

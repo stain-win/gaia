@@ -7,9 +7,18 @@ description: "Create a new server certificate signed by the CA"
 
 Create a new server certificate signed by the CA
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia certs create-server [hostname] [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
+| `--output-dir`, `-o` |  | Override the certificates directory from config |
 
 ## Details
 

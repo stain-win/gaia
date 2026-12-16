@@ -7,6 +7,8 @@ description: "Gaia is a secure runtime context daemon for web applications."
 
 Gaia is a secure runtime context daemon for web applications.
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia [flags]`

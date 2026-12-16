@@ -259,7 +259,7 @@ func syntheticTree(o treeOpts) *cobra.Command {
 	root := &cobra.Command{Use: "gaia", Short: "Synthetic root", Run: noRun}
 	root.PersistentFlags().Bool("verbose", false, "Print more `detail` | and {braces}")
 
-	has := func(c *cobra.Command, name string) bool { return o.dropFlag != c.CommandPath()+":"+name }
+	has := func(path, name string) bool { return o.dropFlag != path+":"+name }
 
 	alpha := &cobra.Command{
 		Use:   "alpha <name>",
@@ -270,13 +270,18 @@ func syntheticTree(o treeOpts) *cobra.Command {
 	}
 	alphaFlags := []func(){
 		func() {
-			if has(alpha, "mode") {
+			if has("gaia alpha", "mode") {
 				alpha.Flags().StringP("mode", "m", "a`b", "Mode of | operation <x>")
 			}
 		},
 		func() {
-			if has(alpha, "count") {
+			if has("gaia alpha", "count") {
 				alpha.Flags().Int("count", 3, "How many")
+			}
+		},
+		func() {
+			if has("gaia alpha", "quiet") {
+				alpha.Flags().Bool("quiet", false, "Be quiet")
 			}
 		},
 		func() {
@@ -291,7 +296,7 @@ func syntheticTree(o treeOpts) *cobra.Command {
 	beta.PersistentFlags().String("region", "eu", "Region to use")
 	gamma := &cobra.Command{Use: "gamma", Short: "Child gamma", Run: noRun}
 	gamma.Flags().Bool("force", false, "Force it")
-	delta := &cobra.Command{Use: "delta", Short: "Child delta", Run: noRun}
+	delta := &cobra.Command{Use: "delta", Short: "#1 child delta", Run: noRun}
 	beta.AddCommand(gamma, delta)
 
 	secret := &cobra.Command{Use: "secret", Short: "Hidden command", Hidden: true, Run: noRun}
@@ -646,8 +651,11 @@ func TestCLIOrdering(t *testing.T) {
 // that page, so the drift gate can see the change.
 func TestCLISensitivity(t *testing.T) {
 	base := renderSynthetic(t, syntheticTree(treeOpts{}), syntheticSince)
-	dropped := renderSynthetic(t, syntheticTree(treeOpts{dropFlag: "gaia alpha:count"}), syntheticSince)
+	dropped := renderSynthetic(t, syntheticTree(treeOpts{dropFlag: "gaia alpha:quiet"}), syntheticSince)
 
+	if !strings.Contains(base["alpha.md"], "`--quiet`") {
+		t.Fatal("the flag to drop is not on the base page")
+	}
 	var changed []string
 	for name, p := range base {
 		if dropped[name] != p {
@@ -658,7 +666,7 @@ func TestCLISensitivity(t *testing.T) {
 	if strings.Join(changed, ",") != "alpha.md" {
 		t.Errorf("changed pages = %v, want only [alpha.md]", changed)
 	}
-	if strings.Contains(dropped["alpha.md"], "`--count`") {
+	if strings.Contains(dropped["alpha.md"], "`--quiet`") {
 		t.Error("the dropped flag is still on the page")
 	}
 }

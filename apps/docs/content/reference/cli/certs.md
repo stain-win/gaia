@@ -7,6 +7,8 @@ description: "Manage Gaia's mTLS certificates"
 
 Manage Gaia's mTLS certificates
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia certs [flags]`
@@ -16,6 +18,12 @@ Manage Gaia's mTLS certificates
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--output-dir`, `-o` |  | Override the certificates directory from config |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Subcommands
 

@@ -7,6 +7,8 @@ description: "Interactive setup wizard for Gaia"
 
 Interactive setup wizard for Gaia
 
+Available since: v0.0.1-rc.9
+
 > [!WARNING]
 >
 > **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
@@ -21,6 +23,12 @@ Interactive setup wizard for Gaia
 | --- | --- | --- |
 | `--dir` |  | Working directory for unsafe mode (default: ./gaia-dev) |
 | `--unsafe` | `false` | Setup in unsafe local dev mode (relaxed passphrase) |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

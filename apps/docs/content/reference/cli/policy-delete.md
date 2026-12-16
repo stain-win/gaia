@@ -7,6 +7,8 @@ description: "Delete policy for a client"
 
 Delete policy for a client
 
+Available since: v0.0.1-rc.6
+
 ## Usage
 
 `gaia policy delete <client-name> [flags]`
@@ -16,6 +18,12 @@ Delete policy for a client
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--yes`, `-y` | `false` | Skip the confirmation prompt (for non-interactive/CI use) |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

@@ -1,0 +1,51 @@
+# First-release table for the CLI reference (decision D-17).
+#
+# One entry per command page, keyed by the full command path (the root command
+# is `gaia`). The value is the release tag in which the command first existed,
+# or the literal `unreleased` while it has not shipped in a tag. The docs
+# generator (make docs-generate) reads this file and fails, naming the key,
+# when a command has no entry, when an entry names a command that no longer
+# exists, or when a value is neither a tag like v0.0.1-rc.7 nor `unreleased`.
+#
+# At release time: for every command still marked `unreleased` that ships in the
+# new tag, replace `unreleased` with that tag, then run make docs-generate and
+# commit the regenerated pages with this file. Nothing enforces the flip at
+# tag time; a command left as `unreleased` after its release only makes its
+# page say the command is not yet tagged.
+#
+# The values below were derived from the repository's tag history: each tag was
+# built and its command tree walked through `--help`, and the earliest tag in
+# which a command path appears is recorded here.
+gaia: v0.0.1-alpha
+gaia certs: v0.0.1-alpha
+gaia certs create-ca: v0.0.1-alpha
+gaia certs create-client: v0.0.1-alpha
+gaia certs create-server: v0.0.1-alpha
+gaia certs generate: v0.0.1-alpha
+gaia clients: v0.0.1-alpha
+gaia clients register: v0.0.1-alpha
+gaia config: unreleased
+gaia config paths: unreleased
+gaia dev: v0.0.1-rc.13
+gaia doctor: unreleased
+gaia exec: v0.0.1-rc.7
+gaia init: v0.0.1-alpha
+gaia lock: v0.0.1-alpha
+gaia policy: v0.0.1-rc.6
+gaia policy delete: v0.0.1-rc.6
+gaia policy get: v0.0.1-rc.6
+gaia policy list: v0.0.1-rc.6
+gaia policy set: v0.0.1-rc.6
+gaia policy validate: v0.0.1-rc.6
+gaia restart: v0.0.1-alpha
+gaia rotate-password: v0.0.1-rc.10
+gaia secrets: v0.0.1-alpha
+gaia secrets export: v0.0.1-rc.6
+gaia secrets import: v0.0.1-alpha
+gaia setup: v0.0.1-rc.9
+gaia start: v0.0.1-alpha
+gaia status: v0.0.1-alpha
+gaia stop: v0.0.1-alpha
+gaia unlock: v0.0.1-alpha
+gaia update: v0.0.1-rc.9
+gaia version: v0.0.1-alpha

@@ -7,6 +7,8 @@ description: "Print the resolved locations of Gaia's files and which layer chose
 
 Print the resolved locations of Gaia's files and which layer chose them
 
+Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
+
 ## Usage
 
 `gaia config paths [flags]`
@@ -18,6 +20,12 @@ Print the resolved locations of Gaia's files and which layer chose them
 | `--certs-dir`, `-C` |  | Preview the resolved certs directory as if this were passed to 'gaia start' |
 | `--db-file`, `-d` |  | Preview the resolved database path as if this were passed to 'gaia start' |
 | `--json` | `false` | Emit machine-readable JSON output |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

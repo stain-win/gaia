@@ -7,9 +7,17 @@ description: "Stop the Gaia daemon"
 
 Stop the Gaia daemon
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia stop [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

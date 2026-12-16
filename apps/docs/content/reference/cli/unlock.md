@@ -7,6 +7,8 @@ description: "Unlock the Gaia daemon with the master passphrase"
 
 Unlock the Gaia daemon with the master passphrase
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia unlock [flags]`
@@ -16,6 +18,12 @@ Unlock the Gaia daemon with the master passphrase
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--passphrase-file` |  | Path to a file holding the master passphrase (or set GAIA\_PASSPHRASE\_FILE) |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 
