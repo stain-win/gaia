@@ -266,3 +266,25 @@ test('CSS is read in one pass: comments, strings and escapes cannot hide a later
   assert.equal(await hosts('<p style="content:&quot;/*&quot;;background:url(//t.example/a.png)">x</p>'), 1)
   assert.equal(await hosts('<style>a{content:"/*"} b{background:url(https://t.example/a.png)}</style>'), 1)
 })
+
+test('CSS newline forms and url() recovery cannot hide a later URL', async () => {
+  const ext = 'b{background:url(https://t.example/a.png)}'
+  // form feed and lone CR are newlines: they end a bad string, and an escaped one continues it
+  assert.equal(await hosts('', `a{content:"x\f} ${ext}`), 1)
+  assert.equal(await hosts('', `a{content:"x\r} ${ext}`), 1)
+  assert.equal(await hosts('', `a{content:"x\\\r\ny"} ${ext}`), 1)
+  assert.equal(await hosts('', `a{content:"x\\\fy"} ${ext}`), 1)
+  // CRLF after a hex escape is one whitespace, in a name and in a URL
+  assert.equal(await hosts('', 'a{background:\\75\r\nrl(https://t.example/a.png)}'), 1)
+  assert.equal(await hosts('', 'a{background:url(\\68\r\nttps://t.example/a.png)}'), 1)
+  // after a quoted url() argument the rest is tokenized, not skipped raw
+  assert.equal(await hosts('', `a{background:url("/a.png" ")")} ${ext}`), 1)
+  assert.equal(await hosts('', `a{background:url("/a.png" /* ) */ )} ${ext}`), 1)
+  assert.equal(await hosts('', 'a{background:url("/a.png")} /* url(https://t.example/a.png) */'), 0)
+  // a bad unquoted url(): an escaped ) does not end the recovery early
+  // (a bad url token runs to the next unescaped `)`, as in a browser: here that
+  // is the one closing the later url(), so the browser never loads it either)
+  assert.equal(await hosts('', `a{background:url(/a b\\) "} ${ext}`), 0)
+  assert.equal(await hosts('', `a{background:url(/a b\\) ")} ${ext}`), 1)
+  assert.equal(await hosts('', `a{background:url(/a b\\))} ${ext}`), 1)
+})

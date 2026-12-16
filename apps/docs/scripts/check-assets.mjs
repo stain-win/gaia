@@ -82,7 +82,9 @@ function attributes(text) {
 // string or a name, and names are compared after their escapes are decoded.
 // Reading it with independent regular expressions lets one construct hide
 // another (a comment opener inside a string, an escaped quote).
-function cssUrls(css) {
+function cssUrls(source) {
+  // CSS input preprocessing: CRLF, CR and FF are all one newline.
+  const css = source.replace(/\r\n?|\f/g, '\n').replace(/\0/g, '\ufffd')
   const found = []
   const n = css.length
   let i = 0
@@ -152,16 +154,23 @@ function cssUrls(css) {
       name = name.toLowerCase()
       if (name === 'url' || name === 'src') {
         skipSpace()
-        let value = ''
-        if (css[i] === '"' || css[i] === "'") {
-          value = string()
-        } else {
-          while (i < n && css[i] !== ')' && !isSpace(css[i])) value += css[i] === '\\' ? escape() : css[i++]
-        }
-        found.push(value.trim())
-        while (i < n && css[i] !== ')') i++
-        if (i < n) i++
         afterImport = false
+        if (css[i] === '"' || css[i] === "'") {
+          // The rest of the function is ordinary tokens (comments, strings,
+          // parentheses), so it goes back through the main loop.
+          found.push(string().trim())
+          stack.push(name)
+          continue
+        }
+        let value = ''
+        while (i < n && css[i] !== ')' && !isSpace(css[i])) value += css[i] === '\\' ? escape() : css[i++]
+        found.push(value.trim())
+        // A url token ends at the next unescaped `)`.
+        while (i < n && css[i] !== ')') {
+          if (css[i] === '\\') escape()
+          else i++
+        }
+        if (i < n) i++
         continue
       }
       stack.push(name)
