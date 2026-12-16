@@ -19,6 +19,8 @@ created: "2026-12-16"
 
 ---
 
+> **Plan split (2026-12-16, after this contract was approved).** Plan 02-07 was split when the reconciliation items were folded in. Wherever this contract names 02-07 for site chrome or gates, read **02-15**: `app/layout.jsx` (footer stamp, R1, R5, the meta-description half of R6), `app/not-found.jsx` (R4), `check-assets.mjs`, the pins test, `verify-site`, the Caddyfile and the end-of-phase human check. 02-07 keeps the agent surface: `.md` siblings, `llms.txt`, `llms-full.txt`, the landing page, R2, the R3 flatten rule, the `llms.txt` half of R6, and R7.
+
 ## Design System
 
 | Property | Value |
