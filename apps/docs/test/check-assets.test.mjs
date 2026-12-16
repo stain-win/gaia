@@ -288,3 +288,11 @@ test('CSS newline forms and url() recovery cannot hide a later URL', async () =>
   assert.equal(await hosts('', `a{background:url(/a b\\) ")} ${ext}`), 1)
   assert.equal(await hosts('', `a{background:url(/a b\\))} ${ext}`), 1)
 })
+
+test('CSS src() is an ordinary function whose string argument is a URL', async () => {
+  const ext = 'b{background:url(https://t.example/a.png)}'
+  assert.equal(await hosts('', 'a{background:src("https://t.example/a.png")}'), 1)
+  assert.equal(await hosts('', 'a{background:src(/**/"https://t.example/a.png")}'), 1)
+  assert.equal(await hosts('', `a{background:src(x ")")} ${ext}`), 1)
+  assert.equal(await hosts('', 'a{background:src("/a.png")}'), 0)
+})

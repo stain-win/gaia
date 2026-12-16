@@ -74,8 +74,9 @@ function attributes(text) {
   return attrs
 }
 
-// External URLs a CSS text loads: the argument of `url()` and `src()`, the
-// string after `@import`, and every string inside `image-set()`.
+// External URLs a CSS text loads: the argument of `url()`, a string inside
+// `src()`, the string after `@import`, and every string inside `image-set()`.
+// Only `url(` starts a raw url token; `src()` is an ordinary function.
 //
 // The text is read once, left to right, the way a browser tokenizes it:
 // comments are skipped only outside strings, a backslash escape never ends a
@@ -135,7 +136,8 @@ function cssUrls(source) {
     }
     if (c === '"' || c === "'") {
       const value = string()
-      if (afterImport || (inImageSet() && stack[stack.length - 1] !== 'type')) found.push(value.trim())
+      const inner = stack[stack.length - 1]
+      if (afterImport || inner === 'src' || (inImageSet() && inner !== 'type')) found.push(value.trim())
       afterImport = false
       continue
     }
@@ -152,7 +154,7 @@ function cssUrls(source) {
       if (css[i] !== '(') continue
       i++
       name = name.toLowerCase()
-      if (name === 'url' || name === 'src') {
+      if (name === 'url') {
         skipSpace()
         afterImport = false
         if (css[i] === '"' || css[i] === "'") {
