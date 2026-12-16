@@ -118,7 +118,7 @@ test('deleted-then-recreated: a file removed in a commit and recreated by the ge
   withRepo((ctx) => {
     git(ctx.repo, ctx.env, 'rm', '-q', START)
     git(ctx.repo, ctx.env, 'commit', '-q', '-m', 'delete a generated page')
-    const r = runGate(ctx, `printf '# gaia start\\n' > ${START}`)
+    const r = runGate(ctx, `mkdir -p apps/docs/content/reference/cli && printf '# gaia start\\n' > ${START}`)
     assert.equal(r.code, 1, r.all)
     assert.ok(r.all.includes(START), r.all)
     assert.ok(r.all.includes('(untracked)'), r.all)

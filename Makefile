@@ -65,7 +65,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate docs-site docs-image docs-up docs-down docs-verify help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify help
 
 # Default command to run everything
 all: protoc build
@@ -88,6 +88,7 @@ help:
 	@echo ""
 	@echo "Documentation:"
 	@echo "  make docs-generate    - Regenerate the committed reference docs under apps/docs"
+	@echo "  make docs-check-drift - Regenerate the reference and fail if apps/docs differs from what is committed"
 	@echo "  make docs-site        - Install pinned dependencies and build the static docs site"
 	@echo "  make docs-image       - Build the docs container image (gaia-docs:local)"
 	@echo "  DOCS_HOST=https://...  - Docs host for build, cross-build and docs-image (bare https origin; empty = built-in default)"
@@ -103,6 +104,12 @@ help:
 # the Cobra tree. Output is deterministic; CI regenerates and diffs it.
 docs-generate:
 	cd $(APP_DIR) && go run ./tools/gen-docs --docs-dir ../docs --proto-dir ../../$(PROTO_DIR)
+
+# Drift gate (REF-04, D-16): regenerate, then fail if any file under apps/docs is
+# modified, deleted or new. Silent on success; names every file and the fix on
+# failure. The same script runs in the docs-drift CI job. It never commits.
+docs-check-drift:
+	@bash scripts/check-docs-drift.sh
 
 # Build the static docs site (out/ and build/Caddyfile) with the pinned toolchain.
 docs-site:
