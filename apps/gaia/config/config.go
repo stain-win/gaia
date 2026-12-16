@@ -13,90 +13,101 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Struct tags on the types below describe each field for the generated config
+// reference (see Schema in schema.go) and are guarded by tests:
+//
+//	doc       what the key controls (required on every YAML-tagged field)
+//	env       the GAIA_* variable loadConfigFromEnv reads for this field
+//	flag      the CLI flag(s) that write it, as "<command path> --<flag>"
+//	defaults  "per-os" when the default depends on the operating system
+//	sensitive "true" when the value must never be rendered in documentation
+//
+// Doc text must not contain double quotes (they would end the tag value).
+
 // DaemonConfig holds settings specific to the Gaia daemon's operation.
 type DaemonConfig struct {
-	ListenAddr string        `yaml:"listen_addr"` // Combines host and port (e.g., "0.0.0.0:50051")
-	DBFile     string        `yaml:"db_file"`     // Path to the BoltDB database file
-	Timeout    time.Duration `yaml:"timeout"`     // General server-side operation timeout
+	ListenAddr string        `yaml:"listen_addr" doc:"Address the gRPC server binds, as host:port. The default listens on loopback only; set 0.0.0.0:50051 to listen on all interfaces. The start --port flag replaces the whole value, and a bare port number binds all interfaces." env:"GAIA_LISTEN_ADDR" flag:"start --port"` // Combines host and port (e.g., "0.0.0.0:50051")
+	DBFile     string        `yaml:"db_file" doc:"Path of the embedded BoltDB database file that stores the encrypted secrets and daemon metadata. The default depends on the operating system." env:"GAIA_DB_FILE" flag:"start --db-file, init --db-file" defaults:"per-os"`                                                     // Path to the BoltDB database file
+	Timeout    time.Duration `yaml:"timeout" doc:"General server-side operation timeout, as a Go duration such as 10s. It is parsed from the file, but nothing in the current daemon reads it, so changing it has no effect. An unparsable GAIA_DAEMON_TIMEOUT value is ignored." env:"GAIA_DAEMON_TIMEOUT"`                      // General server-side operation timeout
 }
 
 // LogConfig holds settings for structured logging and log rotation.
 type LogConfig struct {
-	FilePath   string `yaml:"file_path"`    // Path to log file
-	MaxSizeMB  int    `yaml:"max_size_mb"`  // Maximum size in MB before rotation
-	MaxBackups int    `yaml:"max_backups"`  // Maximum number of old log files to keep
-	MaxAgeDays int    `yaml:"max_age_days"` // Maximum days to keep old log files
-	Level      string `yaml:"level"`        // Log level: debug, info, warn, error
+	FilePath   string `yaml:"file_path" doc:"Path of the daemon log file, written as JSON lines and rotated. The default depends on the operating system." env:"GAIA_LOG_FILE" defaults:"per-os"`                                // Path to log file
+	MaxSizeMB  int    `yaml:"max_size_mb" doc:"Intended log rotation size in megabytes. It is parsed from the file, but the logger currently rotates at a fixed 10 MB, so changing it has no effect."`                           // Maximum size in MB before rotation
+	MaxBackups int    `yaml:"max_backups" doc:"Intended number of rotated log files to keep. It is parsed from the file, but the logger currently keeps a fixed 5 files, so changing it has no effect."`                         // Maximum number of old log files to keep
+	MaxAgeDays int    `yaml:"max_age_days" doc:"Intended maximum age in days of rotated log files. It is parsed from the file, but the logger currently keeps rotated files for a fixed 10 days, so changing it has no effect."` // Maximum days to keep old log files
+	Level      string `yaml:"level" doc:"Log verbosity: debug, info, warn or error. The match is case-insensitive and warning is accepted as warn. An unknown or empty value falls back to info." env:"GAIA_LOG_LEVEL"`          // Log level: debug, info, warn, error
 }
 
 // TLSConfig holds settings for mTLS (mutual TLS).
 type TLSConfig struct {
-	CertsDirectory string `yaml:"certs_directory"`  // Base directory for all certificates
-	CACert         string `yaml:"ca_cert"`          // CA certificate file (relative to CertsDirectory)
-	ServerCert     string `yaml:"server_cert"`      // Server certificate file (relative to CertsDirectory)
-	ServerKey      string `yaml:"server_key"`       // Server private key file (relative to CertsDirectory)
-	KeyAlgorithm   string `yaml:"key_algorithm"`    // Key algorithm: "ECDSA" or "RSA"
-	KeySize        string `yaml:"key_size"`         // Key size: "P256", "P384", "P521" for ECDSA; "2048", "3072", "4096" for RSA
-	CertExpiryDays int    `yaml:"cert_expiry_days"` // Certificate validity period in days
+	CertsDirectory string `yaml:"certs_directory" doc:"Directory that holds the CA, server and client certificates and keys. The default depends on the operating system." env:"GAIA_CERTS_DIR" flag:"start --certs-dir" defaults:"per-os"`                    // Base directory for all certificates
+	CACert         string `yaml:"ca_cert" doc:"File name of the CA certificate, relative to certs_directory."`                                                                                                                                                 // CA certificate file (relative to CertsDirectory)
+	ServerCert     string `yaml:"server_cert" doc:"File name of the server certificate, relative to certs_directory."`                                                                                                                                         // Server certificate file (relative to CertsDirectory)
+	ServerKey      string `yaml:"server_key" doc:"File name of the server private key, relative to certs_directory."`                                                                                                                                          // Server private key file (relative to CertsDirectory)
+	KeyAlgorithm   string `yaml:"key_algorithm" doc:"Intended key algorithm, ECDSA or RSA. It is shown by gaia setup but certificate generation does not read it: the CA uses RSA-4096, the server certificate RSA-2048 and client certificates ECDSA P-256."` // Key algorithm: "ECDSA" or "RSA"
+	KeySize        string `yaml:"key_size" doc:"Intended key size, such as P256 for ECDSA or 2048 for RSA. Certificate generation does not read it; see key_algorithm for the sizes actually used."`                                                           // Key size: "P256", "P384", "P521" for ECDSA; "2048", "3072", "4096" for RSA
+	CertExpiryDays int    `yaml:"cert_expiry_days" doc:"Validity period in days of the server and client certificates the daemon issues."`                                                                                                                     // Certificate validity period in days
 
 	// CAExpiryDays is the validity period of the root CA certificate in days.
 	// Kept explicit (rather than a hidden multiple of cert_expiry_days) so
 	// operators can reason about the root-of-trust lifetime. When zero, it
 	// falls back to 10x cert_expiry_days, the historical behaviour.
-	CAExpiryDays int `yaml:"ca_expiry_days"`
+	CAExpiryDays int `yaml:"ca_expiry_days" doc:"Validity period in days of the root CA certificate. When it is not positive, the CA validity falls back to 10 times cert_expiry_days."`
 
 	// AdminCommonNames lists certificate Common Names authorized for the privileged
 	// GaiaAdmin service in addition to any certificate carrying the admin OU marker.
 	// It exists for backward compatibility with admin certificates issued before the
 	// OU marker was introduced. Empty it to require the OU marker for all admin calls.
-	AdminCommonNames []string `yaml:"admin_common_names"`
+	AdminCommonNames []string `yaml:"admin_common_names" doc:"Certificate Common Names authorized for the privileged admin service, in addition to any certificate that carries the admin organizational unit marker. It exists for admin certificates issued before the marker was introduced; empty the list to require the marker for every admin call."`
 }
 
 // AuditBackendConfig holds settings for a single audit backend.
 type AuditBackendConfig struct {
-	Type    string              `yaml:"type"`              // Backend type: "file", "internal", "webhook"
-	Path    string              `yaml:"path,omitempty"`    // Path for file backend or URL for webhook
-	Options AuditBackendOptions `yaml:"options,omitempty"` // Backend-specific options
+	Type    string              `yaml:"type" doc:"Backend type: file, internal or webhook. An unknown type makes audit initialization fail, and the daemon then runs with audit logging off."`                                                  // Backend type: "file", "internal", "webhook"
+	Path    string              `yaml:"path,omitempty" doc:"For the file backend, the log file path, or - (or empty) for standard output. For the webhook backend, the endpoint URL, which is required. The internal backend does not use it."` // Path for file backend or URL for webhook
+	Options AuditBackendOptions `yaml:"options,omitempty" doc:"Backend-specific options. Each backend reads only the options listed for it, and a zero value selects that option's default."`                                                   // Backend-specific options
 }
 
 // AuditBackendOptions holds optional settings for audit backends.
 type AuditBackendOptions struct {
 	// File backend options
-	MaxSizeMB  int `yaml:"max_size_mb,omitempty"`  // Maximum file size in MB before rotation
-	MaxBackups int `yaml:"max_backups,omitempty"`  // Maximum number of old files to keep
-	MaxAgeDays int `yaml:"max_age_days,omitempty"` // Maximum days to keep old files
+	MaxSizeMB  int `yaml:"max_size_mb,omitempty" doc:"File backend only: size in megabytes at which the audit log file is rotated. Zero selects 100."`               // Maximum file size in MB before rotation
+	MaxBackups int `yaml:"max_backups,omitempty" doc:"File backend only: number of rotated audit log files to keep. Zero selects 5."`                                // Maximum number of old files to keep
+	MaxAgeDays int `yaml:"max_age_days,omitempty" doc:"File backend only: maximum age in days of rotated audit log files before they are removed. Zero selects 30."` // Maximum days to keep old files
 
 	// Internal backend options
-	RetentionDays int `yaml:"retention_days,omitempty"` // Days to retain entries in BoltDB
+	RetentionDays int `yaml:"retention_days,omitempty" doc:"Internal backend only: number of days audit entries are kept in the database. Zero or a negative value selects 30."` // Days to retain entries in BoltDB
 
 	// Webhook backend options
-	RateLimitPerSec int    `yaml:"rate_limit_per_sec,omitempty"` // Max requests per second
-	TimeoutSeconds  int    `yaml:"timeout_seconds,omitempty"`    // Request timeout
-	Headers         string `yaml:"headers,omitempty"`            // Custom headers as JSON object
+	RateLimitPerSec int    `yaml:"rate_limit_per_sec,omitempty" doc:"Webhook backend only: maximum requests per second sent to the endpoint. Zero or a negative value selects 100."`                                                                                   // Max requests per second
+	TimeoutSeconds  int    `yaml:"timeout_seconds,omitempty" doc:"Webhook backend only: per-request timeout in seconds. Zero or a negative value selects 10."`                                                                                                         // Request timeout
+	Headers         string `yaml:"headers,omitempty" doc:"Webhook backend only: extra HTTP headers as a JSON object string, for example to carry an authorization header. The value is not shown in this reference because it can hold credentials." sensitive:"true"` // Custom headers as JSON object
 }
 
 // AuditConfig holds settings for audit logging.
 type AuditConfig struct {
-	Enabled     bool                 `yaml:"enabled"`            // Enable audit logging
-	HMACKey     string               `yaml:"hmac_key,omitempty"` // HMAC key for hashing sensitive values
-	LogRequest  bool                 `yaml:"log_request"`        // Log incoming requests
-	LogResponse bool                 `yaml:"log_response"`       // Log outgoing responses
-	Backends    []AuditBackendConfig `yaml:"backends,omitempty"` // List of audit backends
+	Enabled     bool                 `yaml:"enabled" doc:"Turns audit logging on. When false, no audit entries are written. When true with no backends configured, entries go to a file backend that writes to standard output."`                                                                                               // Enable audit logging
+	HMACKey     string               `yaml:"hmac_key,omitempty" doc:"Secret key used to compute HMAC-SHA256 hashes of sensitive values in audit entries, so equal values can be correlated without being recorded. When empty, a built-in default key is used, so set your own value in any real deployment." sensitive:"true"` // HMAC key for hashing sensitive values
+	LogRequest  bool                 `yaml:"log_request" doc:"Record an audit entry for each incoming gRPC request."`                                                                                                                                                                                                           // Log incoming requests
+	LogResponse bool                 `yaml:"log_response" doc:"Record an audit entry for each gRPC response."`                                                                                                                                                                                                                  // Log outgoing responses
+	Backends    []AuditBackendConfig `yaml:"backends,omitempty" doc:"List of audit backends that each receive every entry. Each item sets a type and, depending on the type, a path and options. If any backend fails to initialize, the daemon logs a warning and runs with audit logging off."`                               // List of audit backends
 }
 
 // Config holds all configurable settings for Gaia.
 type Config struct {
-	Daemon DaemonConfig `yaml:"daemon"` // Daemon-specific settings
-	Log    LogConfig    `yaml:"log"`    // Logging settings
-	TLS    TLSConfig    `yaml:"tls"`    // TLS/mTLS settings
-	Audit  AuditConfig  `yaml:"audit"`  // Audit logging settings
+	Daemon DaemonConfig `yaml:"daemon" doc:"Settings for the daemon process: where it listens, where its database lives and its operation timeout."`                         // Daemon-specific settings
+	Log    LogConfig    `yaml:"log" doc:"Daemon logging: log file location, rotation settings and verbosity."`                                                               // Logging settings
+	TLS    TLSConfig    `yaml:"tls" doc:"mTLS settings: certificate directory and file names, key and validity settings, and which certificate names are treated as admin."` // TLS/mTLS settings
+	Audit  AuditConfig  `yaml:"audit" doc:"Audit logging: whether it is on, what is recorded and where entries are written."`                                                // Audit logging settings
 
-	GRPCClientTimeout   time.Duration `yaml:"grpc_client_timeout"`    // Timeout for gRPC client operations
-	GaiaTuiTickInterval time.Duration `yaml:"gaia_tui_tick_interval"` // TUI refresh interval
+	GRPCClientTimeout   time.Duration `yaml:"grpc_client_timeout" doc:"Timeout for the gRPC request that gaia status sends to the daemon, as a Go duration such as 5s. An unparsable GAIA_CLIENT_TIMEOUT value is ignored." env:"GAIA_CLIENT_TIMEOUT"` // Timeout for gRPC client operations
+	GaiaTuiTickInterval time.Duration `yaml:"gaia_tui_tick_interval" doc:"How often the interactive TUI refreshes its data, as a Go duration such as 2s."`                                                                                             // TUI refresh interval
 
 	// Client certificate files for the Gaia CLI/TUI (relative to TLS.CertsDirectory)
-	GaiaClientCertFile string `yaml:"gaia_client_cert_file"` // Gaia client certificate file
-	GaiaClientKeyFile  string `yaml:"gaia_client_key_file"`  // Gaia client private key file
+	GaiaClientCertFile string `yaml:"gaia_client_cert_file" doc:"File name of the admin client certificate the CLI and TUI present to the daemon, relative to tls.certs_directory."` // Gaia client certificate file
+	GaiaClientKeyFile  string `yaml:"gaia_client_key_file" doc:"File name of the matching admin client private key, relative to tls.certs_directory."`                               // Gaia client private key file
 
 	// Unsafe local dev mode (runtime-only, never persisted to config file)
 	UnsafeMode bool   `yaml:"-"` // When true, relaxes passphrase strength and uses faster key derivation
@@ -154,64 +165,29 @@ func NewDefaultConfig() *Config {
 	}
 }
 
+// hostDefaultPaths resolves the per-OS defaults for the host this process runs
+// on. All the platform logic lives in DefaultPathsFor (schema.go) so the
+// generated config reference and the daemon can never disagree. An
+// unresolvable home directory yields "", which DefaultPathsFor treats as the
+// same fallback the daemon has always used.
+func hostDefaultPaths() DefaultPaths {
+	home, _ := os.UserHomeDir()
+	return DefaultPathsFor(runtime.GOOS, home, os.Getenv("APPDATA"))
+}
+
 // getDefaultDBPath returns the OS-specific default database file path.
 func getDefaultDBPath() string {
-	switch runtime.GOOS {
-	case "windows":
-		if appData := os.Getenv("APPDATA"); appData != "" {
-			return filepath.Join(appData, "Gaia", "gaia.db")
-		}
-		return "gaia.db"
-	case "darwin":
-		if homeDir, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(homeDir, "Library", "Application Support", "Gaia", "gaia.db")
-		}
-		return "gaia.db"
-	case "linux":
-		return "/var/lib/gaia/gaia.db"
-	default:
-		return "gaia.db"
-	}
+	return hostDefaultPaths().DBFile
 }
 
 // getDefaultLogPath returns the OS-specific default log file path.
 func getDefaultLogPath() string {
-	switch runtime.GOOS {
-	case "windows":
-		if appData := os.Getenv("APPDATA"); appData != "" {
-			return filepath.Join(appData, "Gaia", "gaia.log")
-		}
-		return "gaia.log"
-	case "darwin":
-		if homeDir, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(homeDir, "Library", "Logs", "Gaia", "gaia.log")
-		}
-		return "gaia.log"
-	case "linux":
-		return "/var/log/gaia/gaia.log"
-	default:
-		return "gaia.log"
-	}
+	return hostDefaultPaths().LogFile
 }
 
 // getDefaultCertsDirectory returns the OS-specific default certificates directory.
 func getDefaultCertsDirectory() string {
-	switch runtime.GOOS {
-	case "windows":
-		if appData := os.Getenv("APPDATA"); appData != "" {
-			return filepath.Join(appData, "Gaia", "certs")
-		}
-		return "./certs"
-	case "darwin":
-		if homeDir, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(homeDir, "Library", "Application Support", "Gaia", "certs")
-		}
-		return "./certs"
-	case "linux":
-		return "/etc/gaia/certs"
-	default:
-		return "./certs"
-	}
+	return hostDefaultPaths().CertsDirectory
 }
 
 // Save writes the configuration to the specified path, or the default config path if empty.
@@ -257,26 +233,24 @@ func Load(path string) (*Config, error) {
 
 // getDefaultConfigPath returns the OS-specific path for the config file.
 func getDefaultConfigPath() (string, error) {
-	var path string
+	var home, appData string
 	switch runtime.GOOS {
 	case "windows":
-		appData := os.Getenv("APPDATA")
+		appData = os.Getenv("APPDATA")
 		if appData == "" {
 			return "", fmt.Errorf("APPDATA environment variable not set")
 		}
-		path = filepath.Join(appData, "Gaia", "gaia-config.yaml")
 	case "darwin": // macOS
-		homeDir, err := os.UserHomeDir()
+		var err error
+		home, err = os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("failed to get user home directory: %w", err)
 		}
-		path = filepath.Join(homeDir, "Library", "Application Support", "Gaia", "gaia-config.yaml")
 	case "linux":
-		path = filepath.Join("/etc", "gaia", "gaia-config.yaml")
 	default:
 		return "", fmt.Errorf("unsupported operating system: %s", runtime.GOOS)
 	}
-	return path, nil
+	return DefaultPathsFor(runtime.GOOS, home, appData).ConfigFile, nil
 }
 
 // loadConfigFromFile reads the configuration from the specified file path
