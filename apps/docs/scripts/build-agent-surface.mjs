@@ -157,9 +157,8 @@ export async function buildAgentSurface({ docsDir, outDir, host, version, commit
     if (!sections.has(name)) sections.set(name, [])
     sections.get(name).push(page)
   }
-  const names = [...sections.keys()].sort((a, b) =>
-    a === 'Overview' ? -1 : b === 'Overview' ? 1 : a < b ? -1 : a > b ? 1 : 0
-  )
+  // Sections appear in the order their first page does in the navigation order.
+  const names = [...sections.keys()]
   const lines = ['# Gaia', '', `> ${SUMMARY}`, '', buildLine]
   for (const name of names) {
     lines.push('', `## ${name}`, '')
