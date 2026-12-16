@@ -83,7 +83,7 @@ Plans:
   4. Fetching any docs page as an agent returns clean flat markdown rather than rendered HTML, and `llms.txt` at the docs root lists the current page set and is regenerated on every build
   5. Following `llms.txt` to a linked page yields a 200 with non-empty content and no unclosed code fences
 
-**Plans**: 8/16 plans executed
+**Plans**: 9/16 plans executed
 **UI hint**: yes
 
 Plans:
@@ -108,7 +108,7 @@ Plans:
 - [x] 02-04-PLAN.md — gRPC reference (wave 6): generate GaiaAdmin/GaiaClient pages from the commented protos, refuse undocumented elements, parity test (REF-02, REF-04)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 02-05-PLAN.md — Config schema from struct tags (wave 7): doc/env/flag tags, `config.Schema()`, pure per-OS defaults, precedence, env guard tests (REF-03, REF-04)
+- [x] 02-05-PLAN.md — Config schema from struct tags (wave 7): doc/env/flag tags, `config.Schema()`, pure per-OS defaults, precedence, env guard tests (REF-03, REF-04)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 02-14-PLAN.md — Config reference page (wave 8): `config` docgen section renders `/reference/config` from `config.Schema()`, flag tags checked against the live Cobra tree, host-independent per-OS defaults, sensitive keys marked (REF-03, REF-04)
@@ -264,7 +264,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
-| 2. Docs Site & Drift-Proof Reference | 8/16 | In Progress | - |
+| 2. Docs Site & Drift-Proof Reference | 9/16 | In Progress | - |
 | 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
