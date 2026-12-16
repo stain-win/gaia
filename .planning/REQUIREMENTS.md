@@ -25,7 +25,7 @@ Anti-drift mechanism. Anything mechanically derivable is generated, never hand-m
 
 - [x] **REF-01**: CLI reference is generated from the Cobra command tree
 - [x] **REF-02**: gRPC API reference is generated from `proto/gaia.proto` and `proto/gaia-client.proto`
-- [ ] **REF-03**: Config reference is generated from the config struct, covering YAML fields, `GAIA_` env-var overrides, per-OS default paths, and flag-vs-config precedence
+- [x] **REF-03**: Config reference is generated from the config struct, covering YAML fields, `GAIA_` env-var overrides, per-OS default paths, and flag-vs-config precedence
 - [ ] **REF-04**: CI regenerates all reference docs and fails the build when the committed output differs from a fresh regeneration
 
 ### Onboarding (ONBRD)
@@ -130,7 +130,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | DOCS-09 | Phase 5 | Pending |
 | REF-01 | Phase 2 | Complete |
 | REF-02 | Phase 2 | Complete |
-| REF-03 | Phase 2 | Pending |
+| REF-03 | Phase 2 | Complete |
 | REF-04 | Phase 2 | Pending |
 | ONBRD-01 | Phase 1 | Complete |
 | ONBRD-02 | Phase 1 | Complete |
