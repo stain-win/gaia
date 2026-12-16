@@ -20,10 +20,17 @@ GIT_VERSION := $(shell git describe --tags --always --dirty)
 GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
+# The version values come from git (a tag name may hold `$(...)` or backticks),
+# so they reach the shell through the environment and are referenced as shell
+# variables. Make must never paste them into a recipe line.
+build cross-build: export GAIA_BUILD_VERSION := $(GIT_VERSION)
+build cross-build: export GAIA_BUILD_COMMIT := $(GIT_COMMIT)
+build cross-build: export GAIA_BUILD_DATE := $(BUILD_DATE)
+
 LDFLAGS := -s -w \
-	-X '$(VERSION_PKG).version=$(GIT_VERSION)' \
-	-X '$(VERSION_PKG).gitCommit=$(GIT_COMMIT)' \
-	-X '$(VERSION_PKG).buildDate=$(BUILD_DATE)'
+	-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION' \
+	-X '$(VERSION_PKG).gitCommit=$$GAIA_BUILD_COMMIT' \
+	-X '$(VERSION_PKG).buildDate=$$GAIA_BUILD_DATE'
 
 # --- Commands ---
 
@@ -147,7 +154,7 @@ cross-build: protoc
 				BIN_SUFFIX=""; \
 			fi; \
 			echo "--> Building for $$GOOS/$$GOARCH..."; \
-			GOOS=$$GOOS GOARCH=$$GOARCH go build -ldflags="-X '$(VERSION_PKG).version=$(GIT_VERSION)'" -o $(GO_BIN_DIR)/cross-build/$(GAIA_BIN_NAME)-$$GOOS-$$GOARCH$(BIN_SUFFIX) $(APP_DIR)/main.go; \
+			GOOS=$$GOOS GOARCH=$$GOARCH go build -ldflags="-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION'" -o $(GO_BIN_DIR)/cross-build/$(GAIA_BIN_NAME)-$$GOOS-$$GOARCH$(BIN_SUFFIX) $(APP_DIR)/main.go; \
 		done; \
 	done
 
