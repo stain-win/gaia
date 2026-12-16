@@ -115,6 +115,14 @@ type daemonReachableChecker struct{}
 
 func (daemonReachableChecker) ID() string { return CheckIDDaemonReachable }
 
+func (daemonReachableChecker) Summary() string {
+	return "Verifies that this machine can open an mTLS connection to the daemon at the configured listen address."
+}
+
+func (daemonReachableChecker) RemediationTemplates() []string {
+	return []string{"gaia start"}
+}
+
 func (daemonReachableChecker) Run(ctx context.Context, opts DoctorOptions) CheckResult {
 	rc, cleanup := resolveRunContext(ctx, opts)
 	defer cleanup()
@@ -146,6 +154,19 @@ type databaseUnlockedChecker struct{}
 
 func (databaseUnlockedChecker) ID() string { return CheckIDDatabaseUnlocked }
 
+// databaseLockedRemediation is the one command database.unlocked emits. Both
+// halves are compile-time constant text, so it doubles as the template the
+// troubleshooting page shows.
+const databaseLockedRemediation = "GAIA_PASSPHRASE_FILE=<0600-file> gaia start   # non-interactive; or: gaia unlock"
+
+func (databaseUnlockedChecker) Summary() string {
+	return "Verifies that the daemon's database is unlocked and ready to serve secrets."
+}
+
+func (databaseUnlockedChecker) RemediationTemplates() []string {
+	return []string{databaseLockedRemediation}
+}
+
 func (databaseUnlockedChecker) Run(ctx context.Context, opts DoctorOptions) CheckResult {
 	rc, cleanup := resolveRunContext(ctx, opts)
 	defer cleanup()
@@ -176,7 +197,7 @@ func (databaseUnlockedChecker) Run(ctx context.Context, opts DoctorOptions) Chec
 				// one a human at a terminal needs. Both halves are
 				// compile-time constant strings — no config value or
 				// argument is interpolated into this command.
-				Command: "GAIA_PASSPHRASE_FILE=<0600-file> gaia start   # non-interactive; or: gaia unlock",
+				Command: databaseLockedRemediation,
 				DocsURL: docsURL(CheckIDDatabaseUnlocked),
 			},
 		}
@@ -271,6 +292,17 @@ func init() {
 type policyAccessChecker struct{}
 
 func (policyAccessChecker) ID() string { return CheckIDPolicyAccess }
+
+func (policyAccessChecker) Summary() string {
+	return "Verifies that the diagnosed client has a policy that grants the list capability."
+}
+
+func (policyAccessChecker) RemediationTemplates() []string {
+	return []string{
+		"gaia policy set <client-name> <policy-file>",
+		"gaia clients register <name> -o <certs-dir>",
+	}
+}
 
 func (policyAccessChecker) Run(ctx context.Context, opts DoctorOptions) CheckResult {
 	rc, cleanup := resolveRunContext(ctx, opts)

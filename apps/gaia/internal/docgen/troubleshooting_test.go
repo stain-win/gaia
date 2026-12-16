@@ -137,12 +137,17 @@ func TestTroubleshootingCheckPage(t *testing.T) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
 	}
-	// The summary is source text: its markup is escaped, never raw.
-	if strings.Contains(page, "<b>") || strings.Contains(page, "{value}") {
-		t.Errorf("summary markup reached the page unescaped:\n%s", page)
+	// The summary is source text: in the body its markup is escaped, never raw
+	// (the frontmatter is YAML, not rendered).
+	_, body, found := strings.Cut(strings.TrimPrefix(page, "---\n"), "\n---\n")
+	if !found {
+		t.Fatalf("page has no frontmatter:\n%s", page)
 	}
-	if !strings.Contains(page, `\<b\>beta\</b\> \{value\} \| more.`) {
-		t.Errorf("summary is not escaped inline:\n%s", page)
+	if strings.Contains(body, "<b>") || strings.Contains(body, "{value}") {
+		t.Errorf("summary markup reached the page body unescaped:\n%s", body)
+	}
+	if !strings.Contains(body, `\<b\>beta\</b\> \{value\} \| more.`) {
+		t.Errorf("summary is not escaped inline:\n%s", body)
 	}
 	// The page must not name a host: the host is a build-time value (D-03).
 	if strings.Contains(page, "http://") || strings.Contains(page, "https://") {
