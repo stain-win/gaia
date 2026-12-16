@@ -25,6 +25,24 @@ docker compose -f deploy/docker/docker-compose.dev.yml up
 
 ---
 
+## Docs site
+
+The documentation site is a static build served by Caddy from its own image
+(`Dockerfile.docs`), run locally with `docker-compose.docs.yml`. It is not part of
+the daemon deployment below and holds no secrets.
+
+```sh
+make docs-up       # build the image and start it on 127.0.0.1:8080
+make docs-verify   # fetch llms.txt, follow every link, check types and fences
+make docs-down     # stop it
+```
+
+The port is published on the host loopback only. CI builds this same image and runs
+`docs-verify` against it on every push and pull request. See `apps/docs/README.md`
+for settings (`DOCS_HOST`, `DOCS_VERSION`, `DOCS_COMMIT`, `DOCS_PORT`) and the CI jobs.
+
+---
+
 ## Production setup
 
 This guide explains how to set up and run the Gaia ecosystem using Docker Compose. It assumes you have already created the local configuration directories as described in the main project `README.md`.
