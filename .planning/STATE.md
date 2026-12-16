@@ -5,10 +5,10 @@ current_phase: 02
 current_phase_name: Docs Site & Drift-Proof Reference
 status: executing
 stopped_at: Phase 2 context gathered
-last_updated: "2026-12-16T00:31:10.987Z"
+last_updated: "2026-12-16T00:45:45.547Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 02 execution started
-state_head: ff89c6300402e4bf5699d4ccdbb01fff259d252a
+state_head: c3acb94aee545b97d74edda2f9bae1e91efdc3a7
 progress:
   total_phases: 8
   completed_phases: 1
@@ -97,6 +97,7 @@ See `.planning/todos/pending/`:
 |---|-------------|------|--------|-----------|
 | 261216-1bb | Refresh the TUI splash and overhaul the TUI: one palette, one shared frame, update.go split per screen | 2026-12-16 | 0fd489f | [261216-1bb-refresh-the-tui-splash-screen-and-overha](./quick/261216-1bb-refresh-the-tui-splash-screen-and-overha/) |
 | 2 | Fix TUI quitting on q while typing in a form field or list filter | 2026-12-16 | ff89c63 | — |
+| 3 | Fix policy list filter: b, esc and enter no longer leave the screen while filtering | 2026-12-16 | c3acb94 | — |
 
 ## Deferred Items
 
