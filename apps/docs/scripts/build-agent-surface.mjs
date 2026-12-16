@@ -2,14 +2,14 @@
 // for every page and `llms.txt`, both from the one page list.
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { unescapeProse } from './lib/agent-copy.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(appDir, 'out')
 
-const SUMMARY =
+export const SUMMARY =
   'Reference documentation for Gaia, a self-hosted secrets management daemon: CLI commands, flags and defaults, generated from the source.'
 
 // Page URL -> path relative to out/, without extension. The root is `index`.
@@ -81,6 +81,10 @@ function sectionOf(url) {
   return first.charAt(0).toUpperCase() + first.slice(1)
 }
 
+export async function buildAgentSurface() {
+  throw new Error('buildAgentSurface: not implemented')
+}
+
 async function main() {
   const host = docsHost(appDir)
   const pages = await listPages(appDir)
@@ -127,7 +131,9 @@ async function main() {
   console.log(`agent surface: ${pages.length} .md siblings and llms.txt (${host})`)
 }
 
-main().catch((err) => {
-  console.error(err.message)
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(err.message)
+    process.exit(1)
+  })
+}
