@@ -7,6 +7,10 @@ description: "Rotate the master passphrase"
 
 Rotate the master passphrase
 
+> [!WARNING]
+>
+> **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
+
 ## Usage
 
 `gaia rotate-password [flags]`

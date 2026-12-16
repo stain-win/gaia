@@ -8,6 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 )
 
 // cliDir is the directory the cli section owns, relative to DocsDir. Pages
@@ -147,6 +149,10 @@ func renderCLIPage(c *cobra.Command) (string, error) {
 	b.WriteString("\n# " + EscapeInline(title) + "\n\n")
 	b.WriteString(EscapeInline(c.Short) + "\n\n")
 
+	if sentence := devOnlySentence(c); sentence != "" {
+		b.WriteString(devOnlyMarker(sentence) + "\n")
+	}
+
 	b.WriteString("## Usage\n\n")
 	b.WriteString(CodeSpan(c.UseLine()) + "\n")
 
@@ -183,4 +189,69 @@ func renderCLIPage(c *cobra.Command) (string, error) {
 		b.WriteString(FencedBlock("text", c.Long))
 	}
 	return b.String(), nil
+}
+
+// devOnlyAlertOpener is the GitHub-alert opener of the dev-only marker
+// (UI-SPEC Plan Reconciliation R3): the docs theme renders a blockquote that
+// opens with it as a yellow warning callout. The R3 fallback to a plain
+// blockquote is this line set to "" together with wantDevOnlyForm set to
+// "plain" in cli_test.go; both edits are visible in review. The .md siblings
+// never carry the opener (build-agent-surface.mjs drops it).
+const devOnlyAlertOpener = "[!WARNING]"
+
+// devOnlyMarkerLead is the fixed bold text every marker starts with.
+const devOnlyMarkerLead = "**Local development only — not for production.**"
+
+// devOnlyMarker is the one producer of the dev-only marker block for a
+// sentence naming the annotated surface. Plan 14 reuses it for dev-only
+// environment variables.
+func devOnlyMarker(sentence string) string {
+	return renderDevOnlyMarker(devOnlyAlertOpener, sentence)
+}
+
+// renderDevOnlyMarker returns the marker blockquote. With a non-empty opener
+// it is the alert form: the opener line, a bare ">" line (the theme matches
+// only a paragraph that is exactly the opener), then the marker line. With an
+// empty opener it is only the marker line. Line breaks in sentence collapse to
+// spaces so every line stays inside the blockquote. The opener is written
+// literally, never through EscapeInline.
+func renderDevOnlyMarker(opener, sentence string) string {
+	sentence = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(sentence)
+	var b strings.Builder
+	if opener != "" {
+		b.WriteString("> " + opener + "\n>\n")
+	}
+	b.WriteString("> " + devOnlyMarkerLead + " " + sentence + "\n")
+	return b.String()
+}
+
+// isDevOnlyFlag reports whether f carries the dev-only annotation.
+func isDevOnlyFlag(f *pflag.Flag) bool {
+	v := f.Annotations[docmeta.AnnotationDevOnly]
+	return len(v) == 1 && v[0] == "true"
+}
+
+// devOnlySentence returns the sentence for c's marker, or "" when neither c
+// nor one of its documented flags is dev-only. A dev-only command is named
+// whole; otherwise the dev-only flags are named as code spans in name order.
+func devOnlySentence(c *cobra.Command) string {
+	const tail = " for unsafe local development mode only; do not use "
+	if c.Annotations[docmeta.AnnotationDevOnly] == "true" {
+		return CodeSpan(c.CommandPath()) + " is" + tail + "it against a production daemon."
+	}
+	var names []string
+	for _, f := range cliFlags(c) {
+		if isDevOnlyFlag(f) {
+			names = append(names, CodeSpan("--"+f.Name))
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "The flag " + names[0] + " is" + tail + "it against a production daemon."
+	default:
+		list := strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+		return "The flags " + list + " are" + tail + "them against a production daemon."
+	}
 }

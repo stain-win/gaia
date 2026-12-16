@@ -7,6 +7,10 @@ description: "Initialize Gaia secure storage"
 
 Initialize Gaia secure storage
 
+> [!WARNING]
+>
+> **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
+
 ## Usage
 
 `gaia init [flags]`

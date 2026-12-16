@@ -7,6 +7,10 @@ description: "Interactive setup wizard for Gaia"
 
 Interactive setup wizard for Gaia
 
+> [!WARNING]
+>
+> **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
+
 ## Usage
 
 `gaia setup [flags]`

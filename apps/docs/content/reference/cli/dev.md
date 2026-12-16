@@ -7,6 +7,10 @@ description: "Start Gaia in unsafe dev mode (auto-init + auto-unlock)"
 
 Start Gaia in unsafe dev mode (auto-init + auto-unlock)
 
+> [!WARNING]
+>
+> **Local development only — not for production.** `gaia dev` is for unsafe local development mode only; do not use it against a production daemon.
+
 ## Usage
 
 `gaia dev [flags]`
