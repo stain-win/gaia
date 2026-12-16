@@ -190,3 +190,52 @@ test('script mode fails on a missing or empty output directory instead of passin
     await rm(empty, { recursive: true, force: true })
   }
 })
+
+// Forms a browser resolves to another host although they do not look like
+// `https://host` in the file.
+const hosts = async (body, css) => {
+  const files = { 'p.html': page(body) }
+  if (css !== undefined) files['a.css'] = css
+  return (await violations(files)).length
+}
+
+test('character references in attribute values are decoded before the check', async () => {
+  assert.equal(await hosts('<div style="background:url(&quot;https://t.example/p.png&quot;)"></div>'), 1)
+  assert.equal(await hosts('<img src="https&colon;//t.example/p.png">'), 1)
+  assert.equal(await hosts('<img src="&#104;ttps://t.example/p.png">'), 1)
+  assert.equal(await hosts('<img src="&#x2f;&#x2f;t.example/p.png">'), 1)
+  assert.equal(await hosts('<img src="//t.example/p.png?a=1&amp;b=2">'), 1)
+})
+
+test('backslash, single-slash and whitespace forms of an external URL are reported', async () => {
+  for (const src of ['\\\\t.example/p.png', '/\\t.example/p.png', 'https:/t.example/p.png', 'https:t.example/p.png', 'HTTPS://t.example/p.png', ' //t.example/p.png', 'ht\ntps://t.example/p.png', '/\t/t.example/p.png']) {
+    assert.equal(await hosts(`<img src="${src}">`), 1, JSON.stringify(src))
+  }
+})
+
+test('same-origin, fragment, data and relative references still pass', async () => {
+  for (const src of ['/_next/static/a.png', 'a.png', '../a.png', '#x', '?q=1', 'data:image/png;base64,AAAA', '', '/a//b.png', '/a/https://x']) {
+    assert.equal(await hosts(`<img src="${src}">`), 0, JSON.stringify(src))
+  }
+})
+
+test('more loading attributes: imagesrcset, ping, background, meta refresh, srcdoc', async () => {
+  assert.equal(await hosts('<link rel="preload" as="image" href="/a.png" imagesrcset="/a.png 1x, https://t.example/b.png 2x">'), 1)
+  assert.equal(await hosts('<a href="/x" ping="https://t.example/beacon">x</a>'), 1)
+  assert.equal(await hosts('<table background="//t.example/bg.png"></table>'), 1)
+  assert.equal(await hosts('<meta http-equiv="refresh" content="0; url=https://t.example/">'), 1)
+  assert.equal(await hosts('<meta http-equiv="Refresh" content="5;URL=\'//t.example/\'">'), 1)
+  assert.equal(await hosts('<meta http-equiv="refresh" content="30">'), 0)
+  assert.equal(await hosts('<iframe srcdoc="&lt;img src=&quot;https://t.example/p.png&quot;&gt;"></iframe>'), 1)
+  assert.equal(await hosts('<iframe srcdoc="&lt;p&gt;hello&lt;/p&gt;"></iframe>'), 0)
+})
+
+test('CSS: image-set strings, escapes and unquoted forms are reported', async () => {
+  assert.equal(await hosts('', 'a{background:image-set("https://t.example/a.png" 1x, "/b.png" 2x)}'), 1)
+  assert.equal(await hosts('', 'a{background:-webkit-image-set("//t.example/a.png" 1x)}'), 1)
+  assert.equal(await hosts('', 'a{background:url(\\68ttps://t.example/a.png)}'), 1)
+  assert.equal(await hosts('', 'a{background:url("\\2f\\2ft.example/a.png")}'), 1)
+  assert.equal(await hosts('', 'a{background:url(/\\/t.example/a.png)}'), 1)
+  assert.equal(await hosts('', '@import url(https://t.example/a.css);'), 1)
+  assert.equal(await hosts('', "a{background:image-set('/a.png' 1x, '/b.png' 2x);content:'https://not-a-load.example'}"), 0)
+})

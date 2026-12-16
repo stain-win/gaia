@@ -13,8 +13,56 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-// A value that points off this site: absolute http(s) or protocol-relative.
-const EXTERNAL = /^(?:https?:)?\/\//i
+// Whether a browser would resolve `value` to another host. The value is
+// resolved the way a browser does it (whitespace stripped, backslashes read as
+// slashes, `https:/host` and `//host` forms accepted) against a placeholder
+// origin, and anything that lands on a different network host is external.
+// Every absolute URL counts, the site's own address included: a page is served
+// from wherever it is deployed, so its assets must be relative.
+//
+// The site may be served over https or plain http (a local run), and a value
+// such as `https:/host/x` is same-site on one and another host on the other,
+// so it is resolved against both and reported if either leaves the site.
+const SITES = ['https://site.invalid', 'http://site.invalid']
+const NETWORK_SCHEMES = new Set(['http:', 'https:', 'ws:', 'wss:', 'ftp:'])
+function isExternal(value) {
+  const raw = value.replace(/[\t\n\r]/g, '').trim()
+  if (raw === '') return false
+  return SITES.some((site) => {
+    let url
+    try {
+      url = new URL(raw, site + '/')
+    } catch {
+      return true // unparseable: report it rather than guess
+    }
+    return NETWORK_SCHEMES.has(url.protocol) && url.origin !== site
+  })
+}
+
+// HTML character references in an attribute value. Numeric forms are decoded
+// in full; named forms are limited to the ones that can spell a URL or a
+// quote. (A full HTML parser would cover every name; it is not a declared
+// dependency of this package.)
+const NAMED = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', colon: ':', sol: '/', bsol: '\\', period: '.', Tab: '\t', NewLine: '\n', nbsp: '\u00a0' }
+function decodeEntities(text) {
+  return text.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-zA-Z]+));?/gi, (whole, hex, dec, name) => {
+    if (hex !== undefined || dec !== undefined) {
+      const code = hex !== undefined ? parseInt(hex, 16) : parseInt(dec, 10)
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
+    }
+    return Object.hasOwn(NAMED, name) ? NAMED[name] : whole
+  })
+}
+
+// CSS escapes: `\68 ` (hex, optional trailing space) and `\/` (any other
+// character stands for itself).
+function decodeCss(text) {
+  return text.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n\r\f]))/gi, (whole, hex, ch) => {
+    if (hex === undefined) return ch
+    const code = parseInt(hex, 16)
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
+  })
+}
 
 // `<link rel>` values that never make the browser fetch the target.
 const NON_LOADING_REL = new Set(['canonical', 'alternate', 'prev', 'next', 'bookmark', 'author', 'license', 'help'])
@@ -31,13 +79,15 @@ function attributes(text) {
   const attrs = new Map()
   for (const m of text.matchAll(ATTR)) {
     const name = m[1].toLowerCase()
-    if (!attrs.has(name)) attrs.set(name, (m[2] ?? m[3] ?? m[4] ?? '').trim())
+    if (!attrs.has(name)) attrs.set(name, decodeEntities(m[2] ?? m[3] ?? m[4] ?? '').trim())
   }
   return attrs
 }
 
-// External URLs a CSS text loads: `url(...)` and `@import`.
-function cssUrls(css) {
+// External URLs a CSS text loads: `url(...)`, `@import` and the strings inside
+// `image-set(...)`. Escapes are decoded first, as a browser reads them.
+function cssUrls(source) {
+  const css = decodeCss(source.replace(/\/\*[\s\S]*?\*\//g, ''))
   const found = []
   for (const m of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']*))\s*\)/gi)) {
     found.push((m[1] ?? m[2] ?? m[3] ?? '').trim())
@@ -45,16 +95,31 @@ function cssUrls(css) {
   for (const m of css.matchAll(/@import\s*(?:"([^"]*)"|'([^']*)')/gi)) {
     found.push((m[1] ?? m[2] ?? '').trim())
   }
-  return found.filter((url) => EXTERNAL.test(url))
+  for (const set of css.matchAll(/image-set\(((?:"[^"]*"|'[^']*'|[^)"'])*)\)/gi)) {
+    for (const m of set[1].matchAll(/"([^"]*)"|'([^']*)'/g)) found.push((m[1] ?? m[2] ?? '').trim())
+  }
+  return found.filter(isExternal)
 }
+
+// The first URL of each `srcset` / `imagesrcset` candidate.
+const srcsetUrls = (value) => value.split(',').map((candidate) => candidate.trim().split(/\s+/)[0] ?? '')
 
 // The URLs one start tag loads, before the external test.
 function loadedBy(tag, attrs) {
   const urls = []
   if (SRC_ELEMENTS.has(tag) && attrs.has('src')) urls.push(attrs.get('src'))
-  if (attrs.has('srcset') && (tag === 'img' || tag === 'source')) {
-    for (const candidate of attrs.get('srcset').split(',')) urls.push(candidate.trim().split(/\s+/)[0] ?? '')
+  if (attrs.has('srcset') && (tag === 'img' || tag === 'source')) urls.push(...srcsetUrls(attrs.get('srcset')))
+  if (tag === 'link' && attrs.has('imagesrcset')) urls.push(...srcsetUrls(attrs.get('imagesrcset')))
+  // `ping` posts to its URLs when the link is followed; `background` is the
+  // legacy image attribute.
+  if ((tag === 'a' || tag === 'area') && attrs.has('ping')) urls.push(...attrs.get('ping').split(/\s+/))
+  if (attrs.has('background')) urls.push(attrs.get('background'))
+  if (tag === 'meta' && (attrs.get('http-equiv') ?? '').toLowerCase() === 'refresh') {
+    const m = /^[^;,]*[;,]\s*(?:url\s*=\s*)?(.*)$/i.exec(attrs.get('content') ?? '')
+    if (m) urls.push(m[1].trim().replace(/^(["'])(.*)\1$/, '$2'))
   }
+  // `srcdoc` is a whole document: scan it as one.
+  if (tag === 'iframe' && attrs.has('srcdoc')) urls.push(...htmlUrls(attrs.get('srcdoc')))
   if (tag === 'video' && attrs.has('poster')) urls.push(attrs.get('poster'))
   if (tag === 'object' && attrs.has('data')) urls.push(attrs.get('data'))
   if (tag === 'base' && attrs.has('href')) urls.push(attrs.get('href'))
@@ -80,7 +145,7 @@ function htmlUrls(html) {
       found.push(...loadedBy(m[4].toLowerCase(), attributes(m[5])))
     }
   }
-  return found.filter((url) => EXTERNAL.test(url))
+  return found.filter(isExternal)
 }
 
 async function* walk(dir) {
