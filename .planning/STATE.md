@@ -5,10 +5,10 @@ current_phase: 02
 current_phase_name: Docs Site & Drift-Proof Reference
 status: executing
 stopped_at: Phase 02 UI-SPEC approved
-last_updated: "2026-12-16T20:30:06.551Z"
+last_updated: "2026-12-16T21:01:51.533Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 02 execution started
-state_head: 04c621ea024272c8f9d0bfc6d4ba292d650e993a
+state_head: 94a5669d75c7bb4c6da9604447d911180ef1f792
 progress:
   total_phases: 8
   completed_phases: 1
@@ -100,6 +100,7 @@ See `.planning/todos/pending/`:
 | 3 | Fix policy list filter: b, esc and enter no longer leave the screen while filtering | 2026-12-16 | c3acb94 | — |
 | 4 | Close two content-gate bypasses in apps/docs: GFM parser parity and attribute checks on allowed components | 2026-12-16 | 2e42b94 | — |
 | 5 | Fix command injection through git tag names in the build and cross-build Makefile targets | 2026-12-16 | 04c621e | — |
+| 6 | Mark --dir on init, setup and rotate-password as dev-only in the CLI reference | 2026-12-16 | 94a5669 | — |
 
 ## Deferred Items
 
