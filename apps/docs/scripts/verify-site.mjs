@@ -62,9 +62,12 @@ async function check(name, fn) {
   }
 }
 
-function markdownProblem(res) {
+// Problem with a served markdown document, or undefined. Pages are served as
+// text/markdown; the two agent index files (`/llms.txt`, `/llms-full.txt`) hold
+// markdown too but are served as text/plain, the type agents expect for them.
+function markdownProblem(res, want = 'text/markdown') {
   if (res.status !== 200) return `status ${res.status}, want 200`
-  if (!res.type.startsWith('text/markdown')) return `content-type ${JSON.stringify(res.type)}, want text/markdown`
+  if (!res.type.startsWith(want)) return `content-type ${JSON.stringify(res.type)}, want ${want}`
   if (!res.type.toLowerCase().includes('charset=utf-8')) return `content-type ${JSON.stringify(res.type)} lacks charset=utf-8`
   if (res.body.trim() === '') return 'empty body'
   if (hasUnclosedFence(res.body)) return 'unclosed code fence'
@@ -103,6 +106,10 @@ async function main() {
       return undefined
     })
     if (rel === null) continue
+    if (rel === '/llms-full.txt') {
+      await check(`GET ${rel} is well-formed markdown served as text/plain`, async () => markdownProblem(await get(base, rel), 'text/plain'))
+      continue
+    }
     await check(`GET ${rel} is well-formed markdown`, async () => markdownProblem(await get(base, rel)))
   }
 
