@@ -73,8 +73,11 @@ func TestDevOnlyAnnotations(t *testing.T) {
 			{startCmd, "ephemeral"},
 			{startCmd, "dir"},
 			{initCmd, "unsafe"},
+			{initCmd, "dir"},
 			{setupCmd, "unsafe"},
+			{setupCmd, "dir"},
 			{rotatePasswordCmd, "unsafe"},
+			{rotatePasswordCmd, "dir"},
 		}
 		for _, w := range wantFlags {
 			f := w.cmd.Flags().Lookup(w.flag)

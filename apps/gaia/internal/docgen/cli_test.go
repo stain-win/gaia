@@ -155,9 +155,9 @@ func TestDevOnlyMarkerRendered(t *testing.T) {
 	}{
 		{"dev", "`gaia dev` is for unsafe local development mode only; do not use it against a production daemon."},
 		{"start", "The flags `--dir`, `--ephemeral` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon."},
-		{"init", "The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon."},
-		{"setup", "The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon."},
-		{"rotate-password", "The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon."},
+		{"init", "The flags `--dir` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon."},
+		{"setup", "The flags `--dir` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon."},
+		{"rotate-password", "The flags `--dir` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.slug, func(t *testing.T) {

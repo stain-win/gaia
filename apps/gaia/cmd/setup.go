@@ -97,6 +97,7 @@ func init() {
 	setupCmd.Flags().BoolVar(&setupUnsafeMode, "unsafe", false, "Setup in unsafe local dev mode (relaxed passphrase)")
 	mustAnnotateFlag(setupCmd, "unsafe", docmeta.AnnotationDevOnly)
 	setupCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
+	mustAnnotateFlag(setupCmd, "dir", docmeta.AnnotationDevOnly)
 }
 
 func runSetup(cmd *cobra.Command, args []string) error {

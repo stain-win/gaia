@@ -489,5 +489,6 @@ func init() {
 	initCmd.Flags().BoolVar(&initUnsafeMode, "unsafe", false, "Initialize in unsafe local dev mode (relaxed passphrase)")
 	mustAnnotateFlag(initCmd, "unsafe", docmeta.AnnotationDevOnly)
 	initCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
+	mustAnnotateFlag(initCmd, "dir", docmeta.AnnotationDevOnly)
 	initCmd.Flags().StringVar(&initPassphraseFile, "passphrase-file", "", "Path to a file holding the master passphrase (or set GAIA_PASSPHRASE_FILE)")
 }

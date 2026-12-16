@@ -167,4 +167,5 @@ func init() {
 	rotatePasswordCmd.Flags().BoolVar(&rotateUnsafeMode, "unsafe", false, "Target an unsafe local dev daemon (relaxes new-passphrase strength validation to match the daemon's own bypass)")
 	mustAnnotateFlag(rotatePasswordCmd, "unsafe", docmeta.AnnotationDevOnly)
 	rotatePasswordCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory of the unsafe dev daemon to target (default: ./gaia-dev; requires --unsafe)")
+	mustAnnotateFlag(rotatePasswordCmd, "dir", docmeta.AnnotationDevOnly)
 }

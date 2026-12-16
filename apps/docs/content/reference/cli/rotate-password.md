@@ -11,7 +11,7 @@ Available since: v0.0.1-rc.10
 
 > [!WARNING]
 >
-> **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
+> **Local development only — not for production.** The flags `--dir` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon.
 
 ## Usage
 
