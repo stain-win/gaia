@@ -19,7 +19,7 @@ created: "2026-12-16"
 
 ---
 
-> **Plan split (2026-12-16, after this contract was approved).** Plan 02-07 was split when the reconciliation items were folded in. Wherever this contract names 02-07 for site chrome or gates, read **02-15**: `app/layout.jsx` (footer stamp, R1, R5, the meta-description half of R6), `app/not-found.jsx` (R4), `check-assets.mjs`, the pins test, `verify-site`, the Caddyfile and the end-of-phase human check. 02-07 keeps the agent surface: `.md` siblings, `llms.txt`, `llms-full.txt`, the landing page, R2, the R3 flatten rule, the `llms.txt` half of R6, and R7.
+> **Plan split (2026-12-16, after this contract was approved).** Plan 02-07 was split when the reconciliation items were folded in. Wherever this contract names 02-07 for site chrome or gates, read **02-15**: `app/layout.jsx` (footer stamp, R1, R5, the meta-description half of R6), `app/not-found.jsx` (R4), `check-assets.mjs`, the pins test, `verify-site` and the Caddyfile; the end-of-phase human check is **02-09**. 02-07 keeps the agent surface: `.md` siblings, `llms.txt`, `llms-full.txt`, the landing page, R2, the R3 flatten rule, the `llms.txt` half of R6, and R7.
 
 ## Design System
 
@@ -43,7 +43,7 @@ Layout contract (`app/layout.jsx`, `<Layout …>` props). "built" = already on m
 | `feedback` | `{ content: null }` | built |
 | `docsRepositoryBase` | `https://github.com/stain-win/gaia/tree/main/apps/docs/content` | built |
 | `navbar` | `<Navbar logo={<b>Gaia</b>} />`, no `projectLink`, no `chatLink` (ASSUMPTION) | built |
-| `footer` | `<Footer>Gaia docs · {DOCS_VERSION} ({first 7 chars of DOCS_COMMIT})</Footer>`; unset build values render `dev` and `unknown` | 02-07 (today: `Gaia documentation`) |
+| `footer` | `<Footer>Gaia docs · {DOCS_VERSION} ({first 7 chars of DOCS_COMMIT})</Footer>`; unset build values render `dev` and `unknown` | 02-15 (today: `Gaia documentation`) |
 | `copyPageButton` | `false` | **new, see Plan Reconciliation R1** |
 | `sidebar` | theme defaults (`defaultMenuCollapseLevel: 2`, toggle button on) | default |
 | `toc` | theme defaults (title `On This Page`, floating, back-to-top) | default |
@@ -152,7 +152,7 @@ Voice: plain, imperative, sentence case, no marketing, no emoji, no exclamation 
 | Primary CTA (landing) | `Browse the CLI reference`, a text link to `/reference/cli`. No button component, no hero |
 | Page title (`<title>` and `# H1`) | CLI: `gaia <command path>` (`gaia clients register`). gRPC: the service name (`GaiaAdmin`). Config: `Configuration reference`. Troubleshooting: the check id (`daemon.reachable`); index: `Troubleshooting`. Browser tab: `<title> - Gaia Docs` (template in `layout.jsx`) |
 | Page description (frontmatter, one line, required) | Source text, not rewritten: the Cobra `Short` for CLI pages, first sentence of the proto comment for gRPC, the check `Summary()` for troubleshooting. No trailing period requirement; no line breaks |
-| Since line (CLI pages, 02-03) | `Available since: <tag>` or, when `unreleased`: `Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.` |
+| Since line (CLI pages, 02-16) | `Available since: <tag>` or, when `unreleased`: `Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.` |
 | Dev-only marker (02-03, reused by 02-14) | `Local development only — not for production.` followed by one sentence naming the annotated command or flags. Rendering: see R3 |
 | Sensitive config key (02-14) | `Sensitive — never commit this value; supply it from a secret store or file with 0600 permissions.` appended to the description cell |
 | Footer | `Gaia docs · <version> (<7-char commit>)` |
@@ -179,7 +179,7 @@ Link and reference conventions (all pages, generated or hand-written):
 
 Each template is the order of `##` sections. Sections with nothing to show are omitted. Generators own these files; they are never hand-edited.
 
-**CLI page** (`/reference/cli/<slug>`, 02-01 + 02-03): frontmatter `title`, `description`; `# gaia <path>`; short summary paragraph; since line; dev-only blockquote (only when the command or one of its flags carries the dev-only annotation); `## Usage` (one code span); `## Flags` (table: Flag, Default, Description); `## Inherited flags` (same table, 02-03); `## Subcommands` (bulleted links, parents only); `## Details` (the Cobra `Long` text verbatim in a `text` fence). Position of `## Inherited flags` directly after `## Flags` is an ASSUMPTION (02-03 does not state it).
+**CLI page** (`/reference/cli/<slug>`, 02-01 + 02-03 + 02-16): frontmatter `title`, `description`; `# gaia <path>`; short summary paragraph; since line; dev-only blockquote (only when the command or one of its flags carries the dev-only annotation); `## Usage` (one code span); `## Flags` (table: Flag, Default, Description); `## Inherited flags` (same table, 02-16); `## Subcommands` (bulleted links, parents only); `## Details` (the Cobra `Long` text verbatim in a `text` fence). Position of `## Inherited flags` directly after `## Flags` is an ASSUMPTION (02-16 does not state it).
 
 **CLI index** (`/reference/cli`): same template for the root command `gaia`; `## Subcommands` lists all top-level commands alphabetically.
 
@@ -218,7 +218,7 @@ Each template is the order of `##` sections. Sections with nothing to show are o
 | Motion | Only the theme's short transitions; nothing custom. Respect `prefers-reduced-motion` as the theme does |
 | Tabs (landing) | Click or arrow keys switch panels; the selection is per page; first tab is selected on load |
 | Responsive | Single column below `md`; tables and code scroll horizontally inside their own box; the page itself never scrolls horizontally |
-| External links | Only anchors (for example the GitHub repository). **No** script, stylesheet, font, image or frame from another origin: `check-assets.mjs` (02-07) fails the build otherwise. No analytics, no telemetry |
+| External links | Only anchors (for example the GitHub repository). **No** script, stylesheet, font, image or frame from another origin: `check-assets.mjs` (02-15) fails the build otherwise. No analytics, no telemetry |
 | Print | Theme default; not specified further |
 
 Agent interaction contract (the second audience):
@@ -239,7 +239,7 @@ Resolved: 7 covered, 4 backstop, 4 dismissed (reason given), 1 unresolved.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
-| empty | list-collection (CLI Flags, Inherited flags, Subcommands tables; Legacy keys) | ✅ covered | A table or heading with no rows is not rendered. Already true for the 14 merged CLI pages with no flags (no `## Flags`); 02-03 omits `## Inherited flags` when empty |
+| empty | list-collection (CLI Flags, Inherited flags, Subcommands tables; Legacy keys) | ✅ covered | A table or heading with no rows is not rendered. Already true for the 14 merged CLI pages with no flags (no `## Flags`); 02-16 omits `## Inherited flags` when empty |
 | empty | list-collection (`/reference`, `/troubleshooting`, `/reference/cli` index lists) | ✅ covered | An index list is never empty: `TestCheckCatalog` pins the five check ids and `TestCLIPageSetMatchesTree` pins the CLI page set |
 | zero-one-many | list-collection (Subcommands: `certs` 4, `secrets` 2, `policy` 5, leaf commands 0) | ✅ covered | Zero items omits the heading; one or many items use the same bulleted list; no singular/plural copy exists |
 | partial | static-content (CLI pages whose `since` is `unreleased`: `config`, `config paths`, `doctor`) | ✅ covered | The unreleased sentence in the Copywriting Contract is rendered instead of a tag |
@@ -247,9 +247,9 @@ Resolved: 7 covered, 4 backstop, 4 dismissed (reason given), 1 unresolved.
 | overflow | static-content (`text` fences holding 80-column help text) | ✅ covered | Code blocks scroll horizontally inside the box; the wrap toggle is available |
 | loading | nav, interactive-control (sidebar drawer, theme switch, copy buttons hydrate after load) | 🧪 backstop | Pages are fully rendered static HTML, so no loading state exists to design. Hydration must not shift layout: held-out visual check at 320px and 1280px |
 | long-text | nav (sidebar entries such as `gaia certs create-client`, `daemon.reachable`; gRPC page TOC with 18+ RPCs plus messages) | 🧪 backstop | Sidebar entries wrap inside the sidebar width, TOC scrolls on its own: held-out visual check at 320px and 1280px on `/reference/grpc/gaia-admin` |
-| populated | static-content (landing page with `Callout` and `Tabs`) | 🧪 backstop | The 02-07 human check at end of phase (`make docs-up`, click landing page, one CLI page, sidebar) covers it; HTTP checks cannot assert layout |
+| populated | static-content (landing page with `Callout` and `Tabs`) | 🧪 backstop | The 02-09 human check at end of phase (`make docs-up`, click landing page, one CLI page, sidebar) covers it; HTTP checks cannot assert layout |
 | long-text | static-content (a dev-only marker or since sentence next to a long title) | 🧪 backstop | Same end-of-phase visual check; wrap is the only allowed behavior, no ellipsis |
-| error | static-content (404 page) | ✅ covered | Unknown URLs render a custom `app/not-found.jsx` built on the theme's `NotFoundPage` with the 404 copy in the Copywriting Contract (links to `/reference` and `/llms.txt`). Decided by the user on 2026-12-16; to be added to plan 02-07 (R4) |
+| error | static-content (404 page) | ✅ covered | Unknown URLs render a custom `app/not-found.jsx` built on the theme's `NotFoundPage` with the 404 copy in the Copywriting Contract (links to `/reference` and `/llms.txt`). Decided by the user on 2026-12-16; to be added to plan 02-15 (R4) |
 | error | interactive-control (code-block copy on a non-secure origin) | ⚠ unresolved | Deferred by the user on 2026-12-16 until a real host is chosen (D-04). Theme behavior when `navigator.clipboard` is missing is unverified; the compose service binds `127.0.0.1` (secure context), so Phase 2 is unaffected. Planner must treat as assumption |
 | loading | static-content, list-collection, nav (every page, table, index list, TOC, footer) | ➖ dismissed | Static export: every page is complete HTML with no runtime data fetch, so there is no loading state. Hydration of controls is the backstop row above |
 | error | static-content, list-collection, nav, interactive-control (everything except the 404 page and clipboard rows) | ➖ dismissed | No runtime data or requests, so no runtime error state. Generation or content errors fail the build (`make docs-generate`, content gate) and a failed build ships nothing |
@@ -272,7 +272,7 @@ Resolved: 7 covered, 4 backstop, 4 dismissed (reason given), 1 unresolved.
 |----------|-------------|-------------|
 | shadcn official | none (shadcn not used) | not applicable |
 | third-party component registries | none; no registry component is fetched at build or run time | not applicable |
-| npm (`nextra`, `nextra-theme-docs`, `next`, `react`, `react-dom`, `zod` override, build-script devDependencies) | the packages in `apps/docs/package.json`, exact-pinned, lockfile committed | `test/pins.test.mjs` (02-07) fails on any non-exact range; `next` 16.1.7 and `zod` 4.1.13 locked. Adding or changing a dependency is a user decision, not an executor choice |
+| npm (`nextra`, `nextra-theme-docs`, `next`, `react`, `react-dom`, `zod` override, build-script devDependencies) | the packages in `apps/docs/package.json`, exact-pinned, lockfile committed | `test/pins.test.mjs` (02-15) fails on any non-exact range; `next` 16.1.7 and `zod` 4.1.13 locked. Adding or changing a dependency is a user decision, not an executor choice |
 
 No new dependency is specified by this contract. Everything here uses what `package.json` already pins.
 
@@ -284,12 +284,12 @@ Items where a remaining plan contradicts or omits something this contract requir
 
 | Id | Plan | Issue | Contract target | Fallback if declined |
 |----|------|-------|-----------------|----------------------|
-| R1 | 02-07 (touches `app/layout.jsx`) | Nextra 4.6.1 `Layout` defaults `copyPageButton` to true. Its menu offers "Open in ChatGPT" and "Open in Claude", which `window.open` `https://chatgpt.com/?…` and `https://claude.ai/new?q=…` with the page URL. That is a third-party hand-off from a secrets manager's docs, and `check-assets.mjs` cannot see it (runtime JS, not an asset). | Add `copyPageButton={false}` to `<Layout>`. The `.md` sibling replaces it for agents | Leave default and accept the two external hand-offs |
+| R1 | 02-15 (touches `app/layout.jsx`) | Nextra 4.6.1 `Layout` defaults `copyPageButton` to true. Its menu offers "Open in ChatGPT" and "Open in Claude", which `window.open` `https://chatgpt.com/?…` and `https://claude.ai/new?q=…` with the page URL. That is a third-party hand-off from a secrets manager's docs, and `check-assets.mjs` cannot see it (runtime JS, not an asset). | Add `copyPageButton={false}` to `<Layout>`. The `.md` sibling replaces it for agents | Leave default and accept the two external hand-offs |
 | R2 | 02-07 (`build-agent-surface.mjs`) | The plan builds `# <title>`, canonical line, description-when-body-does-not-start-with-it, then body. Every generated page body already opens with `# <title>` and repeats the description as its first paragraph, so the `.md` would get two H1s and a repeated description. The merged `hasH1()` logic avoids the first problem today. | One H1 per `.md`; canonical line directly after it; no repeated title or description (see Agent interaction contract). Keep `hasH1` | Accept duplicate H1 and description in generated `.md` |
 | R3 | 02-03 (reused by 02-14) | The dev-only marker is a plain blockquote `> **Local development only — not for production.**`. In HTML the theme renders a plain blockquote as gray italic text with a thin rule: the weakest emphasis on the page for the one warning that keeps `--unsafe` / `gaia dev` from reading as production guidance. | Render as a theme callout without any MDX component: `> [!WARNING]`, then a blank `>` line, then `> **Local development only — not for production.** <sentence>`. The theme turns it into a yellow `warning` Callout; the `.md` sibling keeps a readable blockquote and the sentence. The marker must stay alone on its own line (the theme matches only a paragraph that is exactly `[!WARNING]`). Needs one build to confirm before the golden files are updated | Keep the plan's plain blockquote |
-| R4 (decided 2026-12-16: the user chose the custom 404; add it to 02-07) | 02-07 | No custom 404. Caddy serves `/404.html` (plan 02-11 `handle_errors`), which today is Next's default message inside the Nextra chrome with no way forward. | Add `app/not-found.jsx` using `NotFoundPage` from `nextra-theme-docs` with the copy in the Copywriting Contract. Pure JSX, outside the content gate | Ship Next's default 404 |
-| R5 | 02-07 (`app/layout.jsx`, footer) | Stale/placeholder footer `Gaia documentation` on main; the plan changes it to the stamped form. No conflict, listed so the executor does not keep both. | Footer exactly `Gaia docs · <version> (<7-char commit>)` | none |
-| R6 | 02-07 (`build-agent-surface.mjs`) | The merged `SUMMARY` constant in `llms.txt` says "CLI commands, flags and defaults". Once gRPC, config and troubleshooting land it is wrong, and `llms.txt` is what agents read first. The plan reuses "Plan 10 format" without touching it. | Summary names CLI, gRPC, configuration reference and troubleshooting, for example `Reference documentation for Gaia, a self-hosted secrets management daemon: CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.` Also update the `<meta name="description">` in `app/layout.jsx` to match | Keep the CLI-only summary |
+| R4 (decided 2026-12-16: the user chose the custom 404; add it to 02-15) | 02-15 | No custom 404. Caddy serves `/404.html` (plan 02-11 `handle_errors`), which today is Next's default message inside the Nextra chrome with no way forward. | Add `app/not-found.jsx` using `NotFoundPage` from `nextra-theme-docs` with the copy in the Copywriting Contract. Pure JSX, outside the content gate | Ship Next's default 404 |
+| R5 | 02-15 (`app/layout.jsx`, footer) | Stale/placeholder footer `Gaia documentation` on main; the plan changes it to the stamped form. No conflict, listed so the executor does not keep both. | Footer exactly `Gaia docs · <version> (<7-char commit>)` | none |
+| R6 | 02-07 (`build-agent-surface.mjs`) + 02-15 (`app/layout.jsx`) | The merged `SUMMARY` constant in `llms.txt` says "CLI commands, flags and defaults". Once gRPC, config and troubleshooting land it is wrong, and `llms.txt` is what agents read first. The plan reuses "Plan 10 format" without touching it. | Summary names CLI, gRPC, configuration reference and troubleshooting, for example `Reference documentation for Gaia, a self-hosted secrets management daemon: CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.` Also update the `<meta name="description">` in `app/layout.jsx` to match | Keep the CLI-only summary |
 | R7 | 02-07 (`flatten.mjs`) | Internal links inside `.md` siblings stay root-relative HTML URLs (`/reference/cli/doctor`). An agent that follows one without sending `Accept: text/markdown` gets HTML, not markdown. D-10 and CONTEXT specifics only require that an agent *can* append `.md`, so this is a gap, not a violation. | Optional: rewrite root-relative internal links to `<host><path>.md` in the `.md` siblings only, so every link in the agent copy resolves to markdown | Leave links as written; agents append `.md` per `llms.txt` |
 
 ---

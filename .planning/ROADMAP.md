@@ -87,8 +87,6 @@ Plans:
 **UI hint**: yes
 
 Plans:
-- [ ] 02-16-PLAN.md
-
 **Wave 1**
 - [x] 02-01-PLAN.md — Tracer segment 1 (wave 1): CLI reference generated from the Cobra tree by the Go `docgen` generator into committed, deterministic markdown + `generated/site.json` (`make docs-generate`) (REF-01, DOCS-01)
 - [x] 02-02-PLAN.md — Folded fixes (wave 1): `register --json` stdout is one JSON document; SIGINT/SIGTERM take the graceful path with key wipe and no listener on interrupted start (REF-01)
@@ -101,34 +99,37 @@ Plans:
 - [x] 02-11-PLAN.md — Tracer segment 3 (wave 3) and the phase's end-to-end tracer proof: Caddy container serves HTML, `.md` and `Accept: text/markdown`, `verify-site.mjs` over HTTP; docs Make targets (DOCS-01, AGENT-01, AGENT-02)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 02-03-PLAN.md — Complete CLI reference (wave 4): per-command "since", inherited flags, dev-only annotations and admonitions, help text may cite only real flags (REF-01, REF-04)
+- [ ] 02-03-PLAN.md — Dev-only surfaces (wave 4): source annotations on `dev`, `--unsafe`, `--ephemeral`, `start --dir`; one dev-only marker renderer with a build-confirmed warning callout (UI-SPEC R3), asserted by literal tests in either outcome (REF-01)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 02-04-PLAN.md — gRPC reference (wave 5): generate GaiaAdmin/GaiaClient pages from the commented protos, refuse undocumented elements, parity test (REF-02, REF-04)
+- [ ] 02-16-PLAN.md — Complete CLI reference (wave 5): per-command "since", inherited flags, help text may cite only real flags, golden, round-trip, page-set and ordering tests (REF-01, REF-04)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 02-05-PLAN.md — Config schema from struct tags (wave 6): doc/env/flag tags, `config.Schema()`, pure per-OS defaults, precedence, env guard tests (REF-03, REF-04)
+- [ ] 02-04-PLAN.md — gRPC reference (wave 6): generate GaiaAdmin/GaiaClient pages from the commented protos, refuse undocumented elements, parity test (REF-02, REF-04)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 02-14-PLAN.md — Config reference page (wave 7): `config` docgen section renders `/reference/config` from `config.Schema()`, flag tags checked against the live Cobra tree, host-independent per-OS defaults, sensitive keys marked (REF-03, REF-04)
+- [ ] 02-05-PLAN.md — Config schema from struct tags (wave 7): doc/env/flag tags, `config.Schema()`, pure per-OS defaults, precedence, env guard tests (REF-03, REF-04)
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 02-06-PLAN.md — Troubleshooting pages for the five doctor URLs from the check registry (wave 8); docs-host decision and ldflags wiring (AGENT-03, DOCS-01)
+- [ ] 02-14-PLAN.md — Config reference page (wave 8): `config` docgen section renders `/reference/config` from `config.Schema()`, flag tags checked against the live Cobra tree, host-independent per-OS defaults, sensitive keys marked (REF-03, REF-04)
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 02-07-PLAN.md — Agent surface (wave 9): MDX flattening, one-H1 canonical layout, `llms-full.txt`, `llms.txt` build stamp and exported four-area summary, absolute `.md` links in the agent copy (AGENT-01, AGENT-02)
+- [ ] 02-06-PLAN.md — Troubleshooting pages for the five doctor URLs from the check registry (wave 9); docs-host decision and ldflags wiring (AGENT-03, DOCS-01)
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 02-15-PLAN.md — Site chrome and hardening gates (wave 10): footer stamp, no copy-page menu, meta description equal to the `llms.txt` summary, custom 404 page, no third-party assets, pin and `.md`+Accept gates, end-of-phase visual check (AGENT-01, AGENT-02, DOCS-01)
+- [ ] 02-07-PLAN.md — Agent surface (wave 10): MDX flattening, one-H1 canonical layout, `llms-full.txt`, `llms.txt` build stamp and exported four-area summary, absolute `.md` links in the agent copy (AGENT-01, AGENT-02)
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 02-08-PLAN.md — URL contract (wave 11): append-only manifest, validated redirects, reserved prefixes, enforced on every build (AGENT-03, DOCS-01)
+- [ ] 02-15-PLAN.md — Site chrome and hardening gates (wave 11): footer stamp, no copy-page menu, meta description equal to the `llms.txt` summary, custom 404 page, no third-party assets, pin and `.md`+Accept gates (AGENT-01, AGENT-02, DOCS-01)
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 02-13-PLAN.md — Navigation and URL walk (wave 12): `_meta.js` order shared by sidebar and `llms.txt`, `/reference` overview added via `urls:update`, container walk of every manifest URL as HTML and `.md` (AGENT-02, AGENT-03, DOCS-01)
+- [ ] 02-08-PLAN.md — URL contract (wave 12): append-only manifest, validated redirects, reserved prefixes, enforced on every build (AGENT-03, DOCS-01)
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 02-09-PLAN.md — CI (wave 13): drift gate (`make docs-check-drift`) and served-site job, Nx wrappers; PROJECT.md signal-handler decision marked superseded (REF-04, DOCS-01, AGENT-02, AGENT-03)
+- [ ] 02-13-PLAN.md — Navigation and URL walk (wave 13): `_meta.js` order shared by sidebar and `llms.txt`, `/reference` overview added via `urls:update`, container walk of every manifest URL as HTML and `.md` (AGENT-02, AGENT-03, DOCS-01)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 02-09-PLAN.md — CI (wave 14): drift gate (`make docs-check-drift`) and served-site job, Nx wrappers; PROJECT.md signal-handler decision marked superseded; the phase's end-of-phase visual check (REF-04, DOCS-01, AGENT-02, AGENT-03)
 
 ### Phase 3: Hero Deployment & Core-Value Proof
 
