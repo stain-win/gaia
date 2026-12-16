@@ -45,6 +45,27 @@ jobs:
           # deterministic; bump deliberately alongside client-side verification.
           cosign-release: 'v2.5.0'
 
+      # Released binaries print this host in `gaia doctor` docs URLs and cannot
+      # be recalled, so a release without a valid host must not happen. The
+      # value reaches the script only as an environment variable.
+      - name: Require a valid docs host
+        env:
+          DOCS_HOST: ${{ vars.DOCS_HOST }}
+        run: |
+          if [ -z "$DOCS_HOST" ]; then
+            echo "::error::The repository variable DOCS_HOST is not set. Set it to the docs site origin, for example https://docs.example.test, before tagging a release."
+            exit 1
+          fi
+          bad=""
+          case "$DOCS_HOST" in
+            *[!A-Za-z0-9.:/-]*) bad=1 ;;
+            *) printf '%s\n' "$DOCS_HOST" | grep -Eq '^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$' || bad=1 ;;
+          esac
+          if [ -n "$bad" ]; then
+            echo "::error::The repository variable DOCS_HOST must be a bare https origin such as https://docs.example.test (no path, query, fragment, userinfo or spaces)."
+            exit 1
+          fi
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -53,6 +74,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCS_HOST: ${{ vars.DOCS_HOST }}
 
   check-libs-changes:
     name: Check for libs changes

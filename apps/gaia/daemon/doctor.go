@@ -46,16 +46,38 @@ const DefaultDocsHost = "https://docs.gaia.dev"
 // Overridable at build time via ldflags exactly like cmd.version / cmd.
 // gitCommit / cmd.buildDate (see the Makefile's -X flags for the established
 // pattern — e.g. -X 'github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost=
-// https://docs.example.com'). Phase 2 (AGENT-03) owns the final host value
-// once the docs site exists; per the Task 1 checkpoint decision recorded in
-// 01-04-SUMMARY.md, only the HOST may change here — the path shape
-// "/troubleshooting/<check-id>" built by docsURL below is locked.
+// https://docs.example.test'). The build paths (make build / cross-build,
+// release workflow) validate the value against docsHostPattern before they
+// inject it; docsURLFor validates it again at runtime, so a binary built by
+// hand with a bad -X value never prints a URL built from it. Per the Task 1
+// checkpoint decision recorded in 01-04-SUMMARY.md, only the HOST may change
+// here — the path shape "/troubleshooting/<check-id>" built by docsURL below
+// is locked.
 var docsURLHost = DefaultDocsHost
+
+// docsHostPattern is the shape of a docs host: a bare https origin, that is
+// "https://" plus a host name (letters, digits, dots, hyphens) and an
+// optional :port, with no path, query, fragment, userinfo, whitespace or
+// quote. The Makefile and the release workflow carry the same expression
+// (TestDocsHostPatternMatchesBuildScripts keeps them equal).
+const docsHostPattern = `^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`
+
+var docsHostRE = regexp.MustCompile(docsHostPattern)
 
 // docsURL builds the immutable-shape remediation URL for a check id. See
 // docsURLHost's comment for what may and may not change.
 func docsURL(checkID string) string {
-	return docsURLHost + "/troubleshooting/" + checkID
+	return docsURLFor(docsURLHost, checkID)
+}
+
+// docsURLFor builds the remediation URL against host. A host that is not a
+// bare https origin is never used: the compiled default stands in, so
+// `gaia doctor` cannot print a URL whose host came from unvalidated input.
+func docsURLFor(host, checkID string) string {
+	if !docsHostRE.MatchString(host) {
+		host = DefaultDocsHost
+	}
+	return host + "/troubleshooting/" + checkID
 }
 
 // Remediation is the copy-exact fix for a non-passing check: a command a

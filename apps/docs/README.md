@@ -84,6 +84,14 @@ absolute links in `llms.txt`:
 
 It must be a bare `http(s)` origin with no path; anything else fails the build.
 
+The same variable sets the host `gaia doctor` prints in `remediation.docs_url`:
+`make build`, `make cross-build` and the release workflow pass it to the binary
+at build time (`make build DOCS_HOST=https://docs.example.test`). For the
+binary it must be a bare `https` origin (a host name and an optional port); the
+build refuses anything else, and an empty value keeps the compiled default,
+`daemon.DefaultDocsHost`. The release workflow requires the `DOCS_HOST`
+repository variable and fails the release when it is empty or malformed.
+
 ## URL scheme
 
 | Item | Value |
