@@ -7,6 +7,10 @@ description: "Start the Gaia daemon"
 
 Start the Gaia daemon
 
+> [!WARNING]
+>
+> **Local development only — not for production.** The flags `--dir`, `--ephemeral` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon.
+
 ## Usage
 
 `gaia start [flags]`

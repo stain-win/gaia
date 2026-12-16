@@ -323,6 +323,13 @@ func TestGenerate_NoRawMarkup(t *testing.T) {
 		for i := 0; i < len(body); i++ {
 			switch body[i] {
 			case '<', '>', '{', '}':
+				// A ">" that is the first byte of a line is a blockquote
+				// marker (the dev-only marker, UI-SPEC R3); a line-leading
+				// ">" cannot open an HTML tag. Every other unescaped
+				// character still fails.
+				if body[i] == '>' && (i == 0 || body[i-1] == '\n') {
+					continue
+				}
 				if i == 0 || body[i-1] != '\\' {
 					t.Errorf("%s: unescaped %q outside code at %q", p, body[i], snippet(body, i))
 				}

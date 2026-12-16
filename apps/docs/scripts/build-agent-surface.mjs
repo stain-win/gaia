@@ -28,11 +28,40 @@ function hasH1(body) {
   return false
 }
 
+// UI-SPEC R3: the docs theme turns a blockquote that opens with `> [!WARNING]`
+// into a warning callout, so the generator writes that opener into the page
+// source. The flat copy is read by agents, who must see the marker as text and
+// never alert syntax: drop every opener line outside a fenced code block,
+// together with the bare `>` line right after it. Fences are tracked the way
+// hasH1 does, so verbatim help text inside a fence is never touched. When the
+// generator does not write an opener (the R3 fallback) this is a no-op.
+function dropAlertOpeners(body) {
+  const lines = body.split('\n')
+  const kept = []
+  let fence = null
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (f) {
+      if (fence === null) fence = { ch: f[1][0], len: f[1].length }
+      else if (f[1][0] === fence.ch && f[1].length >= fence.len) fence = null
+      kept.push(line)
+      continue
+    }
+    if (fence === null && line === '> [!WARNING]') {
+      if (lines[i + 1] === '>') i++
+      continue
+    }
+    kept.push(line)
+  }
+  return kept.join('\n')
+}
+
 // Flat copy: frontmatter already removed by listPages. For `.mdx`, the
 // `import ... from 'nextra/components'` lines (the only imports the content
 // gate permits) are dropped; they mean nothing outside the site build.
 function flatten(page) {
-  let body = page.body
+  let body = dropAlertOpeners(page.body)
   if (page.mdx) {
     body = body.replace(/^import\s.*from\s+['"]nextra\/components['"];?[ \t]*\n/gm, '')
   }
