@@ -9,6 +9,7 @@ import { unescapeProse } from './lib/agent-copy.mjs'
 import { flattenMdx } from './lib/flatten.mjs'
 import { rewriteMdLinks } from './lib/md-links.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
+import { checkStamp } from './lib/stamp.mjs'
 
 // The one sentence that says what the docs cover. `app/layout.jsx` reuses it
 // as the site's default meta description (UI-SPEC R6), so it lives here only.
@@ -17,20 +18,6 @@ export const SUMMARY =
 
 // Page URL -> path relative to out/, without extension. The root is `index`.
 const outBase = (url) => (url === '/' ? 'index' : url.slice(1))
-
-// The version and commit end up in files that agents read and then act on, so
-// they are limited to what a tag, a `git describe` string or a hash is made
-// of: no whitespace, no markdown, no second line.
-const STAMP = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/
-
-function checkStamp(name, value) {
-  if (typeof value !== 'string' || !STAMP.test(value)) {
-    throw new Error(
-      `${name} must be 1-100 characters of letters, digits, '.', '_', '+' or '-', got ${JSON.stringify(value)}`
-    )
-  }
-  return value
-}
 
 function fenceStep(line, fence) {
   const f = /^ {0,3}(`{3,}|~{3,})/.exec(line)
