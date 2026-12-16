@@ -142,30 +142,11 @@ var policyMenuItems = []list.Item{
 
 // initialModel creates the starting state of the TUI.
 func initialModel(config *config.Config) *model {
-	mainList := list.New(menuItems, list.NewDefaultDelegate(), 0, 0)
-	mainList.Title = titleStyle.Render("Main Menu")
-	mainList.SetShowStatusBar(false)
-	mainList.SetFilteringEnabled(false)
-
-	dataList := list.New(dataMenuItems, list.NewDefaultDelegate(), 0, 0)
-	dataList.Title = titleStyle.Render("Data Management")
-	dataList.SetShowStatusBar(false)
-	dataList.SetFilteringEnabled(false)
-
-	accessList := list.New(accessMenuItems, list.NewDefaultDelegate(), 0, 0)
-	accessList.Title = titleStyle.Render("Access Management")
-	accessList.SetShowStatusBar(false)
-	accessList.SetFilteringEnabled(false)
-
-	certList := list.New(certMenuItems, list.NewDefaultDelegate(), 0, 0)
-	certList.Title = titleStyle.Render("Certificate Management")
-	certList.SetShowStatusBar(false)
-	certList.SetFilteringEnabled(false)
-
-	policyList := list.New(policyMenuItems, list.NewDefaultDelegate(), 0, 0)
-	policyList.Title = titleStyle.Render("Policy Management")
-	policyList.SetShowStatusBar(false)
-	policyList.SetFilteringEnabled(false)
+	mainList := newMenuList(menuItems, "Main Menu")
+	dataList := newMenuList(dataMenuItems, "Data Management")
+	accessList := newMenuList(accessMenuItems, "Access Management")
+	certList := newMenuList(certMenuItems, "Certificate Management")
+	policyList := newMenuList(policyMenuItems, "Policy Management")
 
 	m := model{
 		activeScreen:            splashScreen,
@@ -191,7 +172,7 @@ func initialModel(config *config.Config) *model {
 			huh.NewInput().Key("clientName").Title("Client Common Name").Value(&m.clientName),
 			huh.NewInput().Key("outputPath").Title("Output Directory").Placeholder("./certs").Value(&m.outputPath),
 		),
-	)
+	).WithTheme(formTheme())
 
 	return &m
 }

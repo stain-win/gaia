@@ -10,47 +10,166 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Large ASCII logo using half-block characters for organic/chubby aesthetic.
-// Inspired by Gaia — Greek goddess of Earth.
-const gaiaLogoLarge = `                                                  .#@-
-                                                   .-=.
-                   .-*+:                 .-=-.                           .:=-.
-            .-=++=:-@@@@*      .-*###*-.*@@@@@    .+#%*:       .:+###*=.-@@@@@.
-         .-@@@@@@=-%@@@@#    .*@@@@@*.:%@@@@@@   .#@@@@#     .-@@@@@#:.*@@@@@@:
-        :%@@@@@*. .@@@@@#   :@@@@@@-  .*@@@@@@   :@@@@@%.   .#@@@@@+.  -@@@@@@.
-       .@@@@@@*. .+@@@@@*  .#@@@@@=   .#@@@@@%   =@@@@@%   .+@@@@@*   .+@@@@@@.
-      .#@@@@@@.  :@@@@@@=  -@@@@@%.   -@@@@@@-   =@@@@@#   :@@@@@@-   :%@@@@@*   .+.
-      .@@@@@@+  .*@@@@@@. .+@@@@@*.   +@@@@@@.   =@@@@@+   :@@@@@%.   -@@@@@@=   :*
-      .%@@@@@:  -@@@@@@%.:%*@@@@@+.  .@@@@@@@.  .@@@@@@=  .@@@@@@#.  .%@@@@@-   *-
-      :@@@@@=.=%+@@@@@+**..#@@@@+. .@=*@@@@%. .@-#@@@@- .#:+@@@@#. .#*=@@@@@: .#+.
-        .=@@@@%-.+@@@@@=.   .#@@@@::%- .@@@@%.:%. .@@@@-=*. .+@@@@+.#+..#@@@@-.*-.
-                .#@@@@+.      .=*##+.   .*@@@@+.   .-**+.     .-+##+:.   =%@@@#:.
-              .+@@@@@%.                   ....                            ....
-           .:#*:+@@@%.
-           :#  :@@@#.
-           :#=+@@@=.
-             .=-.
+// The splash is a left-to-right gradient reveal of the GAIA wordmark followed
+// by a fade-in of the tagline and version. It has three layouts so it never
+// clips: a large block-letter wordmark, a compact mark-and-name, and a single
+// line for very small terminals.
 
-                                                                                                 `
+// splashTagline shown under the wordmark during the splash.
+const splashTagline = "Self-hosted Secret Manager"
 
-// splashTagline shown below the large logo during splash.
-const splashTagline = "✦ Secret Manager ✦"
+// gaiaLetters is the GAIA wordmark: chunky block letters, six rows of ten
+// columns each, drawn with full and half blocks.
+var gaiaLetters = [4][6]string{
+	{ // G
+		" ▄██████▄ ",
+		"███▀▀▀▀███",
+		"███       ",
+		"███  █████",
+		"███▄▄▄▄███",
+		" ▀██████▀ ",
+	},
+	{ // A
+		" ▄██████▄ ",
+		"███▀▀▀▀███",
+		"███    ███",
+		"██████████",
+		"███    ███",
+		"███    ███",
+	},
+	{ // I
+		"██████████",
+		"   ████   ",
+		"   ████   ",
+		"   ████   ",
+		"   ████   ",
+		"██████████",
+	},
+	{ // A
+		" ▄██████▄ ",
+		"███▀▀▀▀███",
+		"███    ███",
+		"██████████",
+		"███    ███",
+		"███    ███",
+	},
+}
+
+// gaiaWordmark is the assembled wordmark: the four letters side by side above
+// a shaded horizon line that gives it an earthy base.
+var gaiaWordmark = buildWordmark()
+
+func buildWordmark() []string {
+	var rows []string
+	for r := 0; r < len(gaiaLetters[0]); r++ {
+		parts := make([]string, len(gaiaLetters))
+		for i, letter := range gaiaLetters {
+			parts[i] = letter[r]
+		}
+		rows = append(rows, strings.Join(parts, " "))
+	}
+
+	// Horizon: shading deepens from the edges towards the centre.
+	width := len([]rune(rows[0]))
+	horizon := make([]rune, width)
+	for i := range horizon {
+		edge := min(i, width-1-i)
+		switch {
+		case edge < 3:
+			horizon[i] = '░'
+		case edge < 6:
+			horizon[i] = '▒'
+		case edge < 9:
+			horizon[i] = '▓'
+		default:
+			horizon[i] = '█'
+		}
+	}
+	return append(rows, string(horizon))
+}
+
+// splashLayout selects how much of the splash fits the terminal.
+type splashLayout int
+
+const (
+	splashLarge splashLayout = iota
+	splashCompact
+	splashMinimal
+)
+
+// splashMarkRows returns the revealed rows (the "mark") for a layout.
+func splashMarkRows(l splashLayout) []string {
+	switch l {
+	case splashCompact:
+		return []string{markGlyph + " gaia"}
+	case splashMinimal:
+		return []string{"gaia " + displayVersion()}
+	default:
+		return gaiaWordmark
+	}
+}
+
+// splashCaptionRows returns the rows that fade in under the mark.
+func splashCaptionRows(l splashLayout) []string {
+	if l == splashMinimal {
+		return nil
+	}
+	return []string{splashTagline, displayVersion()}
+}
+
+// splashBlockRows is the full block for a layout, every row centred to the
+// block width: the mark, then (when there are captions) a blank row, the
+// tagline and the version.
+func splashBlockRows(l splashLayout) []string {
+	var rows []string
+	rows = append(rows, splashMarkRows(l)...)
+	if captions := splashCaptionRows(l); len(captions) > 0 {
+		rows = append(rows, "")
+		rows = append(rows, captions...)
+	}
+
+	width := 0
+	for _, r := range rows {
+		width = max(width, lipgloss.Width(r))
+	}
+	for i, r := range rows {
+		rows[i] = lipgloss.PlaceHorizontal(width, lipgloss.Center, r)
+	}
+	return rows
+}
+
+// splashBlockSize measures the unstyled block for a layout.
+func splashBlockSize(l splashLayout) (w, h int) {
+	rows := splashBlockRows(l)
+	return lipgloss.Width(strings.Join(rows, "\n")), len(rows)
+}
+
+// splashLayoutFor picks the largest layout that fits with a 2-column and
+// 2-row margin. An unknown size (0x0, before the first resize) is large.
+func splashLayoutFor(w, h int) splashLayout {
+	if w <= 0 || h <= 0 {
+		return splashLarge
+	}
+	for _, l := range []splashLayout{splashLarge, splashCompact} {
+		bw, bh := splashBlockSize(l)
+		if bw+2 <= w && bh+2 <= h {
+			return l
+		}
+	}
+	return splashMinimal
+}
 
 // Animation timing
 const (
 	splashFPS          = 60                      // Spring simulation / frame rate
 	splashTickInterval = time.Second / splashFPS // ~16ms per frame
-	splashHoldDuration = 700 * time.Millisecond  // Hold after the logo settles
-	dropStartOffset    = 9.0                     // Rows the logo falls from before settling
+	splashHoldDuration = 500 * time.Millisecond  // Hold after the reveal completes
 )
 
-// Spring tuning. angularFrequency controls speed; dampingRatio < 1 overshoots
-// (bouncy), == 1 is a smooth critically-damped settle.
+// Spring tuning. Both springs are critically damped: monotonic, never overshoot.
 const (
-	revealFrequency  = 8.0  // Left-to-right reveal speed
-	revealDamping    = 1.0  // Critically damped — monotonic, never un-reveals
-	dropFrequency    = 7.0  // Entrance drop speed
-	dropDamping      = 0.45 // Under-damped — gives the logo a bounce as it lands
+	revealFrequency  = 7.0  // Left-to-right reveal speed
+	revealDamping    = 1.0  // Critically damped
 	taglineFrequency = 10.0 // Tagline fade-in speed
 	taglineDamping   = 1.0
 )
@@ -60,23 +179,15 @@ type animationTickMsg time.Time
 
 // splashModel holds the spring-based animation state for the startup splash.
 type splashModel struct {
-	logoLines  []string
-	totalCols  int
-	logoHeight int
-	width      int
-	height     int
+	width  int
+	height int
 
-	// reveal: 0 → 1, drives how many columns are visible.
+	// reveal: 0 -> 1, drives how many columns of the mark are visible.
 	revealSpring harmonica.Spring
 	revealPos    float64
 	revealVel    float64
 
-	// drop: starts at dropStartOffset, springs to 0 — vertical entrance.
-	dropSpring harmonica.Spring
-	dropPos    float64
-	dropVel    float64
-
-	// tagline: 0 → 1, drives the tagline fade-in once reveal is nearly done.
+	// tagline: 0 -> 1, drives the fade-in once the reveal is nearly done.
 	taglineSpring harmonica.Spring
 	taglinePos    float64
 	taglineVel    float64
@@ -86,24 +197,10 @@ type splashModel struct {
 
 // newSplashModel creates a fresh splash animation model.
 func newSplashModel() *splashModel {
-	lines := strings.Split(gaiaLogoLarge, "\n")
-	maxCols := 0
-	for _, line := range lines {
-		runeCount := len([]rune(line))
-		if runeCount > maxCols {
-			maxCols = runeCount
-		}
-	}
-
 	dt := harmonica.FPS(splashFPS)
 	return &splashModel{
-		logoLines:     lines,
-		totalCols:     maxCols,
-		logoHeight:    len(lines),
 		revealSpring:  harmonica.NewSpring(dt, revealFrequency, revealDamping),
-		dropSpring:    harmonica.NewSpring(dt, dropFrequency, dropDamping),
 		taglineSpring: harmonica.NewSpring(dt, taglineFrequency, taglineDamping),
-		dropPos:       dropStartOffset,
 	}
 }
 
@@ -123,16 +220,13 @@ func (s *splashModel) Init() tea.Cmd {
 // Returns true when the animation has settled and the app should transition.
 func (s *splashModel) Update() (bool, tea.Cmd) {
 	s.revealPos, s.revealVel = s.revealSpring.Update(s.revealPos, s.revealVel, 1.0)
-	s.dropPos, s.dropVel = s.dropSpring.Update(s.dropPos, s.dropVel, 0.0)
 
-	// The tagline only starts springing in once the logo is mostly revealed.
+	// The tagline only starts fading in once the mark is mostly revealed.
 	if s.revealPos > 0.85 {
 		s.taglinePos, s.taglineVel = s.taglineSpring.Update(s.taglinePos, s.taglineVel, 1.0)
 	}
 
-	revealed := s.revealPos >= 0.999
-	dropSettled := math.Abs(s.dropPos) < 0.02 && math.Abs(s.dropVel) < 0.02
-	if revealed && dropSettled {
+	if s.revealPos >= 0.999 {
 		s.holdElapsed += splashTickInterval
 		if s.holdElapsed >= splashHoldDuration {
 			return true, nil // Animation complete
@@ -144,76 +238,64 @@ func (s *splashModel) Update() (bool, tea.Cmd) {
 
 // View renders the current animation frame.
 func (s *splashModel) View() string {
-	// Color gradient: earthy green → teal across columns.
-	colorStart := [3]float64{16, 185, 129} // #10B981
-	colorEnd := [3]float64{20, 184, 166}   // #14B8A6
+	block := s.renderBlock(splashLayoutFor(s.width, s.height))
 
-	revealCol := int(math.Round(s.revealPos * float64(s.totalCols)))
-	if revealCol < 0 {
-		revealCol = 0
-	}
-	if revealCol > s.totalCols {
-		revealCol = s.totalCols
-	}
-
-	var renderedLines []string
-	for _, line := range s.logoLines {
-		runes := []rune(line)
-		var builder strings.Builder
-		for i, r := range runes {
-			if i >= revealCol {
-				builder.WriteRune(' ') // Not yet revealed
-				continue
-			}
-			// Gradient position across the full width.
-			t := 0.0
-			if s.totalCols > 1 {
-				t = float64(i) / float64(s.totalCols-1)
-			}
-			cr := colorStart[0] + t*(colorEnd[0]-colorStart[0])
-			cg := colorStart[1] + t*(colorEnd[1]-colorStart[1])
-			cb := colorStart[2] + t*(colorEnd[2]-colorStart[2])
-
-			color := lipgloss.Color(sprintf("#%02x%02x%02x", int(cr), int(cg), int(cb)))
-			styled := lipgloss.NewStyle().
-				Foreground(color).
-				Bold(true).
-				Render(string(r))
-			builder.WriteString(styled)
-		}
-		renderedLines = append(renderedLines, builder.String())
-	}
-
-	block := strings.Join(renderedLines, "\n")
-
-	// Tagline fades in (dim → light grey) once the logo is fully revealed.
-	if revealCol >= s.totalCols && s.taglinePos > 0.01 {
-		tg := clamp01(s.taglinePos)
-		const dim, lit = 0x33, 0x9c // grey ramp endpoints
-		v := dim + int(math.Round(tg*float64(lit-dim)))
-		taglineStyled := lipgloss.NewStyle().
-			Foreground(lipgloss.Color(sprintf("#%02x%02x%02x", v, v, v))).
-			Italic(true).
-			Render(splashTagline)
-		block += "\n\n" + taglineStyled
-	}
-
-	// Before the first WindowSizeMsg we have no viewport; center via Place.
+	// Before the first WindowSizeMsg we have no viewport.
 	if s.width <= 0 || s.height <= 0 {
 		return block
 	}
 
-	// Vertical placement: center the block, then offset by the (springing) drop
-	// so the logo falls into place and bounces slightly as it lands.
-	contentHeight := lipgloss.Height(block)
-	drop := int(math.Round(s.dropPos))
-	topPad := (s.height-contentHeight)/2 + drop
-	if topPad < 0 {
-		topPad = 0
-	}
+	placed := lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, block)
+	return lipgloss.NewStyle().MaxWidth(s.width).MaxHeight(s.height).Render(placed)
+}
 
-	centered := lipgloss.PlaceHorizontal(s.width, lipgloss.Center, block)
-	return strings.Repeat("\n", topPad) + centered
+// renderBlock draws the block for a layout at the current animation state.
+func (s *splashModel) renderBlock(l splashLayout) string {
+	rows := splashBlockRows(l)
+	markRows := len(splashMarkRows(l))
+	blockWidth, _ := splashBlockSize(l)
+	revealCol := int(math.Round(clamp01(s.revealPos) * float64(blockWidth)))
+
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		switch {
+		case i < markRows:
+			out[i] = revealRow(row, revealCol, blockWidth)
+		case strings.TrimSpace(row) == "":
+			out[i] = row
+		default:
+			// markRows+1 is the tagline (after the blank spacer row).
+			out[i] = s.fadedRow(row, i == markRows+1)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// revealRow draws the first revealCol columns of row in the brand gradient and
+// blanks the rest.
+func revealRow(row string, revealCol, totalCols int) string {
+	var b strings.Builder
+	for i, r := range []rune(row) {
+		if i >= revealCol || r == ' ' {
+			b.WriteRune(' ')
+			continue
+		}
+		t := 0.0
+		if totalCols > 1 {
+			t = float64(i) / float64(totalCols-1)
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(gradientColor(t)).Bold(true).Render(string(r)))
+	}
+	return b.String()
+}
+
+// fadedRow draws a caption row fading in from the background colour. Until the
+// fade starts it is blank so the block never changes size.
+func (s *splashModel) fadedRow(row string, italic bool) string {
+	if s.taglinePos <= 0.01 {
+		return strings.Repeat(" ", lipgloss.Width(row))
+	}
+	return lipgloss.NewStyle().Foreground(fadeColor(s.taglinePos)).Italic(italic).Render(row)
 }
 
 // clamp01 constrains v to the [0, 1] range.
@@ -225,15 +307,4 @@ func clamp01(v float64) float64 {
 		return 1
 	}
 	return v
-}
-
-// sprintf is a local helper to avoid importing fmt just for color formatting.
-func sprintf(format string, a ...interface{}) string {
-	// Simple hex color formatter
-	if format == "#%02x%02x%02x" && len(a) == 3 {
-		r, g, b := a[0].(int), a[1].(int), a[2].(int)
-		const hex = "0123456789abcdef"
-		return "#" + string([]byte{hex[r/16], hex[r%16], hex[g/16], hex[g%16], hex[b/16], hex[b%16]})
-	}
-	return ""
 }

@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"math"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 // theme.go is the only file in package tui allowed to construct colours.
 // Every other file references the semantic tokens below, so the whole TUI can
@@ -46,3 +50,81 @@ var (
 	colorWarningSurface = lipgloss.AdaptiveColor{Dark: "#78350F", Light: "#FEF3C7"}
 	colorDangerSurface  = lipgloss.AdaptiveColor{Dark: "#7F1D1D", Light: "#FEE2E2"}
 )
+
+// gradientColor blends colorBrand into colorBrandAlt; t is clamped to [0, 1].
+// Light and Dark values are blended separately so the result stays legible on
+// either terminal background.
+func gradientColor(t float64) lipgloss.AdaptiveColor {
+	return blendAdaptive(colorBrand, colorBrandAlt, t)
+}
+
+// fadeColor blends colorSurfaceAlt into colorTextMuted, for text that fades in
+// from the background; t is clamped to [0, 1].
+func fadeColor(t float64) lipgloss.AdaptiveColor {
+	return blendAdaptive(colorSurfaceAlt, colorTextMuted, t)
+}
+
+func blendAdaptive(a, b lipgloss.AdaptiveColor, t float64) lipgloss.AdaptiveColor {
+	t = clamp01(t)
+	return lipgloss.AdaptiveColor{
+		Light: blendHex(a.Light, b.Light, t),
+		Dark:  blendHex(a.Dark, b.Dark, t),
+	}
+}
+
+// blendHex linearly interpolates two "#RRGGBB" colours in RGB space. The
+// endpoints are returned verbatim so t=0 and t=1 reproduce the palette tokens.
+func blendHex(a, b string, t float64) string {
+	if t <= 0 {
+		return a
+	}
+	if t >= 1 {
+		return b
+	}
+	ar, ag, ab, okA := parseHex(a)
+	br, bg, bb, okB := parseHex(b)
+	if !okA || !okB {
+		return a
+	}
+	mix := func(x, y int) int { return int(math.Round(float64(x) + float64(y-x)*t)) }
+	return formatHex(mix(ar, br), mix(ag, bg), mix(ab, bb))
+}
+
+// parseHex reads a "#RRGGBB" string.
+func parseHex(s string) (r, g, b int, ok bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return 0, 0, 0, false
+	}
+	var v [3]int
+	for i := 0; i < 3; i++ {
+		hi, okHi := hexDigit(s[1+2*i])
+		lo, okLo := hexDigit(s[2+2*i])
+		if !okHi || !okLo {
+			return 0, 0, 0, false
+		}
+		v[i] = hi<<4 | lo
+	}
+	return v[0], v[1], v[2], true
+}
+
+func hexDigit(c byte) (int, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0'), true
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10, true
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10, true
+	}
+	return 0, false
+}
+
+func formatHex(r, g, b int) string {
+	const digits = "0123456789ABCDEF"
+	clamp := func(v int) int { return min(max(v, 0), 255) }
+	r, g, b = clamp(r), clamp(g), clamp(b)
+	return string([]byte{'#',
+		digits[r>>4], digits[r&15],
+		digits[g>>4], digits[g&15],
+		digits[b>>4], digits[b&15]})
+}

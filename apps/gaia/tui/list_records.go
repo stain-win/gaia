@@ -161,7 +161,7 @@ func (m *inspectorModel) Init() tea.Cmd {
 
 func (m *inspectorModel) updateFocusStates() {
 	if m.focusedPane == clientsPane {
-		m.cDelegate.Styles.SelectedTitle = m.cDelegate.Styles.SelectedTitle.Foreground(lipgloss.Color("#FF79C6")).BorderForeground(lipgloss.Color("#FF79C6"))
+		m.cDelegate.Styles.SelectedTitle = m.cDelegate.Styles.SelectedTitle.Foreground(colorAccent).BorderForeground(colorAccent)
 	} else {
 		m.cDelegate.Styles.SelectedTitle = m.cDelegate.Styles.SelectedTitle.Foreground(colorTextMuted).BorderForeground(colorTextMuted)
 	}
@@ -355,7 +355,7 @@ func (m *inspectorModel) startEditing() (*inspectorModel, tea.Cmd) {
 		Title(fmt.Sprintf("New value for %s", m.editKey)).
 		Value(&m.editValue).Key("value")
 
-	m.editForm = huh.NewForm(huh.NewGroup(input)).WithTheme(huh.ThemeBase())
+	m.editForm = huh.NewForm(huh.NewGroup(input)).WithTheme(formTheme())
 	return m, m.editForm.Init()
 }
 
@@ -426,7 +426,7 @@ func (m *inspectorModel) startDeleting() (*inspectorModel, tea.Cmd) {
 				Negative("No, cancel").
 				Value(&confirmed),
 		),
-	).WithTheme(huh.ThemeBase())
+	).WithTheme(formTheme())
 	return m, m.deleteForm.Init()
 }
 
