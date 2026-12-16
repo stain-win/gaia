@@ -7,6 +7,8 @@ description: "Start Gaia in unsafe dev mode (auto-init + auto-unlock)"
 
 Start Gaia in unsafe dev mode (auto-init + auto-unlock)
 
+Available since: v0.0.1-rc.13
+
 > [!WARNING]
 >
 > **Local development only — not for production.** `gaia dev` is for unsafe local development mode only; do not use it against a production daemon.
@@ -22,6 +24,12 @@ Start Gaia in unsafe dev mode (auto-init + auto-unlock)
 | `--dir` |  | Working directory for dev mode (default: ./gaia-dev) |
 | `--passphrase` |  | Master passphrase (or set GAIA\_PASSPHRASE env var) |
 | `--seed` |  | Path to a YAML file with secrets to seed on startup |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

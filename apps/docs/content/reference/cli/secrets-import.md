@@ -7,6 +7,8 @@ description: "Bulk import secrets from a JSON file"
 
 Bulk import secrets from a JSON file
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia secrets import [json-file-path] [flags]`
@@ -16,6 +18,12 @@ Bulk import secrets from a JSON file
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--overwrite` | `false` | Overwrite existing secrets with values from the file |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

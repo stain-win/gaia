@@ -169,16 +169,18 @@ func readTree(t *testing.T, dir string) map[string][]byte {
 	return out
 }
 
-func liveInputs(docsDir string) Inputs {
+func liveInputs(t *testing.T, docsDir string) Inputs {
+	t.Helper()
+	installCommittedSince(t, docsDir)
 	return Inputs{Root: cmd.RootCommand(), ProtoDir: "", DocsDir: docsDir}
 }
 
 func TestGenerate_Deterministic(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
-	if err := Generate(liveInputs(a)); err != nil {
+	if err := Generate(liveInputs(t, a)); err != nil {
 		t.Fatalf("Generate(a): %v", err)
 	}
-	if err := Generate(liveInputs(b)); err != nil {
+	if err := Generate(liveInputs(t, b)); err != nil {
 		t.Fatalf("Generate(b): %v", err)
 	}
 	ta, tb := readTree(t, a), readTree(t, b)
@@ -199,7 +201,7 @@ func TestGenerate_Deterministic(t *testing.T) {
 		}
 	}
 	// Running again over an already-generated tree must not change it either.
-	if err := Generate(liveInputs(a)); err != nil {
+	if err := Generate(liveInputs(t, a)); err != nil {
 		t.Fatalf("Generate(a, again): %v", err)
 	}
 	for p, ca := range readTree(t, a) {
@@ -211,7 +213,7 @@ func TestGenerate_Deterministic(t *testing.T) {
 
 func TestGenerate_Encoding(t *testing.T) {
 	dir := t.TempDir()
-	if err := Generate(liveInputs(dir)); err != nil {
+	if err := Generate(liveInputs(t, dir)); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	tree := readTree(t, dir)
@@ -306,7 +308,7 @@ func stripCode(body string) string {
 // frontmatter, every "<", ">", "{" and "}" must be backslash-escaped (T-02-01).
 func TestGenerate_NoRawMarkup(t *testing.T) {
 	dir := t.TempDir()
-	if err := Generate(liveInputs(dir)); err != nil {
+	if err := Generate(liveInputs(t, dir)); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	for p, c := range readTree(t, dir) {
@@ -361,7 +363,7 @@ func TestGenerate_WipesOwnedPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Generate(liveInputs(dir)); err != nil {
+	if err := Generate(liveInputs(t, dir)); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -482,7 +484,7 @@ func TestCLISection_SkipsHiddenAndAutoCommands(t *testing.T) {
 	completion := &cobra.Command{Use: "completion", Short: "completion", Run: func(*cobra.Command, []string) {}}
 	root.AddCommand(visible, hidden, help, completion)
 
-	files, err := cliSection{}.Render(Inputs{Root: root})
+	files, err := cliSection{}.Render(Inputs{Root: root, DocsDir: writeSince(t, "gaia", "v0.0.1-alpha", "gaia visible", "v0.0.1-alpha")})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -504,7 +506,8 @@ func TestCLISection_SlugCollision(t *testing.T) {
 	a.AddCommand(&cobra.Command{Use: "b", Short: "child", Run: func(*cobra.Command, []string) {}})
 	root.AddCommand(ab, a)
 
-	_, err := cliSection{}.Render(Inputs{Root: root})
+	since := writeSince(t, "gaia", "v0.0.1-alpha", "gaia a-b", "v0.0.1-alpha", "gaia a", "v0.0.1-alpha", "gaia a b", "v0.0.1-alpha")
+	_, err := cliSection{}.Render(Inputs{Root: root, DocsDir: since})
 	if err == nil {
 		t.Fatal("slug collision was accepted")
 	}
@@ -517,7 +520,7 @@ func TestCLISection_SlugCollision(t *testing.T) {
 
 func TestCLISection_RequiresShort(t *testing.T) {
 	root := &cobra.Command{Use: "gaia"}
-	if _, err := (cliSection{}).Render(Inputs{Root: root}); err == nil {
+	if _, err := (cliSection{}).Render(Inputs{Root: root, DocsDir: writeSince(t, "gaia", "v0.0.1-alpha")}); err == nil {
 		t.Error("a command without a Short description was accepted")
 	}
 }
@@ -527,7 +530,7 @@ func TestCLISection_RequiresShort(t *testing.T) {
 // no temp output directory.
 func TestGenerate_NoMachinePaths(t *testing.T) {
 	dir := t.TempDir()
-	if err := Generate(liveInputs(dir)); err != nil {
+	if err := Generate(liveInputs(t, dir)); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 

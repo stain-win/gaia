@@ -7,9 +7,17 @@ description: "Print the version of Gaia"
 
 Print the version of Gaia
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia version [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

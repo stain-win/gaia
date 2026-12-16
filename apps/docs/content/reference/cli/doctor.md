@@ -7,6 +7,8 @@ description: "Diagnose whether Gaia is correctly set up and reachable"
 
 Diagnose whether Gaia is correctly set up and reachable
 
+Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
+
 ## Usage
 
 `gaia doctor [flags]`
@@ -17,6 +19,12 @@ Diagnose whether Gaia is correctly set up and reachable
 | --- | --- | --- |
 | `--client` |  | Diagnose this client's policy access instead of the caller's own configured identity |
 | `--json` | `false` | Emit machine-readable JSON output: \{results: \[\{id, status, message, remediation: \{command, docs\_url\}\}\]\} |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

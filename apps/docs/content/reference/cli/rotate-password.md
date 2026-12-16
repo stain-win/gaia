@@ -7,6 +7,8 @@ description: "Rotate the master passphrase"
 
 Rotate the master passphrase
 
+Available since: v0.0.1-rc.10
+
 > [!WARNING]
 >
 > **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
@@ -22,6 +24,12 @@ Rotate the master passphrase
 | `--dir` |  | Working directory of the unsafe dev daemon to target (default: ./gaia-dev; requires --unsafe) |
 | `--passphrase-file` |  | Path to a file holding the current master passphrase (or set GAIA\_PASSPHRASE\_FILE) |
 | `--unsafe` | `false` | Target an unsafe local dev daemon (relaxes new-passphrase strength validation to match the daemon's own bypass) |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

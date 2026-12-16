@@ -7,6 +7,8 @@ description: "Start the Gaia daemon"
 
 Start the Gaia daemon
 
+Available since: v0.0.1-alpha
+
 > [!WARNING]
 >
 > **Local development only — not for production.** The flags `--dir`, `--ephemeral` and `--unsafe` are for unsafe local development mode only; do not use them against a production daemon.
@@ -27,6 +29,12 @@ Start the Gaia daemon
 | `--port`, `-p` |  | The gRPC bind address: a bare port (e.g. 50078, binds ALL interfaces) or a host:port pair (e.g. 127.0.0.1:50078) |
 | `--unsafe` | `false` | Run in unsafe local dev mode (relaxed passphrase, local directory) |
 
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
+
 ## Details
 
 ```text
@@ -44,7 +52,7 @@ intervenes.
 Configuration values can be overridden from the config file using flags.
 For example:
   gaia start --db-file /var/lib/gaia/data.db
-  gaia start --grpc-port :60051
+  gaia start --port :60051
 
 Use this when: running the daemon for real — a service manager (systemd,
 launchd, Docker, Kubernetes) supervises the process in the foreground. By

@@ -7,6 +7,8 @@ description: "Generate all necessary mTLS certificates (CA, server, client)"
 
 Generate all necessary mTLS certificates (CA, server, client)
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia certs generate [flags]`
@@ -18,6 +20,13 @@ Generate all necessary mTLS certificates (CA, server, client)
 | `--ca-name` | `Gaia Root CA` | The Common Name for the Root CA |
 | `--client-name` | `gaia_client` | The Common Name for the CLI client certificate |
 | `--server-name` | `localhost` | The Common Name for the server certificate |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
+| `--output-dir`, `-o` |  | Override the certificates directory from config |
 
 ## Details
 

@@ -7,6 +7,8 @@ description: "Create a new client certificate signed by the CA"
 
 Create a new client certificate signed by the CA
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia certs create-client [client-name] [flags]`
@@ -16,6 +18,13 @@ Create a new client certificate signed by the CA
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--admin` | `false` | Mark the certificate as an administrative certificate authorized for the GaiaAdmin service |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
+| `--output-dir`, `-o` |  | Override the certificates directory from config |
 
 ## Details
 

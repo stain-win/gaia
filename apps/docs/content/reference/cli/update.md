@@ -7,6 +7,8 @@ description: "Check for Gaia updates"
 
 Check for Gaia updates
 
+Available since: v0.0.1-rc.9
+
 ## Usage
 
 `gaia update [flags]`
@@ -19,6 +21,12 @@ Check for Gaia updates
 | `--install` | `false` | download, verify, and install the latest release |
 | `--skip-signature` | `false` | skip sigstore signature verification of the release (NOT recommended) |
 | `--yes` | `false` | skip confirmation prompts |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

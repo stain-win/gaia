@@ -7,6 +7,8 @@ description: "Register a new client and receive a complete mTLS credential bundl
 
 Register a new client and receive a complete mTLS credential bundle
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia clients register [name] [flags]`
@@ -19,6 +21,12 @@ Register a new client and receive a complete mTLS credential bundle
 | `--json` | `false` | Emit machine-readable JSON output: \{client\_name, ca\_path, cert\_path, key\_path\} |
 | `--output-dir`, `-o` | `./certs` | Output directory for the new client credential bundle (ca.crt, \<name\>.crt, \<name\>.key) |
 | `--policy` |  | Apply this policy JSON file to the client in the same call |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

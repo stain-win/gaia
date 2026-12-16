@@ -7,9 +7,17 @@ description: "Validate a policy file"
 
 Validate a policy file
 
+Available since: v0.0.1-rc.6
+
 ## Usage
 
 `gaia policy validate <policy-file> [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

@@ -7,9 +7,17 @@ description: "Inspect Gaia's configuration"
 
 Inspect Gaia's configuration
 
+Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
+
 ## Usage
 
 `gaia config [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Subcommands
 

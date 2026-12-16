@@ -7,6 +7,8 @@ description: "Execute a command with Gaia secrets injected as environment variab
 
 Execute a command with Gaia secrets injected as environment variables
 
+Available since: v0.0.1-rc.7
+
 ## Usage
 
 `gaia exec -- <command> [args...] [flags]`
@@ -19,6 +21,12 @@ Execute a command with Gaia secrets injected as environment variables
 | `--dry-run` | `false` | Preview injected variable names without running the command |
 | `--namespace`, `-n` |  | Only inject secrets from this namespace |
 | `--strip-prefix` | `false` | Remove the GAIA\_ prefix from variable names |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

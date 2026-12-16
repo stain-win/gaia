@@ -7,9 +7,17 @@ description: "Lock the Gaia daemon"
 
 Lock the Gaia daemon
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia lock [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

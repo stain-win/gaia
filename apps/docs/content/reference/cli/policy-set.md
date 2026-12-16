@@ -7,9 +7,17 @@ description: "Set policy for a client from a JSON file"
 
 Set policy for a client from a JSON file
 
+Available since: v0.0.1-rc.6
+
 ## Usage
 
 `gaia policy set <client-name> <policy-file> [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

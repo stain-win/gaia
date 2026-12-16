@@ -3,11 +3,15 @@ package docgen
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"gopkg.in/yaml.v3"
 
 	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 )
@@ -30,6 +34,14 @@ func (cliSection) Render(in Inputs) ([]File, error) {
 	}
 	prepareTree(in.Root)
 
+	if err := validateFlagMentions(in.Root); err != nil {
+		return nil, err
+	}
+	since, err := loadSince(in.DocsDir, in.Root)
+	if err != nil {
+		return nil, err
+	}
+
 	var files []File
 	bySlug := map[string]string{} // slug -> command path
 	var walk func(c *cobra.Command) error
@@ -40,7 +52,7 @@ func (cliSection) Render(in Inputs) ([]File, error) {
 		}
 		bySlug[slug] = c.CommandPath()
 
-		page, err := renderCLIPage(c)
+		page, err := renderCLIPage(c, since[c.CommandPath()])
 		if err != nil {
 			return fmt.Errorf("command %q: %w", c.CommandPath(), err)
 		}
@@ -137,7 +149,55 @@ func cliFlags(c *cobra.Command) []*pflag.Flag {
 	return out
 }
 
-func renderCLIPage(c *cobra.Command) (string, error) {
+// cliInheritedFlags returns the documented flags c inherits from its ancestors'
+// persistent flag sets, sorted by name. Hidden flags and the auto-added --help
+// are skipped, as in cliFlags.
+func cliInheritedFlags(c *cobra.Command) []*pflag.Flag {
+	var out []*pflag.Flag
+	c.InheritedFlags().VisitAll(func(f *pflag.Flag) {
+		if !f.Hidden && f.Name != "help" {
+			out = append(out, f)
+		}
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// writeFlagTable writes a heading and the Flag/Default/Description table for
+// flags. It writes nothing when flags is empty: a heading with no rows is never
+// rendered.
+func writeFlagTable(b *strings.Builder, heading string, flags []*pflag.Flag) {
+	if len(flags) == 0 {
+		return
+	}
+	b.WriteString("\n## " + heading + "\n\n")
+	b.WriteString(TableRow("Flag", "Default", "Description"))
+	b.WriteString(TableRow("---", "---", "---"))
+	for _, f := range flags {
+		name := CodeSpanCell("--" + f.Name)
+		if f.Shorthand != "" {
+			name += ", " + CodeSpanCell("-"+f.Shorthand)
+		}
+		def := ""
+		if f.DefValue != "" {
+			def = CodeSpanCell(f.DefValue)
+		}
+		b.WriteString(TableRow(name, def, EscapeInline(f.Usage)))
+	}
+}
+
+// sinceLine is the paragraph that states when a command first shipped: the
+// release tag, or for the literal "unreleased" a sentence that tells a reader
+// with an older binary why the command may be missing. The tag has been
+// checked against sinceTagPattern, so it needs no escaping.
+func sinceLine(since string) string {
+	if since == sinceUnreleased {
+		return "Not yet in a tagged release \u2014 if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`."
+	}
+	return "Available since: " + since
+}
+
+func renderCLIPage(c *cobra.Command, since string) (string, error) {
 	title := c.CommandPath()
 	fm, err := Frontmatter(title, c.Short)
 	if err != nil {
@@ -148,6 +208,7 @@ func renderCLIPage(c *cobra.Command) (string, error) {
 	b.WriteString(fm)
 	b.WriteString("\n# " + EscapeInline(title) + "\n\n")
 	b.WriteString(EscapeInline(c.Short) + "\n\n")
+	b.WriteString(sinceLine(since) + "\n\n")
 
 	if sentence := devOnlySentence(c); sentence != "" {
 		b.WriteString(devOnlyMarker(sentence) + "\n")
@@ -156,22 +217,8 @@ func renderCLIPage(c *cobra.Command) (string, error) {
 	b.WriteString("## Usage\n\n")
 	b.WriteString(CodeSpan(c.UseLine()) + "\n")
 
-	if flags := cliFlags(c); len(flags) > 0 {
-		b.WriteString("\n## Flags\n\n")
-		b.WriteString(TableRow("Flag", "Default", "Description"))
-		b.WriteString(TableRow("---", "---", "---"))
-		for _, f := range flags {
-			name := CodeSpanCell("--" + f.Name)
-			if f.Shorthand != "" {
-				name += ", " + CodeSpanCell("-"+f.Shorthand)
-			}
-			def := ""
-			if f.DefValue != "" {
-				def = CodeSpanCell(f.DefValue)
-			}
-			b.WriteString(TableRow(name, def, EscapeInline(f.Usage)))
-		}
-	}
+	writeFlagTable(&b, "Flags", cliFlags(c))
+	writeFlagTable(&b, "Inherited flags", cliInheritedFlags(c))
 
 	if kids := cliChildren(c); len(kids) > 0 {
 		b.WriteString("\n## Subcommands\n\n")
@@ -189,6 +236,125 @@ func renderCLIPage(c *cobra.Command) (string, error) {
 		b.WriteString(FencedBlock("text", c.Long))
 	}
 	return b.String(), nil
+}
+
+// sinceUnreleased is the since value for a command that is in no tagged
+// release yet.
+const sinceUnreleased = "unreleased"
+
+// sinceTagPattern is what a since value must match besides sinceUnreleased: a
+// release tag such as v0.0.1-rc.7.
+var sinceTagPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$`)
+
+// sinceFile is the since table, relative to Inputs.DocsDir.
+const sinceFile = "data/since.yaml"
+
+// loadSince reads the since table (D-17) and checks it against the documented
+// commands under root: every command has exactly one entry, every entry names a
+// command that has a page, and every value is a release tag or "unreleased".
+// Each failure names the key. Errors are reported in sorted order so the
+// message does not depend on map iteration.
+func loadSince(docsDir string, root *cobra.Command) (map[string]string, error) {
+	raw, err := os.ReadFile(filepath.Join(docsDir, filepath.FromSlash(sinceFile)))
+	if err != nil {
+		return nil, fmt.Errorf("read since table %s: %w", sinceFile, err)
+	}
+	var table map[string]string
+	if err := yaml.Unmarshal(raw, &table); err != nil {
+		return nil, fmt.Errorf("parse since table %s: %w", sinceFile, err)
+	}
+
+	paths := map[string]bool{}
+	var collect func(c *cobra.Command)
+	collect = func(c *cobra.Command) {
+		paths[c.CommandPath()] = true
+		for _, child := range cliChildren(c) {
+			collect(child)
+		}
+	}
+	collect(root)
+
+	keys := make([]string, 0, len(table))
+	for k := range table {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !paths[k] {
+			return nil, fmt.Errorf("since table %s: entry %q names a command that is not in the command tree", sinceFile, k)
+		}
+		if v := table[k]; v != sinceUnreleased && !sinceTagPattern.MatchString(v) {
+			return nil, fmt.Errorf("since table %s: entry %q has value %q, which is neither a release tag like v0.0.1-rc.7 nor %q", sinceFile, k, v, sinceUnreleased)
+		}
+	}
+	missing := make([]string, 0)
+	for p := range paths {
+		if _, ok := table[p]; !ok {
+			missing = append(missing, p)
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("since table %s: command %q has no entry", sinceFile, missing[0])
+	}
+	return table, nil
+}
+
+// validateFlagMentions fails when any Short, Long or flag usage text in the
+// tree mentions a --flag that no command defines (T-02-12): published
+// reference must not cite flags the binary lacks. Mentions are found only by
+// docmeta.FlagMentions, the function the cmd test also uses, so the two checks
+// apply one rule. There is no allow-list.
+func validateFlagMentions(root *cobra.Command) error {
+	known := map[string]bool{"help": true}
+	var collect func(c *cobra.Command)
+	collect = func(c *cobra.Command) {
+		add := func(f *pflag.Flag) { known[f.Name] = true }
+		c.Flags().VisitAll(add)
+		c.PersistentFlags().VisitAll(add)
+		for _, child := range c.Commands() {
+			collect(child)
+		}
+	}
+	collect(root)
+
+	check := func(c *cobra.Command, field, text string) error {
+		for _, name := range docmeta.FlagMentions(text) {
+			if !known[name] {
+				return fmt.Errorf("command %q: %s mentions --%s, which no command defines", c.CommandPath(), field, name)
+			}
+		}
+		return nil
+	}
+	var walk func(c *cobra.Command) error
+	walk = func(c *cobra.Command) error {
+		if err := check(c, "Short", c.Short); err != nil {
+			return err
+		}
+		if err := check(c, "Long", c.Long); err != nil {
+			return err
+		}
+		var ferr error
+		visit := func(f *pflag.Flag) {
+			if ferr == nil {
+				ferr = check(c, "usage of flag --"+f.Name, f.Usage)
+			}
+		}
+		c.Flags().VisitAll(visit)
+		c.PersistentFlags().VisitAll(visit)
+		if ferr != nil {
+			return ferr
+		}
+		children := append([]*cobra.Command(nil), c.Commands()...)
+		sort.Slice(children, func(i, j int) bool { return children[i].Name() < children[j].Name() })
+		for _, child := range children {
+			if err := walk(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(root)
 }
 
 // devOnlyAlertOpener is the GitHub-alert opener of the dev-only marker

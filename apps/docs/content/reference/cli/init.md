@@ -7,6 +7,8 @@ description: "Initialize Gaia secure storage"
 
 Initialize Gaia secure storage
 
+Available since: v0.0.1-alpha
+
 > [!WARNING]
 >
 > **Local development only — not for production.** The flag `--unsafe` is for unsafe local development mode only; do not use it against a production daemon.
@@ -25,6 +27,12 @@ Initialize Gaia secure storage
 | `--passphrase-file` |  | Path to a file holding the master passphrase (or set GAIA\_PASSPHRASE\_FILE) |
 | `--skip-certs` | `false` | Skip certificate generation entirely |
 | `--unsafe` | `false` | Initialize in unsafe local dev mode (relaxed passphrase) |
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Details
 

@@ -7,9 +7,17 @@ description: "Manage Gaia clients and their certificates"
 
 Manage Gaia clients and their certificates
 
+Available since: v0.0.1-alpha
+
 ## Usage
 
 `gaia clients [flags]`
+
+## Inherited flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config`, `-c` |  | config file path (default: searches standard locations) |
 
 ## Subcommands
 
