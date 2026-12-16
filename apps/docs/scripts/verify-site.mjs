@@ -4,11 +4,13 @@
 // Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
 // final `verify-site: <n> checks, <m> failed`. Exit 0 all passed, 1 any
 // failed, 2 bad usage.
+import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
+import { parseRedirects, twinOf } from './lib/redirects.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI_PAGE = '/reference/cli/clients-register'
@@ -181,6 +183,34 @@ async function main() {
       }
       return undefined
     })
+  }
+
+  // Every redirects.txt entry is a 301 with exactly the expected Location, for
+  // the page, its .md twin and the trailing-slash form. Requests are raw and never
+  // followed: a Location is compared as text, no other host is ever contacted.
+  let redirectsText = ''
+  try {
+    redirectsText = await readFile(path.join(appDir, 'redirects.txt'), 'utf8')
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  const redirects = parseRedirects(redirectsText)
+  if (redirects.errors.length > 0) {
+    record('redirects.txt is valid', false, redirects.errors.join('; '))
+  }
+  for (const { from, to } of redirects.entries) {
+    for (const [requested, want] of [
+      [from, to],
+      [twinOf(from), twinOf(to)],
+      [`${from}/`, from]
+    ]) {
+      await check(`GET ${requested} redirects 301 to ${want}`, async () => {
+        const res = await rawGet(base, requested)
+        if (res.status !== 301) return `status ${res.status}, want 301`
+        if (res.location !== want) return `Location ${JSON.stringify(res.location)}, want ${JSON.stringify(want)}`
+        return undefined
+      })
+    }
   }
 
   console.log(`verify-site: ${checks} checks, ${failed} failed`)

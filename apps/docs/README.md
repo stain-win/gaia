@@ -24,7 +24,8 @@ npm --prefix apps/docs run dev
 npm --prefix apps/docs test
 ```
 
-`npm run build` runs `next build --webpack` and then
+`npm run build` runs `next build --webpack`, then `scripts/check-urls.mjs` (the
+published-URL contract, see below), then
 `scripts/build-agent-surface.mjs`, which writes `out/<url>.md` for every page
 (root: `out/index.md`) and `out/llms.txt` from the same page list
 (`scripts/lib/pages.mjs`); the last build step, `scripts/gen-caddyfile.mjs`, writes
@@ -103,6 +104,48 @@ repository variable and fails the release when it is empty or malformed.
 | Check ids | `/troubleshooting/<dotted-id>` |
 | `.md` sibling | `<url>.md`; the root is `/index.md`; a section index such as `/reference/cli` is `/reference/cli.md` |
 | Build-time host variable | `DOCS_HOST` (never `GAIA_*`) |
+
+## The URL contract
+
+Published URLs are a contract: an agent or a shipped binary may have one
+hard-coded. Three committed files hold it, and `scripts/check-urls.mjs` enforces
+them on every `npm run build` (it runs right after `next build`):
+
+| File | Purpose |
+|------|---------|
+| `urls.manifest` | every published URL, sorted byte-wise, one per line; **append-only** |
+| `redirects.txt` | `<from> <to>` pairs served as 301 (page and its `.md` twin) |
+| `reserved-prefixes.txt` | prefixes later phases own (`/quickstart`, `/concepts`, `/deployment`, `/integrations`, `/mcp`, `/skills`); no page may use one |
+
+The build fails when a built page is missing from the manifest, when a manifest
+URL is neither a built page nor a redirect source, when a redirect target is not a
+built page (no dangling, chained or looping redirects), when a redirect source is
+also a live page, or when a page sits under a reserved prefix.
+
+### Adding a page
+
+Add the content, run `npm run build` (it fails, naming the new page), then run
+`npm run urls:update` and commit the new `urls.manifest` lines. `urls:update`
+only appends; it never removes a line.
+
+### Moving or removing a page
+
+1. Add a line `<old-url> <new-url>` to `redirects.txt`. The new URL must be a
+   built page; the `.md` twin is redirected automatically.
+2. Keep the old URL's line in `urls.manifest`. Never delete a manifest line.
+3. Run `npm run build`. It fails if the target is not a built page, if the source
+   is still a live page, or if the redirect chains onto another redirect.
+
+`npm run urls:check-base -- <git-ref>` (for example `origin/main`) additionally
+fails, naming the URL, when a line of the manifest at that ref is gone from the
+working copy. A base without a manifest passes with a notice.
+
+`redirects.txt` becomes Caddy configuration, so each line is validated before it
+is written: exactly two fields, each a literal same-site path of `[a-z0-9._/-]`
+starting with `/` (no scheme, `//`, `..`, backslash, `%`, `#`, `?`, quote,
+backtick, `$`, `{}` or whitespace, no trailing slash, no `.md` suffix). A bad line
+fails the build with its line number. Nothing from a request ever reaches a
+redirect's `Location`.
 
 ## Content rules
 
