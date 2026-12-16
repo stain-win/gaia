@@ -5,10 +5,10 @@ current_phase: 02
 current_phase_name: Docs Site & Drift-Proof Reference
 status: executing
 stopped_at: Phase 02 UI-SPEC approved
-last_updated: "2026-12-16T21:01:51.533Z"
+last_updated: "2026-12-16T22:19:21.901Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 02 execution started
-state_head: 94a5669d75c7bb4c6da9604447d911180ef1f792
+state_head: 17cb1261d488f3e88679de2364bf231d952cb2a2
 progress:
   total_phases: 8
   completed_phases: 1
@@ -101,6 +101,7 @@ See `.planning/todos/pending/`:
 | 4 | Close two content-gate bypasses in apps/docs: GFM parser parity and attribute checks on allowed components | 2026-12-16 | 2e42b94 | — |
 | 5 | Fix command injection through git tag names in the build and cross-build Makefile targets | 2026-12-16 | 04c621e | — |
 | 6 | Mark --dir on init, setup and rotate-password as dev-only in the CLI reference | 2026-12-16 | 94a5669 | — |
+| 7 | Remove prose backslash escapes from the agent .md copies | 2026-12-16 | 17cb126 | — |
 
 ## Deferred Items
 
