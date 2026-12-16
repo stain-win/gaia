@@ -42,7 +42,7 @@ Code changes in `apps/gaia/`, not documentation. These are the four places an un
 
 ### Agent Surface (AGENT)
 
-- [ ] **AGENT-01**: Every docs page has a flat-markdown sibling generated from the same source, so an agent fetching a URL gets clean content
+- [x] **AGENT-01**: Every docs page has a flat-markdown sibling generated from the same source, so an agent fetching a URL gets clean content
 - [ ] **AGENT-02**: `llms.txt` is published at the docs root and generated at build time from the same source as the site
 - [ ] **AGENT-03**: URL scheme is locked and redirects are in place, so a doc URL hardcoded in a skill keeps resolving after pages move
 - [ ] **AGENT-04**: The `consuming-gaia-secrets` skill is updated to teach the post-fix onboarding path, not the current friction-laden one
@@ -139,7 +139,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | ONBRD-05 | Phase 1 | Complete |
 | ONBRD-06 | Phase 1 | Complete |
 | ONBRD-07 | Phase 1 | Complete |
-| AGENT-01 | Phase 2 | Pending |
+| AGENT-01 | Phase 2 | Complete |
 | AGENT-02 | Phase 2 | Pending |
 | AGENT-03 | Phase 2 | Pending |
 | AGENT-04 | Phase 3 | Pending |
