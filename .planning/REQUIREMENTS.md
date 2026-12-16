@@ -9,7 +9,7 @@ Requirements for this milestone. Each maps to exactly one roadmap phase.
 
 ### Docs Site (DOCS)
 
-- [ ] **DOCS-01**: Docs site builds and serves from a self-hosted static export (`apps/docs`, Nextra 4.6.x on Next.js 16.1.x), with a URL/slug scheme locked before content migration
+- [x] **DOCS-01**: Docs site builds and serves from a self-hosted static export (`apps/docs`, Nextra 4.6.x on Next.js 16.1.x), with a URL/slug scheme locked before content migration
 - [ ] **DOCS-02**: Quickstart page takes a reader from zero to a successfully fetched secret using copy-exact commands, each stating its working directory explicitly
 - [ ] **DOCS-03**: Concepts page explains the client → namespace → record hierarchy, the locked/unlocked lifecycle, and the mTLS identity model
 - [ ] **DOCS-04**: Deployment guides exist for Docker Compose, systemd, and Ansible, and each one includes a working unlock path rather than stopping at "start the daemon"
@@ -26,7 +26,7 @@ Anti-drift mechanism. Anything mechanically derivable is generated, never hand-m
 - [x] **REF-01**: CLI reference is generated from the Cobra command tree
 - [x] **REF-02**: gRPC API reference is generated from `proto/gaia.proto` and `proto/gaia-client.proto`
 - [x] **REF-03**: Config reference is generated from the config struct, covering YAML fields, `GAIA_` env-var overrides, per-OS default paths, and flag-vs-config precedence
-- [ ] **REF-04**: CI regenerates all reference docs and fails the build when the committed output differs from a fresh regeneration
+- [x] **REF-04**: CI regenerates all reference docs and fails the build when the committed output differs from a fresh regeneration
 
 ### Onboarding (ONBRD)
 
@@ -43,8 +43,8 @@ Code changes in `apps/gaia/`, not documentation. These are the four places an un
 ### Agent Surface (AGENT)
 
 - [x] **AGENT-01**: Every docs page has a flat-markdown sibling generated from the same source, so an agent fetching a URL gets clean content
-- [ ] **AGENT-02**: `llms.txt` is published at the docs root and generated at build time from the same source as the site
-- [ ] **AGENT-03**: URL scheme is locked and redirects are in place, so a doc URL hardcoded in a skill keeps resolving after pages move
+- [x] **AGENT-02**: `llms.txt` is published at the docs root and generated at build time from the same source as the site
+- [x] **AGENT-03**: URL scheme is locked and redirects are in place, so a doc URL hardcoded in a skill keeps resolving after pages move
 - [ ] **AGENT-04**: The `consuming-gaia-secrets` skill is updated to teach the post-fix onboarding path, not the current friction-laden one
 - [ ] **AGENT-05**: A skill exists for each shipped reference integration
 - [ ] **AGENT-06**: An MCP usage skill exists covering server registration, the permission model, and confirmation-gate behavior
@@ -119,7 +119,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| DOCS-01 | Phase 2 | Pending |
+| DOCS-01 | Phase 2 | Complete |
 | DOCS-02 | Phase 3 | Pending |
 | DOCS-03 | Phase 3 | Pending |
 | DOCS-04 | Phase 3 | Pending |
@@ -131,7 +131,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | REF-01 | Phase 2 | Complete |
 | REF-02 | Phase 2 | Complete |
 | REF-03 | Phase 2 | Complete |
-| REF-04 | Phase 2 | Pending |
+| REF-04 | Phase 2 | Complete |
 | ONBRD-01 | Phase 1 | Complete |
 | ONBRD-02 | Phase 1 | Complete |
 | ONBRD-03 | Phase 1 | Complete |
@@ -140,8 +140,8 @@ Which phases cover which requirements. Populated during roadmap creation.
 | ONBRD-06 | Phase 1 | Complete |
 | ONBRD-07 | Phase 1 | Complete |
 | AGENT-01 | Phase 2 | Complete |
-| AGENT-02 | Phase 2 | Pending |
-| AGENT-03 | Phase 2 | Pending |
+| AGENT-02 | Phase 2 | Complete |
+| AGENT-03 | Phase 2 | Complete |
 | AGENT-04 | Phase 3 | Pending |
 | AGENT-05 | Phase 4 | Pending |
 | AGENT-06 | Phase 8 | Pending |
