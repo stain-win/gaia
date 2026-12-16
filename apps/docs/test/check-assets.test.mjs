@@ -239,3 +239,30 @@ test('CSS: image-set strings, escapes and unquoted forms are reported', async ()
   assert.equal(await hosts('', '@import url(https://t.example/a.css);'), 1)
   assert.equal(await hosts('', "a{background:image-set('/a.png' 1x, '/b.png' 2x);content:'https://not-a-load.example'}"), 0)
 })
+
+test('CSS is read in one pass: comments, strings and escapes cannot hide a later URL', async () => {
+  // a comment opener inside a string is text, not a comment
+  assert.equal(await hosts('', 'a{content:"/*"} b{background:url(https://t.example/a.png)} /* end */'), 1)
+  assert.equal(await hosts('', "a{content:'/*'} b{background:url(//t.example/a.png)} c{content:'*/'}"), 1)
+  // a comment hides what is inside it, and only that
+  assert.equal(await hosts('', '/* url(https://t.example/a.png) */ a{background:url(/a.png)}'), 0)
+  assert.equal(await hosts('', '/* x */ a{background:url(https://t.example/a.png)} /* y */'), 1)
+  // an escaped quote does not end the string
+  assert.equal(await hosts('', 'a{content:"\\"";background:url("https://t.example/a.png")}'), 1)
+  assert.equal(await hosts('', 'a{content:"a\\\\";background:url(https://t.example/a.png)}'), 1)
+  // escapes in the function or at-rule name
+  assert.equal(await hosts('', 'a{background:\\75rl(https://t.example/a.png)}'), 1)
+  assert.equal(await hosts('', 'a{background:u\\72 l("//t.example/a.png")}'), 1)
+  assert.equal(await hosts('', '@\\69mport "https://t.example/a.css";'), 1)
+  assert.equal(await hosts('', '@IMPORT\n"//t.example/a.css";'), 1)
+  // nested functions inside image-set
+  assert.equal(await hosts('', 'a{background:image-set("/a.avif" type("image/avif"), "https://t.example/b.png" type("image/png"))}'), 1)
+  assert.equal(await hosts('', 'a{background:image-set(url(/a.png) 1x, url(https://t.example/b.png) 2x)}'), 1)
+  assert.equal(await hosts('', 'a{background:image-set("/a.avif" type("image/avif"), "/b.png" type("image/png"))}'), 0)
+  // unterminated constructs still report what precedes and do not throw
+  assert.equal(await hosts('', 'a{background:url(https://t.example/a.png'), 1)
+  assert.equal(await hosts('', 'a{background:url(https://t.example/a.png)} b{content:"unterminated'), 1)
+  // the same reader handles style attributes and style elements
+  assert.equal(await hosts('<p style="content:&quot;/*&quot;;background:url(//t.example/a.png)">x</p>'), 1)
+  assert.equal(await hosts('<style>a{content:"/*"} b{background:url(https://t.example/a.png)}</style>'), 1)
+})

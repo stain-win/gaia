@@ -54,16 +54,6 @@ function decodeEntities(text) {
   })
 }
 
-// CSS escapes: `\68 ` (hex, optional trailing space) and `\/` (any other
-// character stands for itself).
-function decodeCss(text) {
-  return text.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n\r\f]))/gi, (whole, hex, ch) => {
-    if (hex === undefined) return ch
-    const code = parseInt(hex, 16)
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
-  })
-}
-
 // `<link rel>` values that never make the browser fetch the target.
 const NON_LOADING_REL = new Set(['canonical', 'alternate', 'prev', 'next', 'bookmark', 'author', 'license', 'help'])
 
@@ -84,19 +74,106 @@ function attributes(text) {
   return attrs
 }
 
-// External URLs a CSS text loads: `url(...)`, `@import` and the strings inside
-// `image-set(...)`. Escapes are decoded first, as a browser reads them.
-function cssUrls(source) {
-  const css = decodeCss(source.replace(/\/\*[\s\S]*?\*\//g, ''))
+// External URLs a CSS text loads: the argument of `url()` and `src()`, the
+// string after `@import`, and every string inside `image-set()`.
+//
+// The text is read once, left to right, the way a browser tokenizes it:
+// comments are skipped only outside strings, a backslash escape never ends a
+// string or a name, and names are compared after their escapes are decoded.
+// Reading it with independent regular expressions lets one construct hide
+// another (a comment opener inside a string, an escaped quote).
+function cssUrls(css) {
   const found = []
-  for (const m of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']*))\s*\)/gi)) {
-    found.push((m[1] ?? m[2] ?? m[3] ?? '').trim())
+  const n = css.length
+  let i = 0
+  const stack = [] // names of the open functions, lower case; '' for a bare paren
+  let afterImport = false
+
+  const isHex = (c) => /[0-9a-fA-F]/.test(c)
+  const isName = (c) => /[A-Za-z0-9_-]/.test(c) || c > '\u007f'
+  const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f'
+
+  // Reads the escape whose backslash is at i; returns the character it stands for.
+  function escape() {
+    i++
+    if (i >= n) return ''
+    if (isHex(css[i])) {
+      let hex = ''
+      while (i < n && hex.length < 6 && isHex(css[i])) hex += css[i++]
+      if (i < n && isSpace(css[i])) i++
+      const code = parseInt(hex, 16)
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd'
+    }
+    const c = css[i++]
+    return c === '\n' || c === '\f' || c === '\r' ? '' : c
   }
-  for (const m of css.matchAll(/@import\s*(?:"([^"]*)"|'([^']*)')/gi)) {
-    found.push((m[1] ?? m[2] ?? '').trim())
+  // Reads the string whose opening quote is at i; returns its value.
+  function string() {
+    const quote = css[i++]
+    let value = ''
+    while (i < n && css[i] !== quote) {
+      if (css[i] === '\\') value += escape()
+      else if (css[i] === '\n') break // an unescaped newline ends a bad string
+      else value += css[i++]
+    }
+    if (i < n && css[i] === quote) i++
+    return value
   }
-  for (const set of css.matchAll(/image-set\(((?:"[^"]*"|'[^']*'|[^)"'])*)\)/gi)) {
-    for (const m of set[1].matchAll(/"([^"]*)"|'([^']*)'/g)) found.push((m[1] ?? m[2] ?? '').trim())
+  function skipSpace() {
+    while (i < n && isSpace(css[i])) i++
+  }
+  const inImageSet = () => stack.some((name) => name === 'image-set' || name === '-webkit-image-set')
+
+  while (i < n) {
+    const c = css[i]
+    if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2)
+      i = end === -1 ? n : end + 2
+      continue
+    }
+    if (c === '"' || c === "'") {
+      const value = string()
+      if (afterImport || (inImageSet() && stack[stack.length - 1] !== 'type')) found.push(value.trim())
+      afterImport = false
+      continue
+    }
+    if (c === '@') {
+      i++
+      let name = ''
+      while (i < n && (isName(css[i]) || css[i] === '\\')) name += css[i] === '\\' ? escape() : css[i++]
+      afterImport = name.toLowerCase() === 'import'
+      continue
+    }
+    if (isName(c) || c === '\\') {
+      let name = ''
+      while (i < n && (isName(css[i]) || css[i] === '\\')) name += css[i] === '\\' ? escape() : css[i++]
+      if (css[i] !== '(') continue
+      i++
+      name = name.toLowerCase()
+      if (name === 'url' || name === 'src') {
+        skipSpace()
+        let value = ''
+        if (css[i] === '"' || css[i] === "'") {
+          value = string()
+        } else {
+          while (i < n && css[i] !== ')' && !isSpace(css[i])) value += css[i] === '\\' ? escape() : css[i++]
+        }
+        found.push(value.trim())
+        while (i < n && css[i] !== ')') i++
+        if (i < n) i++
+        afterImport = false
+        continue
+      }
+      stack.push(name)
+      continue
+    }
+    if (c === '(') stack.push('')
+    else if (c === ')') stack.pop()
+    else if (c === ';' || c === '{' || c === '}') {
+      afterImport = false
+      if (c !== ';') stack.length = 0
+    }
+    i++
   }
   return found.filter(isExternal)
 }
