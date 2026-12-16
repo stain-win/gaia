@@ -1,6 +1,10 @@
 package tui
 
-import "fmt"
+import (
+	"fmt"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
 
 // helpEntry is one key hint shown in the help bar.
 type helpEntry struct {
@@ -16,6 +20,7 @@ type screenSpec struct {
 	help   []helpEntry
 	fill   bool
 	body   func(m *model) string
+	update func(m *model, msg tea.Msg) (tea.Model, tea.Cmd)
 }
 
 // Reusable help sets. The strings are the ones the screens always showed.
@@ -38,16 +43,19 @@ var screenSpecs = map[screen]screenSpec{
 		crumbs: []string{"Home"},
 		help:   []helpEntry{{"↑/↓", "navigate"}, {"enter", "select"}, {"q", "quit"}},
 		body:   func(m *model) string { return m.mainMenu.View() },
+		update: (*model).updateMainMenu,
 	},
 	dataManagement: {
 		crumbs: []string{"Home", "Data"},
 		help:   helpMenu,
 		body:   func(m *model) string { return m.dataMenu.View() },
+		update: (*model).updateDataManagement,
 	},
 	addRecord: {
 		crumbs: []string{"Home", "Data", "Add Record"},
 		help:   helpForm,
 		body:   func(m *model) string { return m.addRecordFormModel.View() },
+		update: (*model).updateAddRecord,
 	},
 	listRecords: {
 		crumbs: []string{"Home", "Data", "All Records"},
@@ -55,43 +63,51 @@ var screenSpecs = map[screen]screenSpec{
 			{"↑/↓", "scroll"}, {"/", "filter"}, {"b/esc", "back"},
 			{"enter", "edit"}, {"d/del", "delete"},
 		},
-		fill: true,
-		body: func(m *model) string { return m.inspector.View() },
+		fill:   true,
+		body:   func(m *model) string { return m.inspector.View() },
+		update: (*model).updateListRecords,
 	},
 	accessManagement: {
 		crumbs: []string{"Home", "Access"},
 		help:   helpMenu,
 		body:   func(m *model) string { return m.accessMenu.View() },
+		update: (*model).updateAccessManagement,
 	},
 	certManagement: {
 		crumbs: []string{"Home", "Access", "Certificates"},
 		help:   helpMenu,
 		body:   func(m *model) string { return m.certMenu.View() },
+		update: (*model).updateCertManagement,
 	},
 	createCerts: {
 		crumbs: []string{"Home", "Access", "Certificates", "Create"},
 		help:   helpForm,
 		body:   func(m *model) string { return m.certForm.View() },
+		update: (*model).updateCreateCerts,
 	},
 	listClients: {
 		crumbs: []string{"Home", "Access", "Certificates", "Registered Clients"},
 		help:   helpMenu,
 		body:   func(m *model) string { return m.renderClientListView() },
+		update: (*model).updateListClients,
 	},
 	registerClient: {
 		crumbs: []string{"Home", "Access", "Certificates", "Register Client"},
 		help:   helpForm,
 		body:   func(m *model) string { return m.registerClientFormModel.View() },
+		update: (*model).updateRegisterClient,
 	},
 	policyManagement: {
 		crumbs: []string{"Home", "Access", "Policies"},
 		help:   helpMenu,
 		body:   func(m *model) string { return m.policyMenu.View() },
+		update: (*model).updatePolicyManagement,
 	},
 	listPolicies: {
 		crumbs: []string{"Home", "Access", "Policies", "List"},
 		help:   helpScroll,
 		body:   func(m *model) string { return m.renderPolicyListView() },
+		update: (*model).updateListPolicies,
 	},
 	viewPolicy: {
 		crumbs: []string{"Home", "Access", "Policies", "View"},
@@ -102,16 +118,19 @@ var screenSpecs = map[screen]screenSpec{
 			}
 			return "No policy selected"
 		},
+		update: (*model).updateViewPolicy,
 	},
 	createPolicy: {
 		crumbs: []string{"Home", "Access", "Policies", "Create"},
 		help:   helpForm,
 		body:   policyEditorBody,
+		update: (*model).updateCreatePolicy,
 	},
 	editPolicy: {
 		crumbs: []string{"Home", "Access", "Policies", "Edit"},
 		help:   helpForm,
 		body:   policyEditorBody,
+		update: (*model).updateEditPolicy,
 	},
 	deletePolicy: {
 		crumbs: []string{"Home", "Access", "Policies", "Delete"},
@@ -122,21 +141,25 @@ var screenSpecs = map[screen]screenSpec{
 			}
 			return "Loading..."
 		},
+		update: (*model).updateDeletePolicy,
 	},
 	selectPolicyClient: {
 		crumbs: []string{"Home", "Access", "Policies", "Select Client"},
 		help:   []helpEntry{{"esc", "back"}, {"q", "quit"}},
 		body:   func(m *model) string { return m.renderClientSelectorView() },
+		update: (*model).updateSelectPolicyClient,
 	},
 	policyExport: {
 		crumbs: []string{"Home", "Access", "Policies", "Export"},
 		help:   []helpEntry{{"j", "export JSON"}, {"y", "export YAML"}, {"esc", "cancel"}},
 		body:   func(m *model) string { return m.renderExportOptionsView() },
+		update: (*model).updatePolicyExport,
 	},
 	unlockScreen: {
 		crumbs: []string{"Home", "Unlock"},
 		help:   []helpEntry{{"enter", "unlock"}, {"esc", "cancel"}},
 		body:   func(m *model) string { return m.unlockFormModel.View() },
+		update: (*model).updateUnlockScreen,
 	},
 }
 

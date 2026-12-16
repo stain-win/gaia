@@ -27,13 +27,33 @@ func (m *model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// Update is called when a message is received.
+// Update is called when a message is received. Messages that apply to every
+// screen are handled first; everything else is dispatched to the active
+// screen's handler registered in screenSpecs.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Global handling for messages that apply to all screens
+	if handled, next, cmd := m.handleGlobal(msg); handled {
+		return next, cmd
+	}
+
+	if m.activeScreen == splashScreen {
+		// Splash handles its own animation via animationTickMsg
+		return m, nil
+	}
+
+	if spec, ok := screenSpecs[m.activeScreen]; ok && spec.update != nil {
+		return spec.update(m, msg)
+	}
+	return m, nil
+}
+
+// handleGlobal handles messages that apply to all screens. handled is false
+// when the message should fall through to the active screen's handler: a
+// non-quit key outside the splash, and a splash tick outside the splash.
+func (m *model) handleGlobal(msg tea.Msg) (handled bool, next tea.Model, cmd tea.Cmd) {
 	switch msg := msg.(type) {
 	case time.Time:
 		// Check status and schedule next tick
-		return m, tea.Batch(
+		return true, m, tea.Batch(
 			checkStatusCmd(m.config),
 			tea.Tick(m.config.GaiaTuiTickInterval, func(t time.Time) tea.Msg {
 				return t
@@ -43,19 +63,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.resizeSubModels()
-		return m, nil
+		return true, m, nil
 
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, keys.Quit):
 			m.quitting = true
-			return m, tea.Quit
+			return true, m, tea.Quit
 		default:
 			// Any key press during splash skips the animation
 			if m.activeScreen == splashScreen {
 				m.splashComplete = true
 				m.activeScreen = mainMenu
-				return m, nil
+				return true, m, nil
 			}
 		}
 	case animationTickMsg:
@@ -64,9 +84,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if done {
 				m.splashComplete = true
 				m.activeScreen = mainMenu
-				return m, nil
+				return true, m, nil
 			}
-			return m, cmd
+			return true, m, cmd
 		}
 	case statusUpdatedMsg:
 		// Set status - when err is present, status is already "offline"
@@ -77,58 +97,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The menu's item count changed with the daemon state; re-fit it.
 			m.resizeSubModels()
 		}
-		return m, nil
+		return true, m, nil
 	case backToDataManagementMsg:
 		m.activeScreen = dataManagement
-		return m, nil
+		return true, m, nil
 	}
+	return false, m, nil
+}
 
-	// Screen-specific updates
-	switch m.activeScreen {
-	case splashScreen:
-		// Splash handles its own animation via animationTickMsg above
-		return m, nil
-	case mainMenu:
-		return m.updateMainMenu(msg)
-	case dataManagement:
-		return m.updateDataManagement(msg)
-	case accessManagement:
-		return m.updateAccessManagement(msg)
-	case certManagement:
-		return m.updateCertManagement(msg)
-	case policyManagement:
-		return m.updatePolicyManagement(msg)
-	case listPolicies:
-		return m.updateListPolicies(msg)
-	case viewPolicy:
-		return m.updateViewPolicy(msg)
-	case selectPolicyClient:
-		return m.updateSelectPolicyClient(msg)
-	case createPolicy:
-		return m.updateCreatePolicy(msg)
-	case editPolicy:
-		return m.updateEditPolicy(msg)
-	case deletePolicy:
-		return m.updateDeletePolicy(msg)
-	case policyExport:
-		return m.updatePolicyExport(msg)
-	case addRecord:
-		return m.updateAddRecord(msg)
-	case createCerts:
-		return m.updateCreateCerts(msg)
-	case registerClient:
-		return m.updateRegisterClient(msg)
-	case listClients:
-		return m.updateListClients(msg)
-	case listRecords:
-		var cmd tea.Cmd
-		m.inspector, cmd = m.inspector.Update(msg)
-		return m, cmd
-	case unlockScreen:
-		return m.updateUnlockScreen(msg)
-	}
-
-	return m, nil
+// updateListRecords forwards messages to the record inspector.
+func (m *model) updateListRecords(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.inspector, cmd = m.inspector.Update(msg)
+	return m, cmd
 }
 
 // updateMainMenu handles all updates for the main menu screen.
