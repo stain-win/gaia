@@ -3,8 +3,23 @@ title: Gaia documentation
 description: Reference documentation for Gaia, a self-hosted secrets management daemon.
 ---
 
+import { Callout, Tabs } from 'nextra/components'
+
 # Gaia documentation
 
 Gaia is a self-hosted secrets management daemon. It stores secrets encrypted at rest and serves them to registered clients over mTLS.
 
 The reference pages on this site are generated from the Gaia source. Start with the [CLI reference](/reference/cli), which documents every command, flag and default.
+
+<Callout type="info">
+Every page on this site is also available as plain markdown: add `.md` to its URL, or request it with `Accept: text/markdown`. `/llms.txt` lists every page.
+</Callout>
+
+<Tabs items={['Browser', 'Agent']}>
+  <Tabs.Tab>
+Use the sidebar to open the CLI, gRPC and configuration reference.
+  </Tabs.Tab>
+  <Tabs.Tab>
+Fetch `/llms.txt`, then follow its `.md` links. Fetch `/llms-full.txt` for every page in one file.
+  </Tabs.Tab>
+</Tabs>
