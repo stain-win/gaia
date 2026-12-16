@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/check-content.mjs && next build --webpack && node scripts/build-agent-surface.mjs && node scripts/check-assets.mjs && node scripts/gen-caddyfile.mjs",
+    "build": "node scripts/check-content.mjs && next build --webpack && node scripts/check-urls.mjs && node scripts/build-agent-surface.mjs && node scripts/check-assets.mjs && node scripts/gen-caddyfile.mjs",
+    "urls:update": "node scripts/check-urls.mjs --write",
+    "urls:check-base": "node scripts/check-urls.mjs --base",
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {

@@ -1,0 +1,12 @@
+# URL prefixes reserved for later phases of the docs site (D-06).
+# No page of an earlier phase may use one; scripts/check-urls.mjs fails the build
+# naming the page and the prefix. The phase that ships a prefix removes its line
+# here in the same change that adds the first page under it.
+#
+# One prefix per line, a single path segment.
+/quickstart
+/concepts
+/deployment
+/integrations
+/mcp
+/skills

@@ -1,0 +1,11 @@
+# Redirects served by the docs container as 301 (D-05).
+#
+# Format: one "<from> <to>" pair per line, separated by spaces or tabs.
+#   <from>  the old URL path; must NOT be a live page. Keep its line in urls.manifest.
+#   <to>    the new URL path; must be a built page, and must not itself be redirected.
+# Both are same-site paths made of lowercase letters, digits, ".", "_", "-" and "/",
+# with no trailing slash and no ".md" suffix. The ".md" twin of each redirect
+# (/old.md -> /new.md) is generated automatically. Anything else fails the build,
+# naming the line.
+#
+# Example (commented out): /old/path /reference/cli

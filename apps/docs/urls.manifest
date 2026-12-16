@@ -1,0 +1,48 @@
+# Published URLs of the Gaia docs site, one per line, sorted byte-wise.
+# Append-only (D-09): never delete a line. A page that moves or goes away keeps
+# its line here and gains a "<old> <new>" entry in redirects.txt.
+# Add a page with: npm run urls:update
+/
+/reference/cli
+/reference/cli/certs
+/reference/cli/certs-create-ca
+/reference/cli/certs-create-client
+/reference/cli/certs-create-server
+/reference/cli/certs-generate
+/reference/cli/clients
+/reference/cli/clients-register
+/reference/cli/config
+/reference/cli/config-paths
+/reference/cli/dev
+/reference/cli/doctor
+/reference/cli/exec
+/reference/cli/init
+/reference/cli/lock
+/reference/cli/policy
+/reference/cli/policy-delete
+/reference/cli/policy-get
+/reference/cli/policy-list
+/reference/cli/policy-set
+/reference/cli/policy-validate
+/reference/cli/restart
+/reference/cli/rotate-password
+/reference/cli/secrets
+/reference/cli/secrets-export
+/reference/cli/secrets-import
+/reference/cli/setup
+/reference/cli/start
+/reference/cli/status
+/reference/cli/stop
+/reference/cli/unlock
+/reference/cli/update
+/reference/cli/version
+/reference/config
+/reference/grpc
+/reference/grpc/gaia-admin
+/reference/grpc/gaia-client
+/troubleshooting
+/troubleshooting/cert.permissions
+/troubleshooting/cert.valid
+/troubleshooting/daemon.reachable
+/troubleshooting/database.unlocked
+/troubleshooting/policy.access
