@@ -364,7 +364,7 @@ func TestGRPCEscaping(t *testing.T) {
 		`a \| pipe`,
 		`a \{brace\}`,
 		`a \[bracket\]`,
-		"`code`",
+		"mentions \\`code\\`,",
 		`The \<id\> placeholder`,
 	} {
 		if !strings.Contains(page, want) {

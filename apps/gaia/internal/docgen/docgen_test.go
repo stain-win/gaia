@@ -172,7 +172,7 @@ func readTree(t *testing.T, dir string) map[string][]byte {
 func liveInputs(t *testing.T, docsDir string) Inputs {
 	t.Helper()
 	installCommittedSince(t, docsDir)
-	return Inputs{Root: cmd.RootCommand(), ProtoDir: "", DocsDir: docsDir}
+	return Inputs{Root: cmd.RootCommand(), ProtoDir: liveProtoDir(t), DocsDir: docsDir}
 }
 
 func TestGenerate_Deterministic(t *testing.T) {
