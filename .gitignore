@@ -49,3 +49,6 @@ go.work.sum
 dist/
 
 .nx/polygraph
+
+# macOS Finder metadata
+.DS_Store
