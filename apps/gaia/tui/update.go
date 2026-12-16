@@ -64,6 +64,11 @@ func (m *model) handleGlobal(msg tea.Msg) (handled bool, next tea.Model, cmd tea
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, keys.Quit):
+			// While a screen is capturing text, a typed "q" is input, not a
+			// shortcut: only ctrl+c quits there.
+			if msg.Type != tea.KeyCtrlC && m.capturesText() {
+				return false, m, nil
+			}
 			m.quitting = true
 			return true, m, tea.Quit
 		default:

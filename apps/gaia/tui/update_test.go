@@ -2,10 +2,12 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stain-win/gaia/apps/gaia/policy"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
@@ -362,4 +364,70 @@ func TestScreenSpecsHaveUpdate(t *testing.T) {
 			t.Errorf("screen %d has no update handler", s)
 		}
 	}
+}
+
+// TestQuitKeyNotStolenFromTextEntry guards against the global quit binding
+// swallowing a literal "q" typed into a form field or a list filter: only
+// ctrl+c may quit while a screen is capturing text.
+func TestQuitKeyNotStolenFromTextEntry(t *testing.T) {
+	textScreens := []screen{addRecord, createCerts, registerClient, createPolicy, editPolicy, unlockScreen}
+	for _, s := range textScreens {
+		t.Run(fmt.Sprintf("screen_%d_q_falls_through", s), func(t *testing.T) {
+			m := newTestModel(t, 80, 24)
+			m.activeScreen = s
+			handled, _, cmd := m.handleGlobal(runeKey("q"))
+			if handled || cmd != nil || m.quitting {
+				t.Errorf("q on a text-entry screen: handled=%v cmd!=nil=%v quitting=%v, want it passed to the screen", handled, cmd != nil, m.quitting)
+			}
+		})
+		t.Run(fmt.Sprintf("screen_%d_ctrl_c_quits", s), func(t *testing.T) {
+			m := newTestModel(t, 80, 24)
+			m.activeScreen = s
+			handled, _, cmd := m.handleGlobal(keyCtrlC)
+			if !handled || cmd == nil || !m.quitting {
+				t.Errorf("ctrl+c on a text-entry screen: handled=%v cmd!=nil=%v quitting=%v, want quit", handled, cmd != nil, m.quitting)
+			}
+		})
+	}
+
+	t.Run("q reaches the focused form field", func(t *testing.T) {
+		m := newTestModel(t, 80, 24)
+		m.activeScreen = createCerts
+		m.certForm.Init()
+		next, _ := m.Update(runeKey("q"))
+		m = next.(*model)
+		if m.quitting {
+			t.Fatal("typing q in the certificate form quit the TUI")
+		}
+		if m.activeScreen != createCerts {
+			t.Errorf("screen = %v, want createCerts", m.activeScreen)
+		}
+		// The form writes each keystroke through to its bound value.
+		if m.caName != "q" {
+			t.Errorf("caName = %q, want %q", m.caName, "q")
+		}
+	})
+
+	t.Run("q while filtering the policy list", func(t *testing.T) {
+		m := newTestModel(t, 80, 24)
+		seedFixtures(m)
+		m.activeScreen = listPolicies
+		next, _ := m.Update(runeKey("/"))
+		m = next.(*model)
+		if m.policyListView.FilterState() != list.Filtering {
+			t.Skip("policy list did not enter filter mode with this fixture")
+		}
+		next, _ = m.Update(runeKey("q"))
+		if next.(*model).quitting {
+			t.Error("typing q in the policy list filter quit the TUI")
+		}
+	})
+
+	t.Run("q still quits on a menu", func(t *testing.T) {
+		m := newTestModel(t, 80, 24)
+		m.activeScreen = dataManagement
+		if handled, _, cmd := m.handleGlobal(runeKey("q")); !handled || cmd == nil || !m.quitting {
+			t.Error("q no longer quits on a menu screen")
+		}
+	})
 }
