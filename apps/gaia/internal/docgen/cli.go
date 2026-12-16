@@ -184,3 +184,18 @@ func renderCLIPage(c *cobra.Command) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// devOnlyAlertOpener is the GitHub-alert opener of the dev-only marker
+// (UI-SPEC Plan Reconciliation R3). The R3 fallback is this line set to ""
+// together with wantDevOnlyForm set to "plain" in cli_test.go.
+const devOnlyAlertOpener = "[!WARNING]"
+
+// devOnlyMarker is the only producer of the dev-only marker block.
+func devOnlyMarker(sentence string) string {
+	return renderDevOnlyMarker(devOnlyAlertOpener, sentence)
+}
+
+// renderDevOnlyMarker is not implemented yet (RED scaffold).
+func renderDevOnlyMarker(opener, sentence string) string {
+	return ""
+}
