@@ -27,6 +27,12 @@ build cross-build: export GAIA_BUILD_VERSION := $(GIT_VERSION)
 build cross-build: export GAIA_BUILD_COMMIT := $(GIT_COMMIT)
 build cross-build: export GAIA_BUILD_DATE := $(BUILD_DATE)
 
+# Go's -ldflags parser has no escape for a quote, so a quote in the version
+# could still end the -X value early. Fail closed on anything but the plain
+# characters git describe produces for ordinary tags.
+CHECK_BUILD_VERSION = case "$$GAIA_BUILD_VERSION$$GAIA_BUILD_COMMIT$$GAIA_BUILD_DATE" in \
+	''|*[!A-Za-z0-9._+/:-]*) echo "error: unsafe characters in git version '$$GAIA_BUILD_VERSION'; refusing to build" >&2; exit 1;; esac
+
 LDFLAGS := -s -w \
 	-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION' \
 	-X '$(VERSION_PKG).gitCommit=$$GAIA_BUILD_COMMIT' \
@@ -135,6 +141,7 @@ protoc:
 # Build the application for the current OS
 build: protoc
 	@echo "Building Gaia for $(shell go env GOOS)/$(shell go env GOARCH)..."
+	@$(CHECK_BUILD_VERSION)
 	cd $(APP_DIR) && go build -ldflags="$(LDFLAGS)" -o ../../$(GO_BIN_DIR)/$(GAIA_BIN_NAME) ./main.go
 
 # Run tests
@@ -145,6 +152,7 @@ test:
 # Cross-compile for multiple platforms
 cross-build: protoc
 	@echo "Cross-compiling Gaia..."
+	@$(CHECK_BUILD_VERSION)
 	@mkdir -p $(GO_BIN_DIR)/cross-build
 	@for GOOS in $(GO_OS_LIST); do \
 		for GOARCH in $(GO_ARCH_LIST); do \
