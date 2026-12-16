@@ -15,6 +15,13 @@ GO_OS_LIST := linux darwin windows
 GO_ARCH_LIST := amd64 arm64
 
 VERSION_PKG := github.com/stain-win/gaia/apps/gaia/cmd
+DAEMON_PKG := github.com/stain-win/gaia/apps/gaia/daemon
+
+# The docs host (D-03): the site's base URL and the host `gaia doctor` prints in
+# remediation.docs_url. Empty means "use the compiled default"
+# (daemon.DefaultDocsHost). Set it in the environment or on the command line:
+#   make build DOCS_HOST=https://docs.example.test
+DOCS_HOST ?=
 
 GIT_VERSION := $(shell git describe --tags --always --dirty)
 GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
@@ -26,12 +33,30 @@ BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 build cross-build: export GAIA_BUILD_VERSION := $(GIT_VERSION)
 build cross-build: export GAIA_BUILD_COMMIT := $(GIT_COMMIT)
 build cross-build: export GAIA_BUILD_DATE := $(BUILD_DATE)
+# DOCS_HOST reaches the shell the same way: through the environment, never
+# pasted into a recipe line, and checked before anything uses it.
+build cross-build docs-image: export DOCS_HOST := $(DOCS_HOST)
 
 # Go's -ldflags parser has no escape for a quote, so a quote in the version
 # could still end the -X value early. Fail closed on anything but the plain
 # characters git describe produces for ordinary tags.
 CHECK_BUILD_VERSION = case "$$GAIA_BUILD_VERSION$$GAIA_BUILD_COMMIT$$GAIA_BUILD_DATE" in \
 	''|*[!A-Za-z0-9._+/:-]*) echo "error: unsafe characters in git version '$$GAIA_BUILD_VERSION'; refusing to build" >&2; exit 1;; esac
+
+# A non-empty DOCS_HOST must be a bare https origin: "https://", a host name of
+# letters, digits, dots and hyphens, an optional :port, and nothing else (no
+# path, query, fragment, userinfo, whitespace, quote or shell metacharacter).
+# The glob rejects every other character first, so the single-line grep below
+# cannot be fooled by a newline. The value is not echoed back. The same
+# expression is in the release workflow and in daemon.docsHostPattern.
+CHECK_DOCS_HOST = case "$$DOCS_HOST" in \
+	'') ;; \
+	*[!A-Za-z0-9.:/-]*) echo "error: DOCS_HOST must be a bare https origin such as https://docs.example.test; refusing to build" >&2; exit 1;; \
+	*) printf '%s\n' "$$DOCS_HOST" | grep -Eq '^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$$' || { echo "error: DOCS_HOST must be a bare https origin such as https://docs.example.test; refusing to build" >&2; exit 1; };; esac
+
+# The -X flag for the docs host, added only when DOCS_HOST is non-empty. It is
+# a shell expansion, so make never sees the value.
+DOCS_HOST_LDFLAG = $${DOCS_HOST:+-X '$(DAEMON_PKG).docsURLHost=$$DOCS_HOST'}
 
 LDFLAGS := -s -w \
 	-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION' \
@@ -65,6 +90,7 @@ help:
 	@echo "  make docs-generate    - Regenerate the committed reference docs under apps/docs"
 	@echo "  make docs-site        - Install pinned dependencies and build the static docs site"
 	@echo "  make docs-image       - Build the docs container image (gaia-docs:local)"
+	@echo "  DOCS_HOST=https://...  - Docs host for build, cross-build and docs-image (bare https origin; empty = built-in default)"
 	@echo "  make docs-up          - Build and start the docs container on 127.0.0.1:8080"
 	@echo "  make docs-verify      - Check the running docs container over HTTP"
 	@echo "  make docs-down        - Stop the docs container"
@@ -89,7 +115,8 @@ docs-site:
 docs-image: export DOCS_VERSION := $(GIT_VERSION)
 docs-image: export DOCS_COMMIT := $(GIT_COMMIT)
 docs-image:
-	docker build -f deploy/docker/Dockerfile.docs --build-arg DOCS_VERSION --build-arg DOCS_COMMIT -t gaia-docs:local .
+	@$(CHECK_DOCS_HOST)
+	docker build -f deploy/docker/Dockerfile.docs --build-arg DOCS_VERSION --build-arg DOCS_COMMIT --build-arg DOCS_HOST -t gaia-docs:local .
 
 # Run the docs container locally, bound to 127.0.0.1 only.
 docs-up:
@@ -142,7 +169,8 @@ protoc:
 build: protoc
 	@echo "Building Gaia for $(shell go env GOOS)/$(shell go env GOARCH)..."
 	@$(CHECK_BUILD_VERSION)
-	cd $(APP_DIR) && go build -ldflags="$(LDFLAGS)" -o ../../$(GO_BIN_DIR)/$(GAIA_BIN_NAME) ./main.go
+	@$(CHECK_DOCS_HOST)
+	cd $(APP_DIR) && go build -ldflags="$(LDFLAGS) $(DOCS_HOST_LDFLAG)" -o ../../$(GO_BIN_DIR)/$(GAIA_BIN_NAME) ./main.go
 
 # Run tests
 test:
@@ -153,6 +181,7 @@ test:
 cross-build: protoc
 	@echo "Cross-compiling Gaia..."
 	@$(CHECK_BUILD_VERSION)
+	@$(CHECK_DOCS_HOST)
 	@mkdir -p $(GO_BIN_DIR)/cross-build
 	@for GOOS in $(GO_OS_LIST); do \
 		for GOARCH in $(GO_ARCH_LIST); do \
@@ -162,7 +191,7 @@ cross-build: protoc
 				BIN_SUFFIX=""; \
 			fi; \
 			echo "--> Building for $$GOOS/$$GOARCH..."; \
-			GOOS=$$GOOS GOARCH=$$GOARCH go build -ldflags="-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION'" -o $(GO_BIN_DIR)/cross-build/$(GAIA_BIN_NAME)-$$GOOS-$$GOARCH$(BIN_SUFFIX) $(APP_DIR)/main.go; \
+			GOOS=$$GOOS GOARCH=$$GOARCH go build -ldflags="-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION' $(DOCS_HOST_LDFLAG)" -o $(GO_BIN_DIR)/cross-build/$(GAIA_BIN_NAME)-$$GOOS-$$GOARCH$(BIN_SUFFIX) $(APP_DIR)/main.go; \
 		done; \
 	done
 

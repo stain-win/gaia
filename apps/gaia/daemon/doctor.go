@@ -46,16 +46,38 @@ const DefaultDocsHost = "https://docs.gaia.dev"
 // Overridable at build time via ldflags exactly like cmd.version / cmd.
 // gitCommit / cmd.buildDate (see the Makefile's -X flags for the established
 // pattern — e.g. -X 'github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost=
-// https://docs.example.com'). Phase 2 (AGENT-03) owns the final host value
-// once the docs site exists; per the Task 1 checkpoint decision recorded in
-// 01-04-SUMMARY.md, only the HOST may change here — the path shape
-// "/troubleshooting/<check-id>" built by docsURL below is locked.
+// https://docs.example.test'). The build paths (make build / cross-build,
+// release workflow) validate the value against docsHostPattern before they
+// inject it; docsURLFor validates it again at runtime, so a binary built by
+// hand with a bad -X value never prints a URL built from it. Per the Task 1
+// checkpoint decision recorded in 01-04-SUMMARY.md, only the HOST may change
+// here — the path shape "/troubleshooting/<check-id>" built by docsURL below
+// is locked.
 var docsURLHost = DefaultDocsHost
+
+// docsHostPattern is the shape of a docs host: a bare https origin, that is
+// "https://" plus a host name (letters, digits, dots, hyphens) and an
+// optional :port, with no path, query, fragment, userinfo, whitespace or
+// quote. The Makefile and the release workflow carry the same expression
+// (TestDocsHostPatternMatchesBuildScripts keeps them equal).
+const docsHostPattern = `^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`
+
+var docsHostRE = regexp.MustCompile(docsHostPattern)
 
 // docsURL builds the immutable-shape remediation URL for a check id. See
 // docsURLHost's comment for what may and may not change.
 func docsURL(checkID string) string {
-	return docsURLHost + "/troubleshooting/" + checkID
+	return docsURLFor(docsURLHost, checkID)
+}
+
+// docsURLFor builds the remediation URL against host. A host that is not a
+// bare https origin is never used: the compiled default stands in, so
+// `gaia doctor` cannot print a URL whose host came from unvalidated input.
+func docsURLFor(host, checkID string) string {
+	if !docsHostRE.MatchString(host) {
+		host = DefaultDocsHost
+	}
+	return host + "/troubleshooting/" + checkID
 }
 
 // Remediation is the copy-exact fix for a non-passing check: a command a
@@ -111,6 +133,50 @@ type Checker interface {
 	Run(ctx context.Context, opts DoctorOptions) CheckResult
 }
 
+// documentedChecker is a Checker that also documents itself (D-07): the
+// troubleshooting pages `remediation.docs_url` points at are generated from
+// these two methods, so the registry and its pages cannot diverge. The
+// registry is typed by this interface, so a check added without a Summary and
+// RemediationTemplates does not compile. Checker itself stays the small
+// two-method interface the registry-shape UAT pins (ID and Run).
+type documentedChecker interface {
+	Checker
+
+	// Summary is one sentence saying what the check verifies.
+	Summary() string
+
+	// RemediationTemplates lists every command shape the check can put in
+	// Remediation.Command, with a <placeholder> in place of each runtime
+	// value. The literal text before a template's first "<" must begin the
+	// command the check actually emits (TestRemediationTemplatePrefixes), so
+	// a page can never show a fix the binary would not print. Templates are
+	// published on a public page: placeholders only, never a real path.
+	RemediationTemplates() []string
+}
+
+// CheckInfo is the published documentation of one doctor check.
+type CheckInfo struct {
+	ID                   string
+	Summary              string
+	RemediationTemplates []string
+}
+
+// CheckCatalog returns the documentation of every registered check in
+// registry order. It is built from the live registry at call time, so the
+// policy.access check appended by init() is included. The returned slices are
+// copies; changing them does not change the registry.
+func CheckCatalog() []CheckInfo {
+	catalog := make([]CheckInfo, 0, len(checks))
+	for _, c := range checks {
+		catalog = append(catalog, CheckInfo{
+			ID:                   c.ID(),
+			Summary:              c.Summary(),
+			RemediationTemplates: append([]string(nil), c.RemediationTemplates()...),
+		})
+	}
+	return catalog
+}
+
 // checks is the fixed, ordered registry of every check `gaia doctor` runs.
 // This is a slice, never a map, specifically so iteration order can never
 // vary — the order here is the order RunChecks returns results in, on every
@@ -121,7 +187,7 @@ type Checker interface {
 // 05's Task 1; policy.access is appended by an init() in
 // doctor_daemon_checks.go (plan 05's Task 2), since that task's file scope
 // does not include this file — see that init()'s comment.
-var checks = []Checker{
+var checks = []documentedChecker{
 	daemonReachableChecker{},
 	databaseUnlockedChecker{},
 	certValidChecker{},
@@ -235,6 +301,17 @@ type certValidChecker struct{}
 
 func (certValidChecker) ID() string { return CheckIDCertValid }
 
+func (certValidChecker) Summary() string {
+	return "Verifies that the client certificate exists, parses as an X.509 certificate and is inside its validity period."
+}
+
+func (certValidChecker) RemediationTemplates() []string {
+	return []string{
+		"gaia clients register <name> -o <certs-dir>",
+		"gaia clients register <name> -o <certs-dir> --force",
+	}
+}
+
 func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
 	certPath, _ := certPaths(opts.Config)
 	return checkCertValid(certPath)
@@ -305,6 +382,17 @@ func checkCertValid(certPath string) CheckResult {
 type certPermissionsChecker struct{}
 
 func (certPermissionsChecker) ID() string { return CheckIDCertPermissions }
+
+func (certPermissionsChecker) Summary() string {
+	return "Verifies that the client private key can be read by its owner only, with no group or other permission bits set."
+}
+
+func (certPermissionsChecker) RemediationTemplates() []string {
+	return []string{
+		"gaia clients register <name> -o <certs-dir>",
+		"chmod 600 <key-file>",
+	}
+}
 
 func (certPermissionsChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
 	_, keyPath := certPaths(opts.Config)

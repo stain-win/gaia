@@ -30,6 +30,11 @@ builds:
       - -X github.com/stain-win/gaia/apps/gaia/cmd.version={{.Version}}
       - -X github.com/stain-win/gaia/apps/gaia/cmd.gitCommit={{.Commit}}
       - -X github.com/stain-win/gaia/apps/gaia/cmd.buildDate={{.Date}}
+      # Docs host for `gaia doctor` docs_url (D-03). The release workflow
+      # requires DOCS_HOST and validates it; this default must equal
+      # daemon.DefaultDocsHost (TestDocsHostDefault), and the binary refuses a
+      # host that is not a bare https origin.
+      - -X github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost={{ envOrDefault "DOCS_HOST" "https://docs.gaia.dev" }}
 
 archives:
   - id: gaia-archive

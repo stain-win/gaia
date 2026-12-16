@@ -127,6 +127,9 @@ func TestRunChecks_CertValidFailsWithAbsolutePathAndRemediation(t *testing.T) {
 	if result.Remediation != nil && result.Remediation.DocsURL == "" {
 		t.Error("expected a non-empty remediation docs_url")
 	}
+	if result.Remediation != nil {
+		assertRemediationMatchesCatalog(t, CheckIDCertValid, result.Remediation.Command)
+	}
 }
 
 // TestRunChecks_CertPermissionsFailsOnLooseMode covers the cert.permissions
@@ -152,6 +155,9 @@ func TestRunChecks_CertPermissionsFailsOnLooseMode(t *testing.T) {
 	}
 	if result.Remediation == nil || result.Remediation.Command == "" {
 		t.Error("expected a non-empty remediation command")
+	}
+	if result.Remediation != nil {
+		assertRemediationMatchesCatalog(t, CheckIDCertPermissions, result.Remediation.Command)
 	}
 }
 
@@ -530,6 +536,8 @@ func TestDaemonReachableCheck(t *testing.T) {
 		}
 		if result.Remediation == nil || result.Remediation.Command == "" {
 			t.Error("expected a non-empty remediation command")
+		} else {
+			assertRemediationMatchesCatalog(t, CheckIDDaemonReachable, result.Remediation.Command)
 		}
 	})
 
@@ -631,6 +639,7 @@ func TestDatabaseUnlockedCheck(t *testing.T) {
 		if !strings.Contains(result.Remediation.Command, "gaia unlock") {
 			t.Errorf("expected remediation to name the interactive unlock path, got %q", result.Remediation.Command)
 		}
+		assertRemediationMatchesCatalog(t, CheckIDDatabaseUnlocked, result.Remediation.Command)
 	})
 
 	t.Run("daemon running and unlocked reports pass", func(t *testing.T) {
@@ -774,6 +783,8 @@ func TestPolicyAccessCheck(t *testing.T) {
 		}
 		if result.Remediation == nil || result.Remediation.Command == "" {
 			t.Error("expected a non-empty remediation naming the command that sets a policy")
+		} else {
+			assertRemediationMatchesCatalog(t, CheckIDPolicyAccess, result.Remediation.Command)
 		}
 	})
 
