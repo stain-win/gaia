@@ -1,0 +1,8 @@
+# Used automatically by BuildKit for deploy/docker/Dockerfile.docs. The build
+# context is the repository root; only apps/docs is needed.
+*
+!apps/docs
+**/node_modules
+apps/docs/.next
+apps/docs/out
+apps/docs/build

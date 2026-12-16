@@ -1,0 +1,150 @@
+// HTTP acceptance check against the running docs container (D-13).
+//
+// Usage: node scripts/verify-site.mjs <baseURL>
+// Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
+// final `verify-site: <n> checks, <m> failed`. Exit 0 all passed, 1 any
+// failed, 2 bad usage.
+import { request } from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { hasUnclosedFence } from './lib/fence.mjs'
+import { docsHost } from './lib/pages.mjs'
+
+const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const CLI_PAGE = '/reference/cli/clients-register'
+
+let checks = 0
+let failed = 0
+
+function record(name, ok, reason) {
+  checks++
+  if (ok) {
+    console.log(`PASS ${name}`)
+  } else {
+    failed++
+    console.log(`FAIL ${name}: ${reason}`)
+  }
+}
+
+async function get(base, urlPath, accept) {
+  const headers = accept ? { Accept: accept } : {}
+  const res = await fetch(base + urlPath, { headers, redirect: 'manual' })
+  const body = await res.text()
+  return { status: res.status, type: res.headers.get('content-type') ?? '', vary: res.headers.get('vary') ?? '', body }
+}
+
+// One request with the path sent exactly as given. fetch()/URL would
+// normalise `//host/`, `/\\host/` and dot segments before they reach the wire,
+// which hides the very inputs a redirect check has to try.
+function rawGet(base, rawPath) {
+  const { hostname, port } = new URL(base)
+  return new Promise((resolve, reject) => {
+    const req = request({ host: hostname, port, path: rawPath, method: 'GET', agent: false }, (res) => {
+      res.resume()
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+// A Location that stays on this site: one leading slash, then a character that
+// is neither a slash nor a backslash nor a control character.
+const SAME_SITE_LOCATION = /^\/[^/\\\u0000-\u001f\u007f]/
+
+// Run one check; an exception (connection refused, bad URL) is a failed check.
+async function check(name, fn) {
+  try {
+    const reason = await fn()
+    record(name, reason === undefined, reason)
+  } catch (err) {
+    record(name, false, `request failed: ${err.message}`)
+  }
+}
+
+function markdownProblem(res) {
+  if (res.status !== 200) return `status ${res.status}, want 200`
+  if (!res.type.startsWith('text/markdown')) return `content-type ${JSON.stringify(res.type)}, want text/markdown`
+  if (!res.type.toLowerCase().includes('charset=utf-8')) return `content-type ${JSON.stringify(res.type)} lacks charset=utf-8`
+  if (res.body.trim() === '') return 'empty body'
+  if (hasUnclosedFence(res.body)) return 'unclosed code fence'
+  return undefined
+}
+
+async function main() {
+  const arg = process.argv[2]
+  if (process.argv.length !== 3 || !arg || !/^https?:\/\/[^/\s]+$/.test(arg.replace(/\/+$/, ''))) {
+    console.error('usage: node scripts/verify-site.mjs <baseURL>   (for example http://127.0.0.1:8080)')
+    process.exit(2)
+  }
+  const base = arg.replace(/\/+$/, '')
+  const host = docsHost(appDir)
+
+  let llms
+  await check('llms.txt served as non-empty text/plain', async () => {
+    llms = await get(base, '/llms.txt')
+    if (llms.status !== 200) return `status ${llms.status}, want 200`
+    if (!llms.type.startsWith('text/plain')) return `content-type ${JSON.stringify(llms.type)}, want text/plain`
+    if (llms.body.trim() === '') return 'empty body'
+    return undefined
+  })
+
+  const links = llms && llms.status === 200 ? [...llms.body.matchAll(/\]\((\S+?)\)/g)].map((m) => m[1]) : []
+  await check('llms.txt lists at least one page link', async () => {
+    if (links.length === 0) return 'no markdown links found'
+    return undefined
+  })
+
+  for (const link of links) {
+    let rel = null
+    await check(`llms.txt link ${link} points at the docs host`, async () => {
+      if (!link.startsWith(host + '/')) return `does not start with ${host}/`
+      rel = link.slice(host.length)
+      return undefined
+    })
+    if (rel === null) continue
+    await check(`GET ${rel} is well-formed markdown`, async () => markdownProblem(await get(base, rel)))
+  }
+
+  await check(`GET ${CLI_PAGE} with Accept: text/html is text/html`, async () => {
+    const res = await get(base, CLI_PAGE, 'text/html')
+    if (res.status !== 200) return `status ${res.status}, want 200`
+    if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
+    return undefined
+  })
+
+  await check(`GET ${CLI_PAGE} with Accept: text/markdown is negotiated markdown with Vary: Accept`, async () => {
+    const res = await get(base, CLI_PAGE, 'text/markdown')
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    if (!/\baccept\b/i.test(res.vary)) return `Vary ${JSON.stringify(res.vary)} does not contain Accept`
+    return undefined
+  })
+
+  await check('GET / with Accept: text/markdown is markdown', async () => markdownProblem(await get(base, '/', 'text/markdown')))
+
+  // The trailing-slash redirect builds its Location from the request path.
+  await check('trailing-slash URL still redirects to the slashless page', async () => {
+    const res = await rawGet(base, '/reference/cli/certs-create-ca/')
+    if (res.status !== 301) return `status ${res.status}, want 301`
+    if (res.location !== '/reference/cli/certs-create-ca') return `Location ${JSON.stringify(res.location)}`
+    return undefined
+  })
+  for (const hostile of ['//example.com/', '///example.com/', '/%5Cexample.com/', '/%09/example.com/', '/%0d%0a/example.com/']) {
+    await check(`GET ${hostile} does not redirect off the site`, async () => {
+      const res = await rawGet(base, hostile)
+      if (res.status >= 300 && res.status < 400 && !SAME_SITE_LOCATION.test(res.location ?? '')) {
+        return `status ${res.status} with Location ${JSON.stringify(res.location)}`
+      }
+      return undefined
+    })
+  }
+
+  console.log(`verify-site: ${checks} checks, ${failed} failed`)
+  process.exit(failed > 0 ? 1 : 0)
+}
+
+main().catch((err) => {
+  console.error(`verify-site: ${err.message}`)
+  process.exit(1)
+})

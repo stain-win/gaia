@@ -27,7 +27,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate docs-site docs-image docs-up docs-down docs-verify help
 
 # Default command to run everything
 all: protoc build
@@ -50,6 +50,11 @@ help:
 	@echo ""
 	@echo "Documentation:"
 	@echo "  make docs-generate    - Regenerate the committed reference docs under apps/docs"
+	@echo "  make docs-site        - Install pinned dependencies and build the static docs site"
+	@echo "  make docs-image       - Build the docs container image (gaia-docs:local)"
+	@echo "  make docs-up          - Build and start the docs container on 127.0.0.1:8080"
+	@echo "  make docs-verify      - Check the running docs container over HTTP"
+	@echo "  make docs-down        - Stop the docs container"
 	@echo ""
 	@echo "Other:"
 	@echo "  make debug_build      - Build with debug flags"
@@ -59,6 +64,30 @@ help:
 # the Cobra tree. Output is deterministic; CI regenerates and diffs it.
 docs-generate:
 	cd $(APP_DIR) && go run ./tools/gen-docs --docs-dir ../docs --proto-dir ../../$(PROTO_DIR)
+
+# Build the static docs site (out/ and build/Caddyfile) with the pinned toolchain.
+docs-site:
+	npm --prefix apps/docs ci --ignore-scripts && npm --prefix apps/docs run build
+
+# Build the docs container image on its own (docs-up builds it too).
+# The version and commit reach docker through the environment, never through the
+# command text: a git tag name can contain shell metacharacters, and make would
+# paste $(GIT_VERSION) into the shell line.
+docs-image: export DOCS_VERSION := $(GIT_VERSION)
+docs-image: export DOCS_COMMIT := $(GIT_COMMIT)
+docs-image:
+	docker build -f deploy/docker/Dockerfile.docs --build-arg DOCS_VERSION --build-arg DOCS_COMMIT -t gaia-docs:local .
+
+# Run the docs container locally, bound to 127.0.0.1 only.
+docs-up:
+	docker compose -f deploy/docker/docker-compose.docs.yml up -d --build --wait
+
+docs-down:
+	docker compose -f deploy/docker/docker-compose.docs.yml down
+
+# Fetch and check the running docs container (run docs-up first).
+docs-verify:
+	node apps/docs/scripts/verify-site.mjs http://127.0.0.1:$${DOCS_PORT:-8080}
 
 # Build the JavaScript/TypeScript client library
 build-js-client: protoc-client-js

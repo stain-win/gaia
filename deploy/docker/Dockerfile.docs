@@ -1,0 +1,46 @@
+# --- Build Stage ---
+# Build the Nextra static export, the agent surface (.md siblings, llms.txt)
+# and the generated Caddyfile. The build context is the repository root;
+# Dockerfile.docs.dockerignore keeps host node_modules and build output out.
+FROM node:24-alpine AS builder
+
+WORKDIR /src/apps/docs
+
+# Install exactly what package-lock.json pins before copying the sources, so the
+# dependency layer is cached. --ignore-scripts: no package install script runs.
+COPY apps/docs/package.json apps/docs/package-lock.json ./
+RUN npm ci --ignore-scripts
+
+COPY apps/docs/ ./
+
+# DOCS_HOST drives the canonical URLs and the llms.txt links; an empty value
+# falls back to the default in generated/site.json.
+ARG DOCS_HOST=
+ARG DOCS_VERSION=dev
+ARG DOCS_COMMIT=unknown
+ENV DOCS_HOST=${DOCS_HOST} \
+    DOCS_VERSION=${DOCS_VERSION} \
+    DOCS_COMMIT=${DOCS_COMMIT} \
+    NEXT_TELEMETRY_DISABLED=1
+
+RUN npm run build
+
+
+# --- Final Stage ---
+# Pin the Caddy base to a minor release so builds are reproducible.
+FROM caddy:2.11-alpine
+
+COPY --from=builder /src/apps/docs/out /srv
+COPY --from=builder /src/apps/docs/build/Caddyfile /etc/caddy/Caddyfile
+
+# Fail the image build, not the container start, on a bad generated config.
+RUN caddy validate --config /etc/caddy/Caddyfile
+
+# Run as a dedicated non-root user. With a read-only root filesystem Caddy's
+# config and data directories must live on a writable tmpfs (/tmp).
+ENV XDG_CONFIG_HOME=/tmp/caddy/config \
+    XDG_DATA_HOME=/tmp/caddy/data
+RUN addgroup -S docs && adduser -S docs -G docs
+USER docs
+
+EXPOSE 8080
