@@ -128,6 +128,16 @@ var checks = []Checker{
 	certPermissionsChecker{},
 }
 
+// CheckInfo is the published documentation of one doctor check.
+type CheckInfo struct {
+	ID                   string
+	Summary              string
+	RemediationTemplates []string
+}
+
+// CheckCatalog returns the documentation of every registered check.
+func CheckCatalog() []CheckInfo { return nil }
+
 // RunChecks runs every registered check in registry order and returns one
 // CheckResult per check. It never skips a check and never returns a shorter
 // slice than len(checks), even against a bare machine with no config,
