@@ -16,6 +16,7 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
+	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 )
 
 // Setup wizard styles
@@ -94,6 +95,7 @@ var setupUnsafeMode bool
 func init() {
 	rootCmd.AddCommand(setupCmd)
 	setupCmd.Flags().BoolVar(&setupUnsafeMode, "unsafe", false, "Setup in unsafe local dev mode (relaxed passphrase)")
+	mustAnnotateFlag(setupCmd, "unsafe", docmeta.AnnotationDevOnly)
 	setupCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
 }
 

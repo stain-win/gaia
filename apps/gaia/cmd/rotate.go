@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
+	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 	"github.com/stain-win/gaia/apps/gaia/internal/secutil"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
 	"golang.org/x/term"
@@ -164,5 +165,6 @@ func runRotatePassword(cmd *cobra.Command, args []string) error {
 func init() {
 	rotatePasswordCmd.Flags().StringVar(&rotatePassphraseFile, "passphrase-file", "", "Path to a file holding the current master passphrase (or set GAIA_PASSPHRASE_FILE)")
 	rotatePasswordCmd.Flags().BoolVar(&rotateUnsafeMode, "unsafe", false, "Target an unsafe local dev daemon (relaxes new-passphrase strength validation to match the daemon's own bypass)")
+	mustAnnotateFlag(rotatePasswordCmd, "unsafe", docmeta.AnnotationDevOnly)
 	rotatePasswordCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory of the unsafe dev daemon to target (default: ./gaia-dev; requires --unsafe)")
 }

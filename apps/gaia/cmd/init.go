@@ -14,6 +14,7 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
+	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 	"github.com/stain-win/gaia/apps/gaia/internal/secutil"
 	"golang.org/x/term"
 )
@@ -486,6 +487,7 @@ func init() {
 	initCmd.Flags().BoolVar(&autoGenCerts, "auto-certs", false, "Automatically generate certificates without prompting")
 	initCmd.Flags().BoolVar(&skipCerts, "skip-certs", false, "Skip certificate generation entirely")
 	initCmd.Flags().BoolVar(&initUnsafeMode, "unsafe", false, "Initialize in unsafe local dev mode (relaxed passphrase)")
+	mustAnnotateFlag(initCmd, "unsafe", docmeta.AnnotationDevOnly)
 	initCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
 	initCmd.Flags().StringVar(&initPassphraseFile, "passphrase-file", "", "Path to a file holding the master passphrase (or set GAIA_PASSPHRASE_FILE)")
 }

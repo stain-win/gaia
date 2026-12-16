@@ -10,6 +10,7 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
+	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
 	gaialog "github.com/stain-win/gaia/apps/gaia/log"
 	"gopkg.in/yaml.v3"
@@ -64,6 +65,18 @@ unsafe mode.
 Use instead: 'gaia start --unsafe' when the initialization and unlock steps
 should stay separate, for example when scripting each step independently.`,
 	RunE: runDev,
+	// Dev-only: the docs generator renders the local-development marker on
+	// this command's page.
+	Annotations: map[string]string{docmeta.AnnotationDevOnly: "true"},
+}
+
+// mustAnnotateFlag sets annotation key to "true" on the named flag of c. The
+// flag must already be defined, so a failure is a programmer error and
+// panics at init, the same way cobra treats a malformed command tree.
+func mustAnnotateFlag(c *cobra.Command, flag, key string) {
+	if err := c.Flags().SetAnnotation(flag, key, []string{"true"}); err != nil {
+		panic(fmt.Sprintf("annotate %s --%s: %v", c.Name(), flag, err))
+	}
 }
 
 func runDev(_ *cobra.Command, _ []string) error {

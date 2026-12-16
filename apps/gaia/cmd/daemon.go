@@ -15,6 +15,7 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
+	"github.com/stain-win/gaia/apps/gaia/internal/docmeta"
 	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
 	gaialog "github.com/stain-win/gaia/apps/gaia/log"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
@@ -531,5 +532,8 @@ func init() {
 	startCmd.Flags().BoolVar(&unsafeMode, "unsafe", false, "Run in unsafe local dev mode (relaxed passphrase, local directory)")
 	startCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
 	startCmd.Flags().BoolVar(&ephemeralMode, "ephemeral", false, "Run in ephemeral mode: all data is in-memory only and lost on exit (requires --unsafe)")
+	mustAnnotateFlag(startCmd, "unsafe", docmeta.AnnotationDevOnly)
+	mustAnnotateFlag(startCmd, "dir", docmeta.AnnotationDevOnly)
+	mustAnnotateFlag(startCmd, "ephemeral", docmeta.AnnotationDevOnly)
 	startCmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", "Path to a file holding the master passphrase, for non-interactive unlock (or set GAIA_PASSPHRASE_FILE)")
 }
