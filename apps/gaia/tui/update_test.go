@@ -354,6 +354,7 @@ func TestUpdateGlobalMessages(t *testing.T) {
 		}
 	})
 }
+
 // TestScreenSpecsHaveUpdate: every registered screen must have a handler.
 func TestScreenSpecsHaveUpdate(t *testing.T) {
 	for _, s := range registeredScreens() {
