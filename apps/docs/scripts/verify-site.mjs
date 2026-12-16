@@ -4,6 +4,7 @@
 // Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
 // final `verify-site: <n> checks, <m> failed`. Exit 0 all passed, 1 any
 // failed, 2 bad usage.
+import { request } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hasUnclosedFence } from './lib/fence.mjs'
@@ -31,6 +32,25 @@ async function get(base, urlPath, accept) {
   const body = await res.text()
   return { status: res.status, type: res.headers.get('content-type') ?? '', vary: res.headers.get('vary') ?? '', body }
 }
+
+// One request with the path sent exactly as given. fetch()/URL would
+// normalise `//host/`, `/\\host/` and dot segments before they reach the wire,
+// which hides the very inputs a redirect check has to try.
+function rawGet(base, rawPath) {
+  const { hostname, port } = new URL(base)
+  return new Promise((resolve, reject) => {
+    const req = request({ host: hostname, port, path: rawPath, method: 'GET', agent: false }, (res) => {
+      res.resume()
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+// A Location that stays on this site: one leading slash, then a character that
+// is neither a slash nor a backslash nor a control character.
+const SAME_SITE_LOCATION = /^\/[^/\\\u0000-\u001f\u007f]/
 
 // Run one check; an exception (connection refused, bad URL) is a failed check.
 async function check(name, fn) {
@@ -102,6 +122,23 @@ async function main() {
   })
 
   await check('GET / with Accept: text/markdown is markdown', async () => markdownProblem(await get(base, '/', 'text/markdown')))
+
+  // The trailing-slash redirect builds its Location from the request path.
+  await check('trailing-slash URL still redirects to the slashless page', async () => {
+    const res = await rawGet(base, '/reference/cli/certs-create-ca/')
+    if (res.status !== 301) return `status ${res.status}, want 301`
+    if (res.location !== '/reference/cli/certs-create-ca') return `Location ${JSON.stringify(res.location)}`
+    return undefined
+  })
+  for (const hostile of ['//example.com/', '///example.com/', '/%5Cexample.com/', '/%09/example.com/', '/%0d%0a/example.com/']) {
+    await check(`GET ${hostile} does not redirect off the site`, async () => {
+      const res = await rawGet(base, hostile)
+      if (res.status >= 300 && res.status < 400 && !SAME_SITE_LOCATION.test(res.location ?? '')) {
+        return `status ${res.status} with Location ${JSON.stringify(res.location)}`
+      }
+      return undefined
+    })
+  }
 
   console.log(`verify-site: ${checks} checks, ${failed} failed`)
   process.exit(failed > 0 ? 1 : 0)

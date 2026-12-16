@@ -9,7 +9,12 @@
 
 	# {{REDIRECTS}}
 
-	@trailing path_regexp trailing ^(.+)/$
+	# Canonical form has no trailing slash. The Location is built from request
+	# input, so only paths made of plain segment characters are redirected: one
+	# leading slash, a first character that is not a dot, no empty segment, no
+	# backslash and no control character. Anything else cannot be read as another
+	# host (`//host`, `/\host`, `/<tab>/host`) and falls through to the 404 page.
+	@trailing path_regexp trailing ^(/[A-Za-z0-9_-][A-Za-z0-9._~-]*(?:/[A-Za-z0-9._~-]+)*)/$
 	redir @trailing {re.trailing.1} 301
 
 	header Vary Accept
