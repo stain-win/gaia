@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/stain-win/gaia/apps/gaia/certs"
 )
 
@@ -41,19 +40,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}),
 		)
 	case tea.WindowSizeMsg:
-		h, v := lipgloss.NewStyle().Margin(8, 2).GetFrameSize()
-		m.mainMenu.SetSize(msg.Width-h, min(len(m.mainMenu.Items())*5, msg.Height-v))
-		m.dataMenu.SetSize(msg.Width-h, min(len(m.dataMenu.Items())*5, msg.Height-v))
-		m.accessMenu.SetSize(msg.Width-h, min(len(m.accessMenu.Items())*5, msg.Height-v))
-		m.certMenu.SetSize(msg.Width-h, min(len(m.certMenu.Items())*5, msg.Height-v))
-		m.policyMenu.SetSize(msg.Width-h, min(len(m.policyMenu.Items())*5, msg.Height-v))
-
 		m.width = msg.Width
 		m.height = msg.Height
-
-		if m.inspector != nil {
-			m.inspector.SetSize(msg.Width-h, msg.Height-v)
-		}
+		m.resizeSubModels()
 		return m, nil
 
 	case tea.KeyMsg:
@@ -84,6 +73,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.daemonStatus = msg.status
 		// Rebuild main menu based on daemon state (locked/offline/unlocked)
 		m.rebuildMainMenu()
+		if m.width > 0 {
+			// The menu's item count changed with the daemon state; re-fit it.
+			m.resizeSubModels()
+		}
 		return m, nil
 	case backToDataManagementMsg:
 		m.activeScreen = dataManagement
@@ -506,7 +499,8 @@ func (m *model) updatePolicyManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.policies = msg.policies
-		m.policyListView = renderPolicyList(m.policies, m.width, m.height)
+		pw, ph := m.policyViewSize()
+		m.policyListView = renderPolicyList(m.policies, pw, ph)
 		m.activeScreen = listPolicies
 		m.statusMessage = fmt.Sprintf("Loaded %d policies", len(m.policies))
 		return m, nil
@@ -606,7 +600,7 @@ func (m *model) updateListPolicies(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.selectedPolicy = newPolicyDetailModel(msg.policy)
-		m.selectedPolicy.setSize(m.width, m.height)
+		m.selectedPolicy.setSize(m.policyViewSize())
 		m.activeScreen = viewPolicy
 		m.statusMessage = fmt.Sprintf("Viewing policy for '%s'", msg.policy.ClientName)
 		return m, nil
@@ -713,7 +707,7 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch m.policyOperation {
 		case "view":
 			m.selectedPolicy = newPolicyDetailModel(msg.policy)
-			m.selectedPolicy.setSize(m.width, m.height)
+			m.selectedPolicy.setSize(m.policyViewSize())
 			m.activeScreen = viewPolicy
 			m.statusMessage = fmt.Sprintf("Viewing policy for '%s'", msg.policy.ClientName)
 		case "edit":

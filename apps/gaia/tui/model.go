@@ -39,6 +39,7 @@ const (
 	selectPolicyClient // New: Select client for policy operations
 	policyExport       // New: Export policy
 	listClients        // List registered clients / certificates
+	numScreens         // sentinel, keep last
 )
 
 // registeredClientItem holds display data for a registered client on the list clients screen.

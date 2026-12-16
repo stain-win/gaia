@@ -33,12 +33,6 @@ const gaiaLogoLarge = `                                                  .#@-
 
                                                                                                  `
 
-// Compact logo: mini vault glyph with G for headers after splash.
-const gaiaCompactGlyph = `╭─────╮
-│█████│
-│█ G █│
-╰─────╯`
-
 // splashTagline shown below the large logo during splash.
 const splashTagline = "✦ Secret Manager ✦"
 
@@ -233,60 +227,6 @@ func clamp01(v float64) float64 {
 	return v
 }
 
-// renderCompactHeader renders the compact vault header with version.
-// Left: mini vault, name and version aligned on lower rows, bottom border under header.
-func renderCompactHeader(width int) string {
-	// Mini vault glyph (4 lines tall)
-	globeLines := strings.Split(gaiaCompactGlyph, "\n")
-
-	globeStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#10B981")).
-		Bold(true)
-
-	nameStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#FF8C00")).
-		Bold(true)
-
-	versionStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#9CA3AF"))
-
-	// Build the left side: name and version aligned to lower rows.
-	var leftLines [4]string
-	for i, gl := range globeLines {
-		switch i {
-		case 2:
-			leftLines[i] = globeStyle.Render(gl) + "  " + nameStyle.Render("gaia")
-		case 3:
-			leftLines[i] = globeStyle.Render(gl) + "  " + versionStyle.Render("v"+getVersion())
-		default:
-			leftLines[i] = globeStyle.Render(gl)
-		}
-	}
-
-	// Compose each line with spacing to fill the row width.
-	var composedLines []string
-	for i := 0; i < 4; i++ {
-		leftWidth := lipgloss.Width(leftLines[i])
-		padding := width - leftWidth - 2
-		if padding < 0 {
-			padding = 0
-		}
-		composedLines = append(composedLines, leftLines[i]+strings.Repeat(" ", padding))
-	}
-
-	// Add one padding row and a bottom border.
-	innerWidth := width - 2
-	if innerWidth < 0 {
-		innerWidth = 0
-	}
-	composedLines = append(composedLines, strings.Repeat("─", innerWidth))
-	composedLines = append(composedLines, strings.Repeat(" ", innerWidth))
-
-	return lipgloss.NewStyle().
-		Padding(0, 1).
-		Render(strings.Join(composedLines, "\n"))
-}
-
 // sprintf is a local helper to avoid importing fmt just for color formatting.
 func sprintf(format string, a ...interface{}) string {
 	// Simple hex color formatter
@@ -296,11 +236,4 @@ func sprintf(format string, a ...interface{}) string {
 		return "#" + string([]byte{hex[r/16], hex[r%16], hex[g/16], hex[g%16], hex[b/16], hex[b%16]})
 	}
 	return ""
-}
-
-// getVersion returns the app version. Falls back to "dev" if not set.
-func getVersion() string {
-	// This will be populated from the cmd package's linker flags.
-	// For now, return a sensible default.
-	return "dev"
 }

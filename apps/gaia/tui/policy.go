@@ -159,7 +159,7 @@ var (
 				MarginBottom(1)
 
 	policyPathStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#00CED1")).
+			Foreground(colorBrandAlt).
 			Bold(true)
 
 	policyCapStyle = lipgloss.NewStyle().
