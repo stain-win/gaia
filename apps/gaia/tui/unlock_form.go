@@ -26,12 +26,12 @@ func newUnlockFormModel() *unlockFormModel {
 			huh.NewInput().
 				Key("passphrase").
 				Title(lipgloss.NewStyle().Bold(true).Render("Enter Passphrase")).
-				Prompt(lipgloss.NewStyle().Foreground(lipgloss.Color("#00BFFF")).Render(">")).
+				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render(">")).
 				Placeholder("Enter your master passphrase").
 				EchoMode(huh.EchoModePassword).
 				Value(&passphrase),
 		),
-	).WithWidth(50)
+	).WithWidth(50).WithTheme(formTheme())
 
 	return &unlockFormModel{
 		form: form,

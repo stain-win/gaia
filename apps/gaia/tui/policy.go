@@ -38,7 +38,7 @@ func newPolicyDetailModel(pol policy.Policy) *policyDetailModel {
 	vp := viewport.New(80, 20)
 	vp.Style = lipgloss.NewStyle().
 		BorderStyle(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("62")).
+		BorderForeground(colorBorder).
 		Padding(1)
 
 	return &policyDetailModel{
@@ -96,11 +96,9 @@ func renderPolicyList(policies []policyListItem, width, height int) list.Model {
 		items[i] = p
 	}
 
-	l := list.New(items, list.NewDefaultDelegate(), width-4, height-10)
-	l.Title = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(lipgloss.Color("#FF8C00")).
-		Render("Authorization Policies")
+	l := list.New(items, newThemedDelegate(), width-4, height-10)
+	l.Title = "Authorization Policies"
+	applyListTheme(&l)
 
 	l.SetShowStatusBar(true)
 	l.SetFilteringEnabled(true)
@@ -155,26 +153,26 @@ func buildAccessSummary(pol policy.Policy) string {
 var (
 	policyTitleStyle = lipgloss.NewStyle().
 				Bold(true).
-				Foreground(lipgloss.Color("#FF8C00")).
+				Foreground(colorAccent).
 				MarginBottom(1)
 
 	policyPathStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#00CED1")).
+			Foreground(colorBrandAlt).
 			Bold(true)
 
 	policyCapStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#90EE90"))
+			Foreground(colorSuccess)
 
 	policyDescStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#888888")).
+			Foreground(colorTextMuted).
 			Italic(true)
 
 	policyErrorStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#FF0000")).
+				Foreground(colorDanger).
 				Bold(true)
 
 	policySuccessStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#00FF00")).
+				Foreground(colorSuccess).
 				Bold(true)
 )
 
@@ -229,7 +227,7 @@ func (m *policyEditorModel) Init() *huh.Form {
 						return nil
 					}),
 			),
-		)
+		).WithTheme(formTheme())
 	}
 
 	// Step 1: Template selection (for new policies)
@@ -255,7 +253,7 @@ func (m *policyEditorModel) Init() *huh.Form {
 					).
 					Value(&m.selectedTemplate),
 			),
-		)
+		).WithTheme(formTheme())
 	}
 
 	// Step 2: Rule building - show the rule editor form
@@ -378,7 +376,7 @@ func createRuleForm(rule *policy.PolicyRule, selectedCaps *[]string) *huh.Form {
 				Placeholder("Access description").
 				Value(&rule.Description),
 		),
-	)
+	).WithTheme(formTheme())
 }
 
 // Policy delete confirmation model
@@ -401,7 +399,7 @@ func newPolicyDeleteModel(clientName string, pol policy.Policy) *policyDeleteMod
 				Negative("No, cancel").
 				Value(&confirmed),
 		),
-	)
+	).WithTheme(formTheme())
 
 	return &policyDeleteModel{
 		clientName: clientName,
@@ -508,7 +506,7 @@ func createClientSelector(clients []string, title string) *huh.Form {
 				Options(options...).
 				Value(&selected),
 		),
-	)
+	).WithTheme(formTheme())
 }
 
 // Template descriptions for help text

@@ -67,21 +67,21 @@ func newAddRecordFormModel(clients []string) *addRecordFormModel {
 			huh.NewInput().
 				Key("namespace").
 				Title(lipgloss.NewStyle().Bold(true).Render("Namespace")).
-				Prompt(lipgloss.NewStyle().Foreground(lipgloss.Color("#00BFFF")).Render("> ")).
+				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render("> ")).
 				Placeholder("e.g., production or staging").
 				Value(&namespace).
 				Validate(validateNamespace),
 			huh.NewInput().
 				Key("key").
 				Title(lipgloss.NewStyle().Bold(true).Render("Key")).
-				Prompt(lipgloss.NewStyle().Foreground(lipgloss.Color("#00BFFF")).Render("> ")).
+				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render("> ")).
 				Placeholder("e.g., database-password").
 				Value(&key).
 				Validate(func(v string) error { return validateName("key", v) }),
 			huh.NewInput().
 				Key("value").
 				Title(lipgloss.NewStyle().Bold(true).Render("Value")).
-				Prompt(lipgloss.NewStyle().Foreground(lipgloss.Color("#00BFFF")).Render("> ")).
+				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render("> ")).
 				Placeholder("the secret value").
 				Value(&value).
 				Validate(func(v string) error {
@@ -91,7 +91,7 @@ func newAddRecordFormModel(clients []string) *addRecordFormModel {
 					return nil
 				}),
 		),
-	).WithWidth(60)
+	).WithWidth(60).WithTheme(formTheme())
 
 	return &addRecordFormModel{
 		form:    form,
@@ -144,7 +144,7 @@ func (m *addRecordFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *addRecordFormModel) View() string {
 	if m.success {
-		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#00FF00")).Render(
+		return lipgloss.NewStyle().Bold(true).Foreground(colorSuccess).Render(
 			"Record successfully added!\n\nPress Enter to add another record.")
 	}
 	return m.form.View()

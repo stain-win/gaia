@@ -28,11 +28,11 @@ func newRegisterClientFormModel() *registerClientFormModel {
 			huh.NewInput().
 				Key("clientName").
 				Title(lipgloss.NewStyle().Bold(true).Render("Client Common Name")).
-				Prompt(lipgloss.NewStyle().Foreground(lipgloss.Color("#00BFFF")).Render(">")).
+				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render(">")).
 				Placeholder("e.g., 'web-app-A'").
 				Value(&clientName),
 		),
-	).WithWidth(40)
+	).WithWidth(40).WithTheme(formTheme())
 
 	return &registerClientFormModel{
 		form: form,
