@@ -5,10 +5,10 @@ current_phase: 02
 current_phase_name: Docs Site & Drift-Proof Reference
 status: executing
 stopped_at: Phase 02 UI-SPEC approved
-last_updated: "2026-12-16T01:25:28.897Z"
+last_updated: "2026-12-16T20:30:06.551Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 02 execution started
-state_head: 2e42b94cec1a3266fc8821379c86aaa0f814c18e
+state_head: 04c621ea024272c8f9d0bfc6d4ba292d650e993a
 progress:
   total_phases: 8
   completed_phases: 1
@@ -99,6 +99,7 @@ See `.planning/todos/pending/`:
 | 2 | Fix TUI quitting on q while typing in a form field or list filter | 2026-12-16 | ff89c63 | — |
 | 3 | Fix policy list filter: b, esc and enter no longer leave the screen while filtering | 2026-12-16 | c3acb94 | — |
 | 4 | Close two content-gate bypasses in apps/docs: GFM parser parity and attribute checks on allowed components | 2026-12-16 | 2e42b94 | — |
+| 5 | Fix command injection through git tag names in the build and cross-build Makefile targets | 2026-12-16 | 04c621e | — |
 
 ## Deferred Items
 
