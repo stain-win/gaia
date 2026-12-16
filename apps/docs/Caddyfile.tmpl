@@ -1,0 +1,54 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# {{REDIRECTS}}
+
+	@trailing path_regexp trailing ^(.+)/$
+	redir @trailing {re.trailing.1} 301
+
+	header Vary Accept
+
+	@md_ext path *.md
+	header @md_ext Content-Type "text/markdown; charset=utf-8"
+
+	@md_root {
+		path /
+		header Accept *text/markdown*
+	}
+	handle @md_root {
+		rewrite * /index.md
+		header Content-Type "text/markdown; charset=utf-8"
+		file_server
+	}
+
+	@md_negotiated {
+		header Accept *text/markdown*
+		not path *.md *.txt /_next/*
+	}
+	handle @md_negotiated {
+		rewrite * {path}.md
+		header Content-Type "text/markdown; charset=utf-8"
+		file_server
+	}
+
+	handle {
+		try_files {path} {path}.html {path}/index.html
+		file_server
+	}
+
+	handle_errors {
+		@notfound expression {err.status_code} == 404
+		handle @notfound {
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+	}
+}

@@ -1,0 +1,43 @@
+# Local run of the Gaia docs site (D-04): Caddy serving the static export, the
+# flat markdown siblings and llms.txt.
+#
+#   docker compose -f deploy/docker/docker-compose.docs.yml up -d --build --wait
+#
+# Build args come from the environment (all optional):
+#   DOCS_HOST     bare http(s) origin used for canonical URLs and llms.txt links
+#   DOCS_VERSION  version label baked into the build environment
+#   DOCS_COMMIT   commit label baked into the build environment
+#   DOCS_PORT     host loopback port (default 8080)
+
+services:
+  docs:
+    build:
+      # The build context is the root of the repository, so Docker can access apps/docs.
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.docs
+      args:
+        DOCS_HOST: ${DOCS_HOST:-}
+        DOCS_VERSION: ${DOCS_VERSION:-dev}
+        DOCS_COMMIT: ${DOCS_COMMIT:-unknown}
+    image: gaia-docs:local
+    container_name: gaia-docs
+    restart: unless-stopped
+    ports:
+      # Bind to the host loopback only; exposing the site to a network is a
+      # deliberate step outside this file.
+      - "127.0.0.1:${DOCS_PORT:-8080}:8080"
+    # A static file server running as a non-root user needs no Linux
+    # capabilities, must never gain new privileges, and writes only to /tmp.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/llms.txt"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
