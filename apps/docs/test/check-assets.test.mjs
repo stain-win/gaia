@@ -98,6 +98,7 @@ test('preconnect, preload and icon links are reported; so is an external base', 
 
 test('CSS @import and url() with an external host are reported', async () => {
   const found = await violations({
+    'index.html': page('<p>css fixture</p>'),
     '_next/static/css/a.css': [
       "@import url(https://x.example/a.css);",
       '@import "//y.example/b.css";',

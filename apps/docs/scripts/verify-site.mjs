@@ -98,6 +98,13 @@ async function main() {
     return undefined
   })
 
+  // `/llms-full.txt` is checked by the link walk below (well-formed markdown, text/plain);
+  // this keeps that check from disappearing silently if its link is dropped from llms.txt.
+  await check('llms.txt links /llms-full.txt', async () => {
+    if (!links.some((link) => link.endsWith('/llms-full.txt'))) return 'no link to /llms-full.txt'
+    return undefined
+  })
+
   for (const link of links) {
     let rel = null
     await check(`llms.txt link ${link} points at the docs host`, async () => {
@@ -128,7 +135,36 @@ async function main() {
     return undefined
   })
 
+  // The `.md` sibling asked for with `Accept: text/markdown` must be served as it is,
+  // never rewritten again to a `.md.md` lookup (AGENT-01 adjacency).
+  await check(`GET ${CLI_PAGE}.md with Accept: text/markdown is that page's markdown`, async () => {
+    const res = await get(base, `${CLI_PAGE}.md`, 'text/markdown')
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    const first = res.body.split('\n', 1)[0]
+    if (first !== '# gaia clients register') return `first line ${JSON.stringify(first)}, want "# gaia clients register"`
+    return undefined
+  })
+
+  await check(`GET ${CLI_PAGE} with Accept: text/markdown and GET ${CLI_PAGE}.md return the same body`, async () => {
+    const negotiated = await get(base, CLI_PAGE, 'text/markdown')
+    const sibling = await get(base, `${CLI_PAGE}.md`)
+    if (negotiated.status !== 200 || sibling.status !== 200) return `statuses ${negotiated.status} and ${sibling.status}, want 200 and 200`
+    if (negotiated.body === '') return 'empty body'
+    if (negotiated.body !== sibling.body) return 'bodies differ'
+    return undefined
+  })
+
   await check('GET / with Accept: text/markdown is markdown', async () => markdownProblem(await get(base, '/', 'text/markdown')))
+
+  // An unknown URL is the custom 404 page, served with status 404 (UI-SPEC R4).
+  await check('GET /no-such-page is the custom 404 page with status 404', async () => {
+    const res = await get(base, '/no-such-page')
+    if (res.status !== 404) return `status ${res.status}, want 404`
+    if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
+    if (!res.body.includes('404: Page not found')) return 'body lacks "404: Page not found"'
+    return undefined
+  })
 
   // The trailing-slash redirect builds its Location from the request path.
   await check('trailing-slash URL still redirects to the slashless page', async () => {
