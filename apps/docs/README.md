@@ -155,6 +155,43 @@ beyond `Callout`, `Tabs` and `Tabs.Tab` (plus the matching named import from
 `nextra/components`). In `.md`, write placeholders such as `<name>` inside code
 spans or escape them as `\<name\>`; otherwise they are parsed as HTML tags.
 
+## CI
+
+`.github/workflows/ci.yml` runs two jobs on every push and pull request to `main`
+and `develop`. Both have read-only repository access and use no secrets.
+
+**Docs drift** runs `make docs-check-drift`: it regenerates the reference
+(`make docs-generate`) and fails when any file under `apps/docs` is modified,
+deleted or new afterwards. A whitespace-only or trailing-newline difference fails
+too. The failure annotation reads `Generated docs are stale` and names every
+affected file, for example `apps/docs/content/reference/cli/start.md` after a flag's
+help text changed. It never commits anything.
+
+- Fix: run `make docs-generate` and commit the result.
+- The same check runs locally with `make docs-check-drift`; it prints nothing when
+  the committed pages match the generator. It compares the working tree with what
+  is committed, so commit or discard your own edits under `apps/docs` first.
+- A line reading `docs generation failed` means the generator itself did not run
+  (for example a proto element without a comment); its output is printed under it.
+
+**Docs site** installs the pinned dependencies (`npm ci --ignore-scripts`) and runs
+`npm test`, then `npm run build` (content gate, URL rules, agent surface, asset
+gate, Caddyfile). On pull requests it then runs
+`npm run urls:check-base -- origin/<base branch>`, which fails when a line of
+`urls.manifest` was removed. Finally it builds the Caddy container, starts it on
+the runner's loopback, and walks the served site with `scripts/verify-site.mjs`.
+
+- Fix: read the first `FAIL <check>: <reason>` line in the job log, or the
+  `urls.manifest` line named by the base check, and follow the rule that README
+  section describes (the manifest is append-only; add a redirect instead).
+- Reproduce locally with `make docs-up && make docs-verify`, then `make docs-down`.
+- The container build stamps the version as `ci-<run number>`: the stamp only
+  accepts letters, digits and `.` `_` `+` `-`, which excludes a branch name.
+- CI uses the compiled default docs host; it does not need `DOCS_HOST`.
+
+Nx wraps the same commands as the `docs` project: `nx run docs:generate`,
+`docs:build`, `docs:test`, `docs:check-drift` and `docs:verify`.
+
 ## Accepted advisories
 
 Dependencies are exact-pinned and `package-lock.json` is committed. No `npm audit`

@@ -131,3 +131,83 @@ jobs:
           version: v2.11.1
           working-directory: apps/gaia
           skip-cache: true
+
+  docs-drift:
+    name: Docs drift
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      # Regenerates the CLI, gRPC and config reference and fails when any file
+      # under apps/docs differs from what is committed. The generator compiles
+      # the .proto files itself (protocompile), so protoc is not needed here.
+      - name: Check generated docs are up to date
+        run: make docs-check-drift
+
+  docs-site:
+    name: Docs site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Full history so the URL manifest can be compared with the pull request base.
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/docs/package-lock.json
+
+      - name: Install docs dependencies
+        working-directory: apps/docs
+        run: npm ci --ignore-scripts
+
+      - name: Run docs tests
+        working-directory: apps/docs
+        run: npm test
+
+      # Content gate, Next build, URL rules, agent surface, asset gate, Caddyfile.
+      - name: Build docs site
+        working-directory: apps/docs
+        run: npm run build
+
+      # The URL manifest is append-only: no published URL may disappear from it.
+      - name: Check URL manifest against the pull request base
+        if: github.event_name == 'pull_request'
+        working-directory: apps/docs
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: npm run urls:check-base -- "origin/$BASE_REF"
+
+      # The stamp accepts only letters, digits and . _ + - (a branch name or
+      # refs/pull/N/merge would be rejected), so the version is the run number.
+      - name: Build and start the docs container
+        env:
+          DOCS_VERSION: ci-${{ github.run_number }}
+          DOCS_COMMIT: ${{ github.sha }}
+        run: docker compose -f deploy/docker/docker-compose.docs.yml up -d --build --wait
+
+      - name: Verify the served site
+        run: node apps/docs/scripts/verify-site.mjs http://127.0.0.1:8080
+
+      - name: Docs container logs and shutdown
+        if: always()
+        run: |
+          docker compose -f deploy/docker/docker-compose.docs.yml logs --no-color || true
+          docker compose -f deploy/docker/docker-compose.docs.yml down
