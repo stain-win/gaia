@@ -3,6 +3,7 @@
 # its line here and gains a "<old> <new>" entry in redirects.txt.
 # Add a page with: npm run urls:update
 /
+/reference
 /reference/cli
 /reference/cli/certs
 /reference/cli/certs-create-ca

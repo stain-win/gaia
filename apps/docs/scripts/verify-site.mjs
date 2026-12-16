@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseManifest } from './check-urls.mjs'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
@@ -211,6 +212,66 @@ async function main() {
         return undefined
       })
     }
+  }
+
+  // The published-URL contract (D-09, D-10, D-11): every live manifest URL, that
+  // is every urls.manifest line that is not a redirects.txt source, serves HTML
+  // and its `.md` twin, and llms.txt advertises exactly that set. Dotted slugs
+  // such as /troubleshooting/daemon.reachable are walked like any other page.
+  let manifestText = ''
+  let manifestRead = false
+  try {
+    manifestText = await readFile(path.join(appDir, 'urls.manifest'), 'utf8')
+    manifestRead = true
+  } catch (err) {
+    record('urls.manifest is readable', false, err.message)
+  }
+  if (manifestRead) {
+    const manifest = parseManifest(manifestText)
+    if (manifest.errors.length > 0) record('urls.manifest is valid', false, manifest.errors.join('; '))
+    const sources = new Set(redirects.entries.map((entry) => entry.from))
+    const live = manifest.urls.map((entry) => entry.url).filter((url) => !sources.has(url))
+    await check('urls.manifest lists at least one live page', async () => (live.length === 0 ? 'no live URL' : undefined))
+
+    for (const url of live) {
+      await check(`GET ${url} is text/html`, async () => {
+        const res = await get(base, url, 'text/html')
+        if (res.status !== 200) return `status ${res.status}, want 200`
+        if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
+        return undefined
+      })
+      await check(`GET ${twinOf(url)} is well-formed markdown`, async () => markdownProblem(await get(base, twinOf(url))))
+    }
+
+    // A trailing slash on a dotted slug must still reach the slashless page.
+    const dotted = live.find((url) => url.split('/').pop().includes('.'))
+    if (dotted) {
+      await check(`GET ${dotted}/ redirects 301 to ${dotted}`, async () => {
+        const res = await rawGet(base, `${dotted}/`)
+        if (res.status !== 301) return `status ${res.status}, want 301`
+        if (res.location !== dotted) return `Location ${JSON.stringify(res.location)}`
+        return undefined
+      })
+    }
+
+    // llms.txt link paths (host and `.md` stripped, /llms-full.txt aside) equal the live set.
+    await check('llms.txt link paths equal the live urls.manifest pages', async () => {
+      if (!llms || llms.status !== 200) return 'llms.txt was not served'
+      const advertised = new Set()
+      for (const link of links) {
+        if (!link.startsWith(host + '/')) continue
+        const rel = link.slice(host.length)
+        if (rel === '/llms-full.txt') continue
+        advertised.add(rel === '/index.md' ? '/' : rel.replace(/\.md$/, ''))
+      }
+      const liveSet = new Set(live)
+      const missing = live.filter((url) => !advertised.has(url))
+      const extra = [...advertised].filter((url) => !liveSet.has(url))
+      if (missing.length > 0 || extra.length > 0) {
+        return `not in llms.txt: [${missing.join(', ')}]; in llms.txt but not live: [${extra.join(', ')}]`
+      }
+      return undefined
+    })
   }
 
   console.log(`verify-site: ${checks} checks, ${failed} failed`)

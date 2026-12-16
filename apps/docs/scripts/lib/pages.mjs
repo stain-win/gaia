@@ -2,9 +2,10 @@
 //
 // listPages feeds the `.md` siblings, llms.txt and the content gate;
 // docsHost feeds the site base URL (next.config.mjs) and the llms.txt links.
-import { readdir, readFile } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 
 const PAGE_EXT = /\.(md|mdx)$/
@@ -71,9 +72,64 @@ function splitFrontmatter(text, file) {
   return { frontmatter: match[1], body: normalized.slice(match[0].length) }
 }
 
+const byteOrder = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))
+
+// The key order of `<dir>/_meta.js` (the same file Nextra reads for the
+// sidebar), or [] when the folder has none. Only a `_meta.js` found under
+// content/ is ever imported (T-02-34).
+async function metaKeys(contentDir, dirRel) {
+  const file = path.join(contentDir, dirRel, '_meta.js')
+  try {
+    await access(file)
+  } catch {
+    return []
+  }
+  const mod = await import(pathToFileURL(file).href)
+  const meta = mod.default
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) {
+    throw new Error(`content/${dirRel === '' ? '' : dirRel + '/'}_meta.js: the default export must be an object`)
+  }
+  return Object.keys(meta)
+}
+
+// Navigation order, one rule for the sidebar and llms.txt: depth-first over the
+// content tree. In a folder the `index` page comes first, then the `_meta.js`
+// keys in their written order, then every remaining entry by URL byte order. A
+// name that is both a page and a folder yields the page, then the folder's pages.
+async function orderPages(contentDir, byUrl, dirRel = '') {
+  const prefix = dirRel === '' ? '' : `${dirRel}/`
+  const files = new Set()
+  const dirs = new Set()
+  for (const entry of await readdir(path.join(contentDir, dirRel), { withFileTypes: true })) {
+    if (entry.isDirectory()) dirs.add(entry.name)
+    else if (PAGE_EXT.test(entry.name) && !entry.name.startsWith('_meta.')) {
+      files.add(entry.name.replace(PAGE_EXT, ''))
+    }
+  }
+  const names = new Set([...files, ...dirs])
+  const urlOf = (name) => fileToUrl(prefix + name)
+  const order = []
+  const place = (name) => {
+    if (names.has(name) && !order.includes(name)) order.push(name)
+  }
+  place('index')
+  for (const key of await metaKeys(contentDir, dirRel)) place(key)
+  const rest = [...names].filter((name) => !order.includes(name))
+  rest.sort((a, b) => byteOrder(urlOf(a), urlOf(b)))
+  order.push(...rest)
+
+  const out = []
+  for (const name of order) {
+    if (files.has(name)) out.push(byUrl.get(urlOf(name)))
+    if (dirs.has(name)) out.push(...(await orderPages(contentDir, byUrl, prefix + name)))
+  }
+  return out
+}
+
 /**
  * Walk `<docsDir>/content` and return every page as
- * `{ url, file, title, description, body, mdx }`, sorted by URL byte order.
+ * `{ url, file, title, description, body, mdx }` in navigation order (see
+ * orderPages): the order of the sidebar and of llms.txt.
  * `file` is relative to `docsDir`, never absolute.
  */
 export async function listPages(docsDir) {
@@ -120,6 +176,9 @@ export async function listPages(docsDir) {
       mdx: rel.endsWith('.mdx')
     })
   }
-  pages.sort((a, b) => Buffer.compare(Buffer.from(a.url), Buffer.from(b.url)))
-  return pages
+  const ordered = await orderPages(contentDir, new Map(pages.map((page) => [page.url, page])))
+  if (ordered.length !== pages.length) {
+    throw new Error(`page ordering lost pages: ${pages.length} found, ${ordered.length} ordered`)
+  }
+  return ordered
 }
