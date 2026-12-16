@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { unescapeProse } from './lib/agent-copy.mjs'
 import { flattenMdx } from './lib/flatten.mjs'
+import { rewriteMdLinks } from './lib/md-links.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
 
 // The one sentence that says what the docs cover. `app/layout.jsx` reuses it
@@ -145,9 +146,15 @@ export async function buildAgentSurface({ docsDir, outDir, host, version, commit
   }
   if (missing.length > 0) throw new Error(missing.join('\n'))
 
-  // Prose escapes come off last, so the text an agent reads is exactly what is
-  // written to the page's `.md` and appended to llms-full.txt.
-  const texts = pages.map((page) => unescapeProse(layoutPage(page, host)))
+  // Order of the final transforms on each page (see layoutPage for the first
+  // two): layout, then page links to absolute `.md` URLs (R7, parsed from the
+  // still-escaped source, which is what parses reliably), then prose escapes
+  // off, last, so the text an agent reads is exactly what is written to the
+  // page's `.md` and appended to llms-full.txt.
+  const pageUrls = new Set(pages.map((page) => page.url))
+  const texts = pages.map((page) =>
+    unescapeProse(rewriteMdLinks(layoutPage(page, host), { host, pageUrls }))
+  )
 
   for (const [i, page] of pages.entries()) {
     const target = path.join(outDir, `${outBase(page.url)}.md`)

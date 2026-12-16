@@ -270,7 +270,7 @@ test('R7: page links become absolute .md URLs in the .md copy and llms-full.txt,
   assert.ok(page.includes(expected), page)
   assert.ok(page.includes('Code: `[x](/reference/cli/alpha)`'), page)
   assert.ok((await read(fx, 'llms-full.txt')).includes(expected))
-  assert.ok(!page.includes('](/reference/cli/alpha'), page)
+  assert.ok(!page.includes('](/reference/cli/alpha#usage)'), page)
 })
 
 test('R7: a link inside a flattened MDX callout is rewritten too', async (t) => {
