@@ -164,3 +164,8 @@ test('the output holds no JSX node when re-parsed as MDX', () => {
   })
   assert.deepEqual(found, [])
 })
+
+test('Tabs defaultIndex, which the content gate allows, is accepted and dropped', () => {
+  const source = "<Tabs items={['A', 'B']} defaultIndex=\"1\">\n<Tabs.Tab>\none\n</Tabs.Tab>\n<Tabs.Tab>\ntwo\n</Tabs.Tab>\n</Tabs>\n"
+  assert.equal(flattenMdx(source, FILE), '### A\n\none\n\n### B\n\ntwo\n')
+})

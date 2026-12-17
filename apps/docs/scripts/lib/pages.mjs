@@ -9,7 +9,9 @@ import { pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 
 const PAGE_EXT = /\.(md|mdx)$/
-const HOST_PATTERN = /^https?:\/\/[^/\s]+$/
+// A bare origin: scheme, host name, optional port. Same shape as the Go side
+// (daemon.docsHostPattern) and the Makefile check; no userinfo, query or fragment.
+const HOST_PATTERN = /^https?:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/
 
 /**
  * The docs host: `DOCS_HOST` when set and non-empty (Docker passes an empty

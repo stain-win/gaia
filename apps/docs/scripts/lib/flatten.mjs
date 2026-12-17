@@ -125,8 +125,10 @@ export function flattenMdx(source, file) {
   function tabItems(node) {
     const attrs = node.attributes
     const items = attrs.find((a) => a.type === 'mdxJsxAttribute' && a.name === 'items')
-    const stray = attrs.filter((a) => a !== items)
-    if (stray.length > 0) fail(`line ${line(node)}: <Tabs> accepts only an items attribute here`)
+    // defaultIndex only picks the tab shown first in the browser; the flat copy
+    // lists every tab, so it is accepted (the content gate validates it) and dropped.
+    const stray = attrs.filter((a) => a !== items && !(a.type === 'mdxJsxAttribute' && a.name === 'defaultIndex'))
+    if (stray.length > 0) fail(`line ${line(node)}: <Tabs> accepts only items and defaultIndex here`)
     const body = items?.value?.data?.estree?.body
     const expr = body?.length === 1 && body[0].type === 'ExpressionStatement' ? body[0].expression : null
     if (

@@ -135,6 +135,7 @@ jobs:
   docs-drift:
     name: Docs drift
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -157,6 +158,7 @@ jobs:
   docs-site:
     name: Docs site
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

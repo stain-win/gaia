@@ -74,3 +74,30 @@ test('a _meta.js whose default export is not an object is rejected', async (t) =
   })
   await assert.rejects(listPages(dir), /default export must be an object/)
 })
+
+test('docsHost accepts only a bare origin', async () => {
+  const { docsHost } = await import('../scripts/lib/pages.mjs')
+  const saved = process.env.DOCS_HOST
+  try {
+    for (const good of ['https://docs.example.test', 'https://docs.example.test:8443', 'http://127.0.0.1:8080', 'https://docs.example.test/']) {
+      process.env.DOCS_HOST = good
+      assert.equal(docsHost(process.cwd()), good.replace(/\/$/, ''))
+    }
+    for (const bad of [
+      'https://docs.gaia.dev@evil.example',
+      'https://x)[a](https:',
+      'https://docs.example.test?x=1',
+      'https://docs.example.test#f',
+      'https://docs.example.test/path',
+      'https://-bad.example',
+      'ftp://docs.example.test',
+      'https://docs.example.test:999999',
+    ]) {
+      process.env.DOCS_HOST = bad
+      assert.throws(() => docsHost(process.cwd()), undefined, bad)
+    }
+  } finally {
+    if (saved === undefined) delete process.env.DOCS_HOST
+    else process.env.DOCS_HOST = saved
+  }
+})

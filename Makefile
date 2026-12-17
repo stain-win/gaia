@@ -21,7 +21,9 @@ DAEMON_PKG := github.com/stain-win/gaia/apps/gaia/daemon
 # remediation.docs_url. Empty means "use the compiled default"
 # (daemon.DefaultDocsHost). Set it in the environment or on the command line:
 #   make build DOCS_HOST=https://docs.example.test
-DOCS_HOST ?=
+# Taken verbatim: $(value) stops make from expanding a $(...) inside a value
+# that came from the environment or the command line, before any check runs.
+override DOCS_HOST := $(value DOCS_HOST)
 
 GIT_VERSION := $(shell git describe --tags --always --dirty)
 GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
