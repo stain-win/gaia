@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 )
 
@@ -86,12 +87,20 @@ func savePrivateKey(filename string, key interface{}) error {
 // grant the owning group blanket read access in every deployment, including
 // ones with no ACL scheme at all), this only loosens the mask enough to let
 // whatever entries the operator already configured actually take effect.
-// It intentionally does not touch or add any ACL entries itself. Any failure
-// here (missing setfacl, non-Linux, no ACL support on the filesystem, no
-// default ACL present) is silently ignored — the key is already safely
-// readable by its owner regardless of whether this succeeds.
+// It intentionally does not touch or add any ACL entries itself.
+//
+// It acts only when the key's directory carries a default ACL. On a file with
+// no ACL the mask is the group permission bits, so setting it there would make
+// the key's mode read 0640 instead of 0600 (with no real access granted) and
+// fail every owner-only check, `gaia doctor` included. Any failure here (missing
+// setfacl, non-Linux, no ACL support on the filesystem) is silently ignored —
+// the key is already safely readable by its owner regardless of whether this
+// succeeds.
 func RelaxKeyACLMask(filename string) {
 	if runtime.GOOS != "linux" {
+		return
+	}
+	if !hasDefaultACL(filepath.Dir(filename)) {
 		return
 	}
 	if _, err := exec.LookPath("setfacl"); err != nil {
