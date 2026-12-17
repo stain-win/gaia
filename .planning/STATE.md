@@ -5,10 +5,10 @@ current_phase: 02
 current_phase_name: Docs Site & Drift-Proof Reference
 status: executing
 stopped_at: Phase 02 UI-SPEC approved
-last_updated: "2026-12-17T01:04:51.351Z"
+last_updated: "2026-12-17T01:34:36.648Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 02 execution started
-state_head: df001f2fe4fe536fbcfafaf1da4d490777cb14c8
+state_head: e41e6335f0e329d8057bb398cd2771599f328a08
 progress:
   total_phases: 8
   completed_phases: 1
@@ -104,6 +104,7 @@ See `.planning/todos/pending/`:
 | 7 | Remove prose backslash escapes from the agent .md copies | 2026-12-16 | 17cb126 | — |
 | 8 | Harden the docs no-third-party-assets gate after three security reviews (browser-style URL resolution, entity decoding, single-pass CSS reader) | 2026-12-17 | e8116a2 | — |
 | 9 | Add a same-site Content-Security-Policy and nosniff header to the docs container (user request; closes review IN-04) | 2026-12-17 | df001f2 | — |
+| 10 | Fix private keys reading as mode 0640 on Linux hosts with setfacl (RelaxKeyACLMask now acts only under a default ACL); found by the first CI run of phase 1 tests | 2026-12-17 | e41e633 | — |
 
 ## Deferred Items
 
