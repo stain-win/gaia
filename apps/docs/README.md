@@ -55,6 +55,13 @@ the request carries `Accept: text/markdown` (the response has `Vary: Accept`).
 Negotiation keys on the `Accept` header only, never on who is asking. `llms.txt`
 is served from the root.
 
+Every response, the 404 page included, carries a `Content-Security-Policy` that
+limits scripts, styles, images, fonts and requests to the site itself and forbids
+framing, plus `X-Content-Type-Options: nosniff`. The policy allows inline scripts
+and styles because the static export needs them; it does not allow `eval` or any
+other host. `make docs-verify` checks the header on each kind of response. If you
+serve the export from another web server, copy the policy from `Caddyfile.tmpl`.
+
 Settings, all optional:
 
 | Variable | Used by | Meaning |

@@ -33,7 +33,7 @@ async function get(base, urlPath, accept) {
   const headers = accept ? { Accept: accept } : {}
   const res = await fetch(base + urlPath, { headers, redirect: 'manual' })
   const body = await res.text()
-  return { status: res.status, type: res.headers.get('content-type') ?? '', vary: res.headers.get('vary') ?? '', body }
+  return { status: res.status, type: res.headers.get('content-type') ?? '', vary: res.headers.get('vary') ?? '', csp: res.headers.get('content-security-policy') ?? '', nosniff: res.headers.get('x-content-type-options') ?? '', body }
 }
 
 // One request with the path sent exactly as given. fetch()/URL would
@@ -129,6 +129,39 @@ async function main() {
     if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
     return undefined
   })
+
+  // The policy must be on every kind of response, the 404 page included, and
+  // must not name any other host or allow eval.
+  const WANT_CSP = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ]
+  for (const [label, urlPath, accept] of [
+    ['an HTML page', CLI_PAGE],
+    ['the landing page', '/'],
+    ['a .md copy', `${CLI_PAGE}.md`],
+    ['negotiated markdown', CLI_PAGE, 'text/markdown'],
+    ['the 404 page', '/no-such-page-csp-check'],
+    ['llms.txt', '/llms.txt'],
+  ]) {
+    await check(`${label} carries the same-site Content-Security-Policy and nosniff`, async () => {
+      const res = await get(base, urlPath, accept)
+      const got = res.csp.split(';').map((d) => d.trim()).filter(Boolean)
+      const missing = WANT_CSP.filter((d) => !got.includes(d))
+      const extra = got.filter((d) => !WANT_CSP.includes(d))
+      if (missing.length || extra.length) return `policy ${JSON.stringify(res.csp)}: missing ${JSON.stringify(missing)}, unexpected ${JSON.stringify(extra)}`
+      if (res.nosniff.toLowerCase() !== 'nosniff') return `X-Content-Type-Options ${JSON.stringify(res.nosniff)}, want nosniff`
+      return undefined
+    })
+  }
 
   await check(`GET ${CLI_PAGE} with Accept: text/markdown is negotiated markdown with Vary: Accept`, async () => {
     const res = await get(base, CLI_PAGE, 'text/markdown')

@@ -3,6 +3,11 @@
 	auto_https off
 }
 
+(security_headers) {
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	header X-Content-Type-Options nosniff
+}
+
 :8080 {
 	root * /srv
 	encode zstd gzip
@@ -18,6 +23,14 @@
 	redir @trailing {re.trailing.1} 301
 
 	header Vary Accept
+
+	# The browser enforces the no-third-party rule: scripts, styles, images, fonts
+	# and requests may only come from this site, and the site cannot be framed.
+	# 'unsafe-inline' is needed because the static export carries inline bootstrap
+	# scripts and styles that differ on every page; connect-src 'self' still stops
+	# an inline script from reaching another host. The same snippet is imported in
+	# handle_errors, which the site-level header directive does not cover.
+	import security_headers
 
 	@md_ext path *.md
 	header @md_ext Content-Type "text/markdown; charset=utf-8"
@@ -48,6 +61,7 @@
 	}
 
 	handle_errors {
+		import security_headers
 		@notfound expression {err.status_code} == 404
 		handle @notfound {
 			rewrite * /404.html
