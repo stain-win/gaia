@@ -527,7 +527,7 @@ func printUnsafeWarning(absDir string) {
 
 func init() {
 	startCmd.Flags().StringVarP(&grpcPort, "port", "p", "", "The gRPC bind address: a bare port (e.g. 50078, binds ALL interfaces) or a host:port pair (e.g. 127.0.0.1:50078)")
-	startCmd.Flags().StringVarP(&dbFile, "db-file", "d", "", "The path to the BoltDB file")
+	startCmd.Flags().StringVarP(&dbFile, "db-file", "d", "", "The path to the BoltDB database file")
 	startCmd.Flags().StringVarP(&certsDir, "certs-dir", "C", "", "The directory containing TLS certificates")
 	startCmd.Flags().BoolVar(&unsafeMode, "unsafe", false, "Run in unsafe local dev mode (relaxed passphrase, local directory)")
 	startCmd.Flags().StringVar(&unsafeDir, "dir", "", "Working directory for unsafe mode (default: ./gaia-dev)")
