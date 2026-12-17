@@ -91,7 +91,7 @@ Client → Namespace → Record (key/value secret)
 
 ### Prerequisites
 
-- Go 1.24+
+- Go 1.26+
 - `protoc` (Protocol Buffers compiler)
 - `protoc-gen-go` and `protoc-gen-go-grpc` plugins
 - Node.js / npm (for JS client only)

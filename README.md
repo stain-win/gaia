@@ -4,7 +4,7 @@
 </h1>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go)](https://go.dev)
+[![Go Version](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go)](https://go.dev)
 [![Node Version](https://img.shields.io/badge/Node-14+-339933?logo=node.js)](https://nodejs.org)
 
 Gaia is a **lightweight, secure, and self-hosted secrets management daemon** designed for developers and small teams. Think of it as a "toy version of HashiCorp Vault" with a carefully cherry-picked feature set that makes it easy and fun to use.
@@ -377,7 +377,7 @@ sha256sum -c checksums.txt 2>&1 | grep gaia
 ### From Source
 
 ```bash
-# Prerequisites: Go 1.25+, protoc
+# Prerequisites: Go 1.26+, protoc
 git clone https://github.com/stain-win/gaia.git
 cd gaia
 
@@ -1775,7 +1775,7 @@ ps aux | grep gaia
 
 ### Prerequisites
 
-- **Go 1.25+** - [Install Go](https://go.dev/doc/install)
+- **Go 1.26+** - [Install Go](https://go.dev/doc/install)
 - **protoc** - Protocol Buffer compiler
   ```bash
   # macOS

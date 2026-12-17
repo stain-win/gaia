@@ -30,7 +30,7 @@ gaia secrets get my-app production database-url
 
 ### Prerequisites
 
-- Go 1.24+
+- Go 1.26+
 - `protoc` + `protoc-gen-go` / `protoc-gen-go-grpc` (only needed to regenerate proto files)
 
 ### Build from source

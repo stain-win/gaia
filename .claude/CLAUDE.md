@@ -29,13 +29,13 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 
 ## Languages
 
-- Go 1.25.0 — Daemon, CLI, TUI, core business logic (`apps/gaia/`)
+- Go 1.26.0 — Daemon, CLI, TUI, core business logic (`apps/gaia/`)
 - TypeScript/JavaScript — Client library for npm (`libs/js/`)
 - Rust — Async client library for crates.io (`libs/rust/`)
 
 ## Runtime
 
-- Go 1.25.0 with toolchain 1.25.1
+- Go 1.26.0 with toolchain 1.26.12
 - Node.js 24.x (for JavaScript client build and publishing)
 - Rust (stable, via dtolnay/rust-toolchain action)
 - Go: go mod + go.sum (monorepo root and per-module)
@@ -60,13 +60,13 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 ## Key Dependencies
 
 - go.etcd.io/bbolt 1.4.3 — Embedded key-value database (BoltDB), no external service
-- golang.org/x/crypto 0.52.0 — AES-256-GCM encryption, cryptographic primitives
+- golang.org/x/crypto 0.60.0 — AES-256-GCM encryption, cryptographic primitives
 - google.golang.org/grpc 1.81.1 — gRPC server and client transport
 - google.golang.org/protobuf 1.36.11 — Protocol Buffers runtime
 - sigstore/sigstore-go 1.2.1 — Binary integrity verification via Sigstore
 - wagslane/go-password-validator 0.3.0 — Passphrase entropy validation (60-bit minimum)
-- golang.org/x/term 0.43.0 — Terminal I/O for secure password input
-- golang.org/x/crypto 0.52.0 — scrypt key derivation (N=2^17 production, N=2^15 dev)
+- golang.org/x/term 0.48.0 — Terminal I/O for secure password input
+- golang.org/x/crypto 0.60.0 — scrypt key derivation (N=2^17 production, N=2^15 dev)
 - gopkg.in/yaml.v3 3.0.1 — YAML parsing for `gaia-config.yaml`
 - google/uuid 1.6.0 — UUID generation for clients/namespaces
 - gopkg.in/natefinch/lumberjack.v2 2.2.1 — Rotating file logs with size/retention limits
@@ -98,7 +98,7 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 
 ## Platform Requirements
 
-- Go 1.25+ with standard toolchain
+- Go 1.26+ with standard toolchain
 - `protoc` (Protocol Buffers compiler)
 - `protoc-gen-go` and `protoc-gen-go-grpc` Go plugins
 - Node.js 24.x (for JS client builds)
