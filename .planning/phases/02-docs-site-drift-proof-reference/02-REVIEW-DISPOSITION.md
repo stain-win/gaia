@@ -2,7 +2,7 @@
 phase: 02-docs-site-drift-proof-reference
 review: 02-REVIEW.md
 recorded: 2026-12-17
-open: 9
+open: 8
 total: 13
 ---
 
@@ -22,6 +22,6 @@ One row per finding in `02-REVIEW.md`. Dispositions: `open`, `fixed`, `skipped`,
 | IN-01 | info | open | Asset gate scans HTML and CSS only; reported to the user. |
 | IN-02 | info | open | |
 | IN-03 | info | open | |
-| IN-04 | info | open | No response hardening headers (CSP); awaiting user decision. |
+| IN-04 | info | fixed | Content-Security-Policy and nosniff added to the Caddy template at the user's request; checked by verify-site and in a browser. |
 | IN-05 | info | open | |
 | IN-06 | info | open | |

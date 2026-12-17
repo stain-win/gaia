@@ -1,0 +1,53 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": "v1.0",
+  "phases": [
+    {
+      "number": "1",
+      "name": "Unattended Onboarding Path",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Docs Site & Drift-Proof Reference",
+      "status": "pending"
+    },
+    {
+      "number": "3",
+      "name": "Hero Deployment & Core-Value Proof",
+      "status": "pending"
+    },
+    {
+      "number": "4",
+      "name": "Language Reference Integrations",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "Canonical Source of Truth",
+      "status": "pending"
+    },
+    {
+      "number": "6",
+      "name": "MCP Threat Model & Design Gate",
+      "status": "pending"
+    },
+    {
+      "number": "7",
+      "name": "MCP Attributable Admin Surface",
+      "status": "pending"
+    },
+    {
+      "number": "8",
+      "name": "MCP Destructive-Op Guardrails",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 2 of 8 · executing"
+  },
+  "updated_at": "2026-12-15T22:52:57.345Z"
+}
