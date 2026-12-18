@@ -76,32 +76,18 @@ func (d *Daemon) GetSecret(clientName, namespace, id string) (string, error) {
 			return fmt.Errorf("unauthorized: client '%s' is not active", clientName)
 		}
 
-		// Determine which client owns the secret based on namespace
-		var ownerClientID string
-		var ownerClientName string
-		if namespace == commonNamespace {
-			// Secret is in the common namespace
-			commonClient, _, err := d.findClientByName(tx, commonNamespace)
-			if err != nil {
-				return fmt.Errorf("internal error: common client not found")
-			}
-			ownerClientID = commonClient.ID
-			ownerClientName = commonNamespace
-		} else {
-			// Secret belongs to a specific client - find that client by namespace name
-			ownerClient, _, err := d.findClientByName(tx, namespace)
-			if err != nil {
-				return fmt.Errorf("namespace '%s' does not exist", namespace)
-			}
-			ownerClientID = ownerClient.ID
-			ownerClientName = ownerClient.Name
+		// Determine which client owns the secret: the caller's own namespace
+		// first, then common, then the legacy client-named namespace.
+		ownerClientID, ownerClientName := d.resolveSecretOwner(tx, requestingClient, namespace)
+		if ownerClientID == "" {
+			return fmt.Errorf("internal error: common client not found")
 		}
 
-		// Check policy-based authorization
+		// Check policy-based authorization before any key is read.
 		// Build path: owner/namespace/key
 		path := fmt.Sprintf("%s/%s/%s", ownerClientName, namespace, id)
 		if err := d.policyStore.CheckPermission(clientName, path, policy.CapabilityRead); err != nil {
-			return fmt.Errorf("permission denied: %w", err)
+			return fmt.Errorf("%w: %w", gaiaerrors.ErrPermissionDenied, err)
 		}
 
 		// Retrieve and decrypt the secret
@@ -132,6 +118,44 @@ func (d *Daemon) GetSecret(clientName, namespace, id string) (string, error) {
 	})
 
 	return decryptedValue, err
+}
+
+// resolveSecretOwner decides which client's key space a GetSecret namespace
+// refers to, in this order:
+//
+//  1. the caller itself, when the secrets bucket holds any key under
+//     caller.ID + namespace (a client reads its own namespaces by name, and an
+//     own namespace named "common" shadows the shared one for that caller);
+//  2. the shared "common" client, when namespace is "common";
+//  3. a registered client whose name equals namespace (the legacy rule);
+//  4. the caller itself, when nothing else matches. The read will miss, but the
+//     policy is checked on the caller's own path first so the status reflects
+//     the caller's rights rather than leaking what exists.
+//
+// Resolution only selects which path the policy is checked against; it never
+// skips the check. It returns empty strings only when the common client is
+// missing from the database.
+func (d *Daemon) resolveSecretOwner(tx *bbolt.Tx, caller *Client, namespace string) (ownerID, ownerName string) {
+	if b := tx.Bucket([]byte(secretsBucket)); b != nil {
+		prefix := []byte(caller.ID + "\x00" + namespace + "\x00")
+		if k, _ := b.Cursor().Seek(prefix); k != nil && bytes.HasPrefix(k, prefix) {
+			return caller.ID, caller.Name
+		}
+	}
+
+	if namespace == commonNamespace {
+		commonClient, _, err := d.findClientByName(tx, commonNamespace)
+		if err != nil {
+			return "", ""
+		}
+		return commonClient.ID, commonNamespace
+	}
+
+	if ownerClient, _, err := d.findClientByName(tx, namespace); err == nil {
+		return ownerClient.ID, ownerClient.Name
+	}
+
+	return caller.ID, caller.Name
 }
 
 // DeleteSecret removes a specific secret from the database.
