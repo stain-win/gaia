@@ -4,7 +4,6 @@
 # here in the same change that adds the first page under it.
 #
 # One prefix per line, a single path segment.
-/concepts
 /integrations
 /mcp
 /skills
