@@ -64,11 +64,45 @@ func main() {
 You can fetch a single secret from a specific namespace that your client is authorized to access.
 
 ```go
-secret, err := gaiaClient.GetSecret(context.Background(), "my-app-namespace", "database-password")
+secret, err := gaiaClient.GetSecret(context.Background(), "production", "database_url")
 if err != nil {
     log.Fatalf("Failed to get secret: %v", err)
 }
 fmt.Printf("The secret is: %s\n", secret)
+```
+
+### Namespaces and errors
+
+A client reads its own namespaces by name. For a client registered as `my-app`, `GetSecret("production", "database_url")` is checked against the policy path `my-app/production/database_url`, so the client's policy must grant `read` on `my-app/production/*` (the default policy grants `my-app/*`).
+
+The daemon resolves the namespace in this order:
+
+1. a namespace the calling client owns;
+2. the shared `common` namespace;
+3. the legacy namespace named after another registered client (checked against `<that-client>/<namespace>/<id>`, so the policy must grant it explicitly).
+
+A name that resolves to none of these is checked against the caller's own path `<client>/<namespace>/<id>`. Errors are gRPC status errors, returned unwrapped:
+
+| Code | Meaning |
+|------|---------|
+| `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path |
+| `NOT_FOUND` | the policy permits the read but the secret does not exist |
+| `FAILED_PRECONDITION` | the daemon is locked |
+
+```go
+import (
+    "google.golang.org/grpc/codes"
+    "google.golang.org/grpc/status"
+)
+
+secret, err := gaiaClient.GetSecret(ctx, "production", "database_url")
+switch status.Code(err) {
+case codes.OK:
+    // use secret
+case codes.PermissionDenied: // PERMISSION_DENIED: grant read on my-app/production/* in the policy
+case codes.NotFound: // NOT_FOUND: the secret id does not exist in that namespace
+case codes.FailedPrecondition: // FAILED_PRECONDITION: the daemon is locked, unlock it first
+}
 ```
 
 ### Loading Secrets into the Environment

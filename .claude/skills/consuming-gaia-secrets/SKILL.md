@@ -100,6 +100,18 @@ let secret = client.get_secret("production", "database_url").await?;
 let namespaces = client.list_secrets(None).await?;
 ```
 
+**Namespaces and errors.** A client reads its own namespaces by name:
+`GetSecret("production", "database_url")` for client `my-app` is checked
+against the policy path `my-app/production/database_url`, so the client's
+policy must grant `read` on `my-app/production/*` (the default policy grants
+`my-app/*`). The daemon resolves the namespace in this order: a namespace the
+caller owns, then the shared `common` namespace, then the legacy namespace named
+after another registered client; a name that resolves to none of these is
+checked against the caller's own path. Failures are gRPC codes:
+`PERMISSION_DENIED` (policy does not grant read on the resolved path),
+`NOT_FOUND` (permitted, but the secret does not exist) and
+`FAILED_PRECONDITION` (the daemon is locked); none of them is `INTERNAL`.
+
 ## Reference implementation
 
 `playground/` in this repo is a full Docker Compose example (Gaia daemon +
