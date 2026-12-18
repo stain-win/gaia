@@ -7,7 +7,7 @@ description: "Diagnose whether Gaia is correctly set up and reachable"
 
 Diagnose whether Gaia is correctly set up and reachable
 
-Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
+Available since: v0.0.1-rc.17
 
 ## Usage
 

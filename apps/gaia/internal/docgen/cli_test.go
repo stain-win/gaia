@@ -794,7 +794,7 @@ func TestCommittedSinceLines(t *testing.T) {
 	tests := []struct{ slug, want string }{
 		{"clients-register", "\nAvailable since: v0.0.1-alpha\n"},
 		{"exec", "\nAvailable since: v0.0.1-rc.7\n"},
-		{"doctor", "\nNot yet in a tagged release \u2014 if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.\n"},
+		{"doctor", "\nAvailable since: v0.0.1-rc.17\n"},
 	}
 	for _, tt := range tests {
 		if p := pages[cliDir+"/"+tt.slug+".md"]; !strings.Contains(p, tt.want) {
