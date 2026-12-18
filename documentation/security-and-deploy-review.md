@@ -239,13 +239,15 @@ trade-off; consider a file/`--env-file` or stdin delivery option.
   up the current binary to `<path>.bak` before upgrading, wraps stop→install→`gaia version` verify
   in a `block`, and on failure the `rescue` restores the previous binary, restarts the service, and
   fails the play with a clear message.
-- **D4 (P2) — Docker image hygiene. — ✅ FIXED** Both Dockerfiles pin `alpine:3.22`;
-  `Dockerfile.daemon` adds a TCP `HEALTHCHECK` on 50051 and uses the canonical
-  `/etc/gaia/gaia-config.yaml` path; compose now binds `127.0.0.1:50051`, mounts config read-only,
-  drops all capabilities, and sets `no-new-privileges`. Bonus: both Dockerfiles' build stages were
-  actually **broken** (they copied the root `go.mod`, a different module, and built `./apps/gaia`
-  across a nested-module boundary) — they now build inside the `apps/gaia` module. Distroless/
-  `scratch` was deliberately skipped to keep the busybox healthcheck probe and debug shell.
+- **D4 (P2) — Docker image hygiene. — ✅ FIXED** The original daemon and client Dockerfiles and
+  the old `docker-compose.yml` were replaced by the reference stack
+  (`deploy/docker/compose.yaml` with `Dockerfile.gaia`). The image pins `alpine:3.22` and carries a
+  prebuilt binary; every service drops all capabilities and sets `no-new-privileges`, the config
+  directory is mounted read-only into the daemon, the daemon has a healthcheck on `gaia status`, and
+  no host port is published. The passphrase is a file-backed Compose secret. The superseded files
+  were actually **broken** (they copied the root `go.mod`, a different module, built `./apps/gaia`
+  across a nested-module boundary, and called a `daemon start` command that does not exist).
+  Distroless/`scratch` was deliberately skipped to keep the busybox shell for the healthcheck.
 - **D5 (P3) — No dependency vulnerability scanning in CI. — ✅ PARTLY FIXED** `ci.yml` now runs
   `govulncheck ./...` after `go vet`. SBOM generation and `go mod verify` in the release path remain
   optional follow-ups.
