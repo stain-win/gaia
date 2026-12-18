@@ -1,22 +1,22 @@
 ---
 # Generate mTLS certificates for Gaia
 #
-# Permission model:
-# - CA key (ca.key): 0600 - Only gaia user (critical secret)
-# - Server key (server.key): 0600 - Only gaia user (daemon secret)
-# - Admin key (gaia_client.key): 0640 - Group readable for CLI/TUI admin access
-# - Certificates (.crt): 0644 - Readable by all (public part)
-# - Certificates directory: 01770 - group-writable with sticky bit
-#
-# Users in the 'gaia' group can use the CLI/TUI to manage the daemon.
+# Permission model (nothing is group-readable):
+# - CA key (ca.key): 0600 - only the gaia user (critical secret)
+# - Server key (server.key): 0600 - only the gaia user (daemon secret)
+# - Admin key (gaia_client.key): 0600 - only the gaia user; `gaia doctor` rejects
+#   anything looser. Admin commands (status, clients, secrets, TUI) run on the
+#   host as the service user: `sudo -u gaia gaia <command> --config ...`
+# - Certificates (.crt): 0644 - readable by all (public part)
+# - Certificates directory: 0750 - owned by the gaia user
 
-- name: Ensure certificates directory keeps shared sticky permissions
+- name: Ensure certificates directory is owner-only
   ansible.builtin.file:
     path: "{{ gaia_certs_dir }}"
     state: directory
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
-    mode: "01770"
+    mode: "0750"
 
 - name: Check if CA certificate exists
   ansible.builtin.stat:
@@ -28,7 +28,9 @@
   block:
     - name: Generate Gaia certificates
       ansible.builtin.command:
-        cmd: "{{ gaia_binary_path }} certs generate --config {{ gaia_config_file }}"
+        cmd: >-
+          {{ gaia_binary_path }} certs generate --config {{ gaia_config_file }}
+          {%- if gaia_server_name | length > 0 %} --server-name {{ gaia_server_name | quote }}{% endif %}
       become: true
       become_user: "{{ gaia_user }}"
       register: gaia_certs_generate
@@ -57,12 +59,12 @@
     mode: "0600"
   failed_when: false
 
-- name: Set permissions on admin/client private key (group readable for CLI/TUI access)
+- name: Set permissions on admin/client private key (restricted)
   ansible.builtin.file:
     path: "{{ gaia_certs_dir }}/{{ item }}"
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
-    mode: "0640"
+    mode: "0600"
   loop:
     - gaia_client.key
   failed_when: false
