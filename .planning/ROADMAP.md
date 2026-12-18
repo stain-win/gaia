@@ -145,7 +145,7 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 5/20 plans executed
+**Plans**: 9/20 plans executed
 
 Plans:
 **Wave 1**
@@ -156,10 +156,10 @@ Plans:
 - [x] 03-05-PLAN.md — Ansible role fixed: non-interactive init/unlock, admin key 0600 (D-25), pinned version
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 03-06-PLAN.md — Hero Compose reference stack with a sample app reading a secret over mTLS
-- [ ] 03-16-PLAN.md — Runner tests, Linux-binary and heredoc-asset support, and every guide spec run in CI
-- [ ] 03-17-PLAN.md — GetSecret contract rewritten in both protos; Go code, proto copies and gRPC reference regenerated (D-24)
-- [ ] 03-18-PLAN.md — Standalone systemd unit fixed; Ansible config, playbook messages, inventories and README made truthful
+- [x] 03-06-PLAN.md — Hero Compose reference stack with a sample app reading a secret over mTLS
+- [x] 03-16-PLAN.md — Runner tests, Linux-binary and heredoc-asset support, and every guide spec run in CI
+- [x] 03-17-PLAN.md — GetSecret contract rewritten in both protos; Go code, proto copies and gRPC reference regenerated (D-24)
+- [x] 03-18-PLAN.md — Standalone systemd unit fixed; Ansible config, playbook messages, inventories and README made truthful
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 03-07-PLAN.md — Published Docker Compose guide and /deployment section, executed end to end
@@ -304,7 +304,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 5/20 | In Progress | - |
+| 3. Hero Deployment & Core-Value Proof | 9/20 | In Progress | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
