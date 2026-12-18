@@ -8,13 +8,16 @@ import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseManifest } from './check-urls.mjs'
+import { parseManifest, RAW_URLS } from './check-urls.mjs'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI_PAGE = '/reference/cli/clients-register'
+// The shipped agent skill (D-21): its page, and the raw file the install command fetches.
+const SKILL_PAGE = '/skills/consuming-gaia-secrets'
+const SKILL_RAW = `${SKILL_PAGE}/skill.md`
 
 let checks = 0
 let failed = 0
@@ -263,7 +266,11 @@ async function main() {
     const manifest = parseManifest(manifestText)
     if (manifest.errors.length > 0) record('urls.manifest is valid', false, manifest.errors.join('; '))
     const sources = new Set(redirects.entries.map((entry) => entry.from))
-    const live = manifest.urls.map((entry) => entry.url).filter((url) => !sources.has(url))
+    // A published raw file (RAW_URLS) is not a page: it has no HTML form and no
+    // `.md` twin. It is checked on its own (the skill checks below) and counted
+    // in llms.txt as the raw URL.
+    const raw = new Set(RAW_URLS)
+    const live = manifest.urls.map((entry) => entry.url).filter((url) => !sources.has(url) && !raw.has(url))
     await check('urls.manifest lists at least one live page', async () => (live.length === 0 ? 'no live URL' : undefined))
 
     for (const url of live) {
@@ -295,10 +302,10 @@ async function main() {
         if (!link.startsWith(host + '/')) continue
         const rel = link.slice(host.length)
         if (rel === '/llms-full.txt') continue
-        advertised.add(rel === '/index.md' ? '/' : rel.replace(/\.md$/, ''))
+        advertised.add(rel === '/index.md' ? '/' : raw.has(rel) ? rel : rel.replace(/\.md$/, ''))
       }
-      const liveSet = new Set(live)
-      const missing = live.filter((url) => !advertised.has(url))
+      const liveSet = new Set([...live, ...raw])
+      const missing = [...liveSet].filter((url) => !advertised.has(url))
       const extra = [...advertised].filter((url) => !liveSet.has(url))
       if (missing.length > 0 || extra.length > 0) {
         return `not in llms.txt: [${missing.join(', ')}]; in llms.txt but not live: [${extra.join(', ')}]`
@@ -306,6 +313,31 @@ async function main() {
       return undefined
     })
   }
+
+  // The shipped skill (D-21, D-22): the raw file, its page and the install
+  // command must all be served, and the command must carry the host under test.
+  await check(`GET ${SKILL_RAW} is the raw skill served as text/markdown`, async () => {
+    const res = await get(base, SKILL_RAW)
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    if (!res.body.startsWith('---\n')) return `body starts with ${JSON.stringify(res.body.slice(0, 20))}, want the frontmatter fence`
+    if (!/^name: consuming-gaia-secrets$/m.test(res.body)) return 'frontmatter lacks "name: consuming-gaia-secrets"'
+    return undefined
+  })
+  await check(`GET ${SKILL_PAGE} is the HTML page next to the ${SKILL_PAGE}/ directory`, async () => {
+    const res = await get(base, SKILL_PAGE, 'text/html')
+    if (res.status !== 200) return `status ${res.status}, want 200`
+    if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
+    return undefined
+  })
+  await check(`GET ${SKILL_PAGE}.md carries the install command for ${host}`, async () => {
+    const res = await get(base, `${SKILL_PAGE}.md`)
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    const want = `curl -fsSL ${host}${SKILL_RAW}`
+    if (!res.body.includes(want)) return `no "${want}" in the install command`
+    return undefined
+  })
 
   console.log(`verify-site: ${checks} checks, ${failed} failed`)
   process.exit(failed > 0 ? 1 : 0)

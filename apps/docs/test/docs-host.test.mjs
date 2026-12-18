@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { buildAgentSurface } from '../scripts/build-agent-surface.mjs'
 import { remarkDocsHost, rewriteDefaultHost } from '../scripts/lib/docs-host-rewrite.mjs'
 
@@ -142,4 +143,13 @@ test('buildAgentSurface for the default host writes the raw skill byte for byte'
   assert.deepEqual(raw, await readFile(fx.skillFile))
   const sibling = await readFile(path.join(fx.outDir, 'skills', 'install.md'), 'utf8')
   assert.ok(sibling.includes(`curl -fsSL ${FROM}/skills/consuming-gaia-secrets/skill.md`))
+})
+
+test('the docs image allow-list adds the skill file and nothing else to the build context (T-03-47)', async () => {
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+  const ignore = await readFile(path.join(repo, 'deploy', 'docker', 'Dockerfile.docs.dockerignore'), 'utf8')
+  const allowed = ignore.split('\n').filter((line) => line.startsWith('!'))
+  assert.deepEqual(allowed, ['!apps/docs', '!.claude/skills/consuming-gaia-secrets/SKILL.md'])
+  const dockerfile = await readFile(path.join(repo, 'deploy', 'docker', 'Dockerfile.docs'), 'utf8')
+  assert.match(dockerfile, /^COPY \.claude\/skills\/consuming-gaia-secrets\/SKILL\.md \/src\/\.claude\/skills\/consuming-gaia-secrets\/SKILL\.md$/m)
 })
