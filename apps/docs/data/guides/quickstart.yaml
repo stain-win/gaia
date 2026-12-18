@@ -1,0 +1,8 @@
+# Run spec for the quickstart page (D-10): scripts/run-guide.mjs executes every
+# sh block of `source` in an empty sandbox and passes only when the last block's
+# output contains the text block that follows it.
+source: content/quickstart.md
+env: dir
+after: []
+teardown: ""
+timeout_seconds: 600
