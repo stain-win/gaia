@@ -5,8 +5,15 @@
 gaia_arch: "{{ gaia_arch_map[ansible_architecture] | default('x86_64') }}"
 gaia_os: "{{ gaia_os_map[ansible_system] | default('Linux') }}"
 
-# Download URL template
-gaia_download_url_template: "https://github.com/{{ gaia_github_repo }}/releases/download/{{ gaia_actual_version }}/gaia_{{ gaia_actual_version }}_{{ gaia_os }}_{{ gaia_arch }}.tar.gz"
+# Release tag (with the leading "v") and file version (without it). Real
+# releases use both: tag v0.0.1-rc.17 carries gaia_0.0.1-rc.17_Linux_x86_64.tar.gz.
+# gaia_version is set WITHOUT the "v" (see defaults/main.yml; install.yml asserts it).
+gaia_tag: "v{{ gaia_version }}"
+gaia_file_version: "{{ gaia_version }}"
+
+# Release download locations: the archive and checksums.txt sit under the same tag
+gaia_download_base_url: "https://github.com/{{ gaia_github_repo }}/releases/download/{{ gaia_tag }}"
+gaia_download_url_template: "{{ gaia_download_base_url }}/gaia_{{ gaia_file_version }}_{{ gaia_os }}_{{ gaia_arch }}.tar.gz"
 
 # Config file path
 gaia_config_file: "{{ gaia_config_dir }}/gaia-config.yaml"

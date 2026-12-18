@@ -1,31 +1,24 @@
 ---
 # Install Gaia binary from GitHub releases
 
-- name: Get latest Gaia version from GitHub
-  when: gaia_version == "latest"
-  block:
-    - name: Fetch latest release info from GitHub API
-      ansible.builtin.uri:
-        url: "https://api.github.com/repos/{{ gaia_github_repo }}/releases/latest"
-        method: GET
-        return_content: true
-        headers:
-          Accept: "application/vnd.github.v3+json"
-      register: gaia_latest_release
-      changed_when: false
-
-    - name: Set actual version from latest release
-      ansible.builtin.set_fact:
-        gaia_actual_version: "{{ gaia_latest_release.json.tag_name }}"
-
-- name: Use specified version
-  ansible.builtin.set_fact:
-    gaia_actual_version: "{{ gaia_version }}"
-  when: gaia_version != "latest"
+- name: Require an explicit Gaia version without a leading "v"
+  ansible.builtin.assert:
+    that:
+      - gaia_version is defined
+      - gaia_version | string | length > 0
+      - not (gaia_version | string).startswith('v')
+      - gaia_version | string != 'latest'
+    fail_msg: >-
+      gaia_version is required and must be a release version without a leading
+      "v", for example 0.0.1-rc.17 (set it in the inventory or with
+      -e gaia_version=0.0.1-rc.17). The role builds the release tag "v<version>"
+      itself and does not look up "latest": every release so far is a
+      pre-release, which GitHub's "latest" endpoint does not return.
+    success_msg: "Gaia version {{ gaia_version }} (tag {{ gaia_tag }})"
 
 - name: Display version to be installed
   ansible.builtin.debug:
-    msg: "Installing Gaia version: {{ gaia_actual_version }}"
+    msg: "Installing Gaia {{ gaia_file_version }} from release tag {{ gaia_tag }}"
 
 - name: Check if Gaia is already installed
   ansible.builtin.stat:
@@ -44,7 +37,7 @@
     gaia_needs_install: >-
       {{ not gaia_binary_stat.stat.exists or
          (gaia_installed_version.stdout is defined and 
-          gaia_actual_version not in gaia_installed_version.stdout) }}
+          gaia_file_version not in gaia_installed_version.stdout) }}
 
 - name: Download and install Gaia
   when: gaia_needs_install | bool
@@ -58,7 +51,7 @@
     - name: Construct download URL
       ansible.builtin.set_fact:
         gaia_download_url: "{{ gaia_download_url_template }}"
-        gaia_checksums_url: "https://github.com/{{ gaia_github_repo }}/releases/download/{{ gaia_actual_version }}/checksums.txt"
+        gaia_checksums_url: "{{ gaia_download_base_url }}/checksums.txt"
 
     - name: Display download URL
       ansible.builtin.debug:

@@ -10,9 +10,15 @@
 # - New client certs automatically inherit the correct permissions
 # - Docker containers can read certs without being root
 #
+# The ACL covers the service user's certs directory only. The CA key, server key
+# and admin client key are never readable by the docker group (mode 0600, ACL
+# entry removed). There is no admin-users group: admin commands run as the
+# service user (`sudo -u gaia gaia ...`).
+#
 # Requirements:
 # - ACL support enabled on the filesystem (most modern Linux distros)
 # - acl package installed (setfacl/getfacl commands)
+# - the ansible.posix collection (ansible-galaxy collection install -r requirements.yml)
 #
 # Equivalent manual commands:
 #   sudo setfacl -R -m g:docker:rX /etc/gaia/certs   # Recursive for existing
@@ -78,7 +84,7 @@
         cmd: "setfacl -d -m g:{{ gaia_docker_group }}:rX {{ gaia_certs_dir }}"
       changed_when: true
 
-    # Remove ACL from sensitive files (CA key and server key should NOT be readable by docker)
+    # Remove ACL from sensitive files (CA key, server key and admin key must NOT be readable by docker)
     - name: Remove docker group ACL from CA private key (security)
       ansible.builtin.command:
         cmd: "setfacl -x g:{{ gaia_docker_group }} {{ gaia_certs_dir }}/ca.key"
@@ -88,6 +94,12 @@
     - name: Remove docker group ACL from server private key (security)
       ansible.builtin.command:
         cmd: "setfacl -x g:{{ gaia_docker_group }} {{ gaia_certs_dir }}/server.key"
+      failed_when: false
+      changed_when: true
+
+    - name: Remove docker group ACL from admin client private key (security)
+      ansible.builtin.command:
+        cmd: "setfacl -x g:{{ gaia_docker_group }} {{ gaia_certs_dir }}/gaia_client.key"
       failed_when: false
       changed_when: true
 
@@ -104,35 +116,18 @@
         mode: "0600"
       failed_when: false
 
-    - name: Restore certs directory shared sticky permissions
+    - name: Ensure admin client private key is protected
       ansible.builtin.file:
-        path: "{{ gaia_certs_dir }}"
-        owner: "{{ gaia_user }}"
-        group: "{{ gaia_group }}"
-        mode: "01770"
+        path: "{{ gaia_certs_dir }}/gaia_client.key"
+        mode: "0600"
+      failed_when: false
 
-# Optional: Add ACLs for additional admin users (like TUI users not in docker group)
-- name: Apply ACLs for admin users on certs directory
-  when: gaia_admin_users | length > 0
-  block:
-    - name: Apply recursive ACL for admin users on existing certs
-      ansible.builtin.command:
-        cmd: "setfacl -R -m u:{{ item }}:rX {{ gaia_certs_dir }}"
-      loop: "{{ gaia_admin_users }}"
-      changed_when: true
-
-    - name: Set default ACL for admin users on new certs
-      ansible.builtin.command:
-        cmd: "setfacl -d -m u:{{ item }}:rX {{ gaia_certs_dir }}"
-      loop: "{{ gaia_admin_users }}"
-      changed_when: true
-
-- name: Ensure certs directory keeps shared sticky permissions after ACL changes
+- name: Ensure certs directory stays owner-only after ACL changes
   ansible.builtin.file:
     path: "{{ gaia_certs_dir }}"
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
-    mode: "01770"
+    mode: "0750"
 
 - name: Display ACL configuration summary
   ansible.builtin.debug:
@@ -146,13 +141,7 @@
       Protected files (ACL removed, mode 0600):
         - ca.key (CA private key)
         - server.key (server private key)
-      
-      {% if gaia_admin_users | length > 0 %}
-      Admin users with ACL access:
-      {% for user in gaia_admin_users %}
-        - {{ user }}
-      {% endfor %}
-      {% endif %}
+        - gaia_client.key (admin client private key)
       
       To verify ACLs:
         getfacl {{ gaia_certs_dir }}

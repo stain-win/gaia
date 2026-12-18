@@ -7,7 +7,7 @@
     dest: "{{ gaia_config_file }}"
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
-    mode: "0640"
+    mode: "0600"  # holds the audit HMAC key; only the service user reads it
     backup: true
   notify: restart gaia
 
@@ -33,4 +33,4 @@
     state: directory
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
-    mode: "01770"  # rwxrwx--- + sticky bit: group can read/write/create, but cannot delete gaia-owned files (ca.key, server.key)
+    mode: "0750"  # owner-only keys; admin commands run as the service user
