@@ -213,3 +213,82 @@ jobs:
         run: |
           docker compose -f deploy/docker/docker-compose.docs.yml logs --no-color || true
           docker compose -f deploy/docker/docker-compose.docs.yml down
+
+  # Every spec in apps/docs/data/guides/ is a runnable guide (D-10). The list is
+  # read from the directory, so a spec added by a later change enters the
+  # `guides` matrix below with no edit to this file.
+  guides-list:
+    name: Guide specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      specs: ${{ steps.list.outputs.specs }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/docs/package-lock.json
+
+      - name: Install docs dependencies
+        working-directory: apps/docs
+        run: npm ci --ignore-scripts
+
+      - name: List guide specs
+        id: list
+        run: echo "specs=$(node apps/docs/scripts/run-guide.mjs --list --json)" >> "$GITHUB_OUTPUT"
+
+  # One job per guide spec: the page's own commands run in an empty sandbox
+  # against a binary built from the commit under test (D-11). The spec name
+  # reaches the script only through the GUIDE environment variable, quoted.
+  guides:
+    name: Guide ${{ matrix.guide }}
+    needs: guides-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        guide: ${{ fromJSON(needs.guides-list.outputs.specs) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/docs/package-lock.json
+
+      - name: Install docs dependencies
+        working-directory: apps/docs
+        run: npm ci --ignore-scripts
+
+      # Stamped with the tag in apps/docs/data/release.yaml, so a page's
+      # `./gaia version` check passes verbatim. On this Linux runner the
+      # runner uses the same file for `--linux-binary`.
+      - name: Build the guide binary
+        run: GOOS=linux GOARCH=amd64 make guide-binary
+
+      - name: Run the guide
+        env:
+          GUIDE: ${{ matrix.guide }}
+        run: node apps/docs/scripts/run-guide.mjs "$GUIDE" --binary bin/guide/gaia-linux-amd64
