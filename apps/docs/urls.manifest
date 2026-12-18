@@ -47,6 +47,9 @@
 /reference/grpc
 /reference/grpc/gaia-admin
 /reference/grpc/gaia-client
+/skills
+/skills/consuming-gaia-secrets
+/skills/consuming-gaia-secrets/skill.md
 /troubleshooting
 /troubleshooting/cert.permissions
 /troubleshooting/cert.valid

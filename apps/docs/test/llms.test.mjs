@@ -10,7 +10,7 @@ const VERSION = 'v1.2.3'
 const COMMIT = '0123456789abcdef'
 
 const WANTED_SUMMARY =
-  'Reference documentation for Gaia, a self-hosted secrets management daemon: CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
+  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, the consuming-gaia-secrets agent skill, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
 
 const front = (title, description) => `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\n---\n`
 
@@ -40,7 +40,11 @@ async function fixture(t, files, { html = true } = {}) {
       await writeFile(page, '<html></html>', 'utf8')
     }
   }
-  return { docsDir, outDir }
+  // The skill file every build now ships (D-21): a fixture stands in for the committed one.
+  const skillFile = path.join(root, 'skill', 'SKILL.md')
+  await mkdir(path.dirname(skillFile), { recursive: true })
+  await writeFile(skillFile, '---\nname: consuming-gaia-secrets\n---\n', 'utf8')
+  return { docsDir, outDir, skillFile }
 }
 
 const build = (fx, extra = {}) =>
@@ -202,7 +206,7 @@ test('llms.txt entries and llms-full.txt sections follow the page list order', a
   })
   await build(fx)
   const index = await read(fx, 'llms.txt')
-  const urls = [...index.matchAll(/\]\((https:[^)]+)\)/g)].map((m) => m[1]).filter((u) => u.endsWith('.md'))
+  const urls = [...index.matchAll(/\]\((https:[^)]+)\)/g)].map((m) => m[1]).filter((u) => u.endsWith('.md') && !u.endsWith('/skill.md'))
   assert.deepEqual(urls, [
     `${HOST}/index.md`,
     `${HOST}/reference/cli/alpha.md`,

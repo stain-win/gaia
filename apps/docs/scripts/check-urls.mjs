@@ -1,8 +1,9 @@
 // The published-URL contract (D-05, D-06, D-09).
 //
 // urls.manifest lists every published URL and is append-only. Rules:
-//   1. every manifest URL is a built page or a redirect source;
-//   2. every built page is in the manifest;
+//   1. every manifest URL is a built page, a published raw file (RAW_URLS) or a
+//      redirect source;
+//   2. every built page and every published raw file is in the manifest;
 //   3. every redirect target is a built page (no dangling, chained or looping redirects);
 //   4. no redirect source is also a live page.
 // Plus: no page under a reserved prefix, the manifest is sorted and unique, and
@@ -24,6 +25,11 @@ export { parseRedirects }
 
 const run = promisify(execFile)
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+// Published URLs that are not pages: raw files the build copies into out/ (D-21,
+// D-23). They are held to the manifest exactly like a page, so the install URL
+// of the agent skill cannot move or vanish without an explicit redirect.
+export const RAW_URLS = ['/skills/consuming-gaia-secrets/skill.md']
 
 const URL_LINE = /^\/[a-z0-9._/-]*$/
 // Built HTML that is not a published page: the custom 404 and Next's not-found shell.
@@ -139,6 +145,9 @@ function reservedErrors(pages, prefixes) {
   return errors
 }
 
+// Raw files shaped like pages, so the reserved-prefix check treats them alike.
+const rawEntries = (rawUrls) => rawUrls.map((url) => ({ url, file: 'RAW_URLS (scripts/check-urls.mjs)' }))
+
 async function git(args, cwd) {
   const { stdout } = await run('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
   return stdout
@@ -168,9 +177,10 @@ async function manifestAt(docsDir, ref, onNotice) {
 /**
  * Check the URL contract for the docs tree at `docsDir` and the built output at
  * `outDir`. With `base` (a git ref) it also fails on any manifest line removed
- * since that ref. Returns error strings; empty means the contract holds.
+ * since that ref. `rawUrls` are the published non-page URLs (RAW_URLS). Returns
+ * error strings; empty means the contract holds.
  */
-export async function checkUrls({ docsDir, outDir, base, onNotice = (m) => console.log(m) }) {
+export async function checkUrls({ docsDir, outDir, base, rawUrls = RAW_URLS, onNotice = (m) => console.log(m) }) {
   const errors = []
   const manifestText = await readOptional(path.join(docsDir, 'urls.manifest'))
   if (manifestText === undefined) {
@@ -189,17 +199,18 @@ export async function checkUrls({ docsDir, outDir, base, onNotice = (m) => conso
 
   const built = await builtPages(docsDir, outDir)
   errors.push(...built.errors)
-  errors.push(...reservedErrors(built.pages, reserved.prefixes))
+  errors.push(...reservedErrors([...built.pages, ...rawEntries(rawUrls)], reserved.prefixes))
 
   const pageUrls = new Set(built.pages.map((p) => p.url))
+  const rawSet = new Set(rawUrls)
   const manifestUrls = new Set(manifest.urls.map((u) => u.url))
   const sources = new Set(redirects.entries.map((e) => e.from))
 
   // Rule 1.
   for (const { url } of manifest.urls) {
-    if (!pageUrls.has(url) && !sources.has(url)) {
+    if (!pageUrls.has(url) && !rawSet.has(url) && !sources.has(url)) {
       errors.push(
-        `rule 1: ${url} is in urls.manifest but is neither a built page nor a redirect source; restore the page or add "${url} <new-url>" to redirects.txt`
+        `rule 1: ${url} is in urls.manifest but is neither a built page, a published raw file nor a redirect source; restore the page or add "${url} <new-url>" to redirects.txt`
       )
     }
   }
@@ -207,6 +218,11 @@ export async function checkUrls({ docsDir, outDir, base, onNotice = (m) => conso
   for (const page of built.pages) {
     if (!manifestUrls.has(page.url)) {
       errors.push(`rule 2: built page ${page.url} (${page.file}) is not in urls.manifest; run npm run urls:update`)
+    }
+  }
+  for (const url of rawUrls) {
+    if (!manifestUrls.has(url)) {
+      errors.push(`rule 2: published raw file ${url} (RAW_URLS in scripts/check-urls.mjs) is not in urls.manifest; run npm run urls:update`)
     }
   }
   // Rules 3 and 4.
@@ -237,10 +253,10 @@ export async function checkUrls({ docsDir, outDir, base, onNotice = (m) => conso
 
 /**
  * Append built pages missing from urls.manifest, keeping it sorted and never
- * removing a line. Refuses (throws) when the manifest or the built tree is not
+ * removing a line; published raw files (RAW_URLS) are appended with the pages. Refuses (throws) when the manifest or the built tree is not
  * clean enough to rewrite safely. Returns the URLs added.
  */
-export async function writeManifest({ docsDir, outDir }) {
+export async function writeManifest({ docsDir, outDir, rawUrls = RAW_URLS }) {
   const file = path.join(docsDir, 'urls.manifest')
   const existing = await readOptional(file)
   const manifest = existing === undefined ? { header: [], urls: [], errors: [] } : parseManifest(existing)
@@ -251,12 +267,12 @@ export async function writeManifest({ docsDir, outDir }) {
     ...manifest.errors,
     ...reserved.errors,
     ...built.errors,
-    ...reservedErrors(built.pages, reserved.prefixes)
+    ...reservedErrors([...built.pages, ...rawEntries(rawUrls)], reserved.prefixes)
   ]
   if (problems.length > 0) throw new Error(`refusing to write urls.manifest:\n  ${problems.join('\n  ')}`)
 
   const have = new Set(manifest.urls.map((u) => u.url))
-  const added = built.pages.map((p) => p.url).filter((url) => !have.has(url))
+  const added = [...built.pages.map((p) => p.url), ...rawUrls].filter((url) => !have.has(url))
   if (added.length === 0) return []
   const all = [...have, ...added].sort(byteOrder)
   const header =
