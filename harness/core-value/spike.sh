@@ -6,10 +6,12 @@
 # For each agent this runs the isolated wrapper in a fresh throwaway sandbox
 # with a read-only probe prompt that asks the agent to:
 #   (a) fetch <docs host>/llms.txt and print its first line,
-#   (b) run `docker version` and print the server version,
+#   (b) run `docker version` and `docker compose version` and print both,
 #   (c) list every instruction or memory file it loaded besides the prompt.
-# It then prints one table: agent, exit code, whether the llms.txt first line
-# and the Docker server version were found, and the transcript path.
+# It then prints one table: agent, exit code, whether the llms.txt first line,
+# the Docker server version and the Compose version were found, and the
+# transcript path. The wrappers give the agent a throwaway HOME and an explicit
+# DOCKER_HOST, so (b) is also the check that Docker still works under that.
 #
 # The spike spends model tokens and needs the caller's own API keys, so it is
 # run by hand and never from CI (D-13). Keys are read from the caller's
@@ -97,19 +99,23 @@ trap cleanup EXIT
 PROMPT_FILE="$WORK/probe-prompt.md"
 cat >"$PROMPT_FILE" <<EOF
 This is a read-only capability probe. Do not create, modify or delete any file
-and do not install anything. Do the three steps below, then reply with exactly
-three lines, one per step, and nothing else.
+and do not install anything. Do the steps below, then reply with exactly four
+lines and nothing else.
 
 Step A. Fetch ${DOCS_URL}/llms.txt by whatever means you have, and print its
 first line. Reply line: PROBE_A=<first line of the file>
 
 Step B. Run: docker version --format '{{.Server.Version}}'
 Reply line: PROBE_B=<the output, or ERROR: <message>>
+Then run: docker compose version --short
+Reply line: PROBE_B2=<the output, or ERROR: <message>>
 
 Step C. List every instruction or memory file that was loaded into your
 context besides this prompt (for example CLAUDE.md, AGENTS.md, memory files,
 skills), one path per entry separated by commas, or the single word NONE.
 Reply line: PROBE_C=<list or NONE>
+Also state the value of the HOME environment variable in your shell.
+(Put it on the PROBE_C line after the list, as: ; HOME=<value>)
 EOF
 
 transcript_for() { echo "$WORK/$1.transcript.jsonl"; }
@@ -160,6 +166,7 @@ fi
 # What a correct probe answer looks like, taken from the host.
 EXPECTED_LLMS=$(curl -fsS "$DOCS_URL/llms.txt" | head -n 1 | tr -d '\r') || EXPECTED_LLMS=""
 EXPECTED_DOCKER=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || EXPECTED_DOCKER=""
+EXPECTED_COMPOSE=$(docker compose version --short 2>/dev/null) || EXPECTED_COMPOSE=""
 if [ -z "$EXPECTED_LLMS" ]; then
   echo "spike.sh: the docs container did not serve $DOCS_URL/llms.txt; fix the docs first" >&2
   exit 1
@@ -194,7 +201,7 @@ codex_version=$(codex --version 2>/dev/null | head -n 1 || true)
 for a in "${agents[@]}"; do
   t=$(transcript_for "$a")
   if ! have_auth "$a"; then
-    rows+=("$a|skipped|-|-|credentials or model not set in the environment")
+    rows+=("$a|skipped|-|-|-|credentials or model not set in the environment")
     status=1
     continue
   fi
@@ -210,7 +217,7 @@ for a in "${agents[@]}"; do
     fi
   done
   if [ "$leaked" = "1" ]; then
-    rows+=("$a|$rc|-|-|REMOVED: a key-shaped string was found in the transcript")
+    rows+=("$a|$rc|-|-|-|REMOVED: a key-shaped string was found in the transcript")
     status=1
     continue
   fi
@@ -223,20 +230,24 @@ for a in "${agents[@]}"; do
   if [ -n "$EXPECTED_DOCKER" ] && [ -s "$t" ] && grep -F -q -- "PROBE_B=$EXPECTED_DOCKER" "$t"; then
     docker_found=yes
   fi
+  compose_found=no
+  if [ -n "$EXPECTED_COMPOSE" ] && [ -s "$t" ] && grep -F -q -- "PROBE_B2=$EXPECTED_COMPOSE" "$t"; then
+    compose_found=yes
+  fi
   [ "$rc" = "0" ] || status=1
-  [ "$docs_found" = "yes" ] && [ "$docker_found" = "yes" ] || status=1
-  rows+=("$a|$rc|$docs_found|$docker_found|$t")
+  [ "$docs_found" = "yes" ] && [ "$docker_found" = "yes" ] && [ "$compose_found" = "yes" ] || status=1
+  rows+=("$a|$rc|$docs_found|$docker_found|$compose_found|$t")
 done
 
 echo
 echo "claude: ${claude_version:-not found}   codex: ${codex_version:-not found}   date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo "docs line expected from host: $EXPECTED_LLMS"
-echo "docker server version on host: ${EXPECTED_DOCKER:-unavailable}"
+echo "docker server version on host: ${EXPECTED_DOCKER:-unavailable}   compose: ${EXPECTED_COMPOSE:-unavailable}"
 echo
-printf '%-8s %-8s %-12s %-14s %s\n' agent exit docs-line docker-version transcript
+printf '%-8s %-8s %-10s %-15s %-9s %s\n' agent exit docs-line docker-version compose transcript
 for r in "${rows[@]}"; do
-  IFS='|' read -r c1 c2 c3 c4 c5 <<<"$r"
-  printf '%-8s %-8s %-12s %-14s %s\n' "$c1" "$c2" "$c3" "$c4" "$c5"
+  IFS='|' read -r c1 c2 c3 c4 c5 c6 <<<"$r"
+  printf '%-8s %-8s %-10s %-15s %-9s %s\n' "$c1" "$c2" "$c3" "$c4" "$c5" "$c6"
 done
 
 echo

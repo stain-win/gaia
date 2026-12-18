@@ -3,20 +3,44 @@
 #
 # Usage: claude.sh <sandbox-dir> <prompt-file> <transcript-file>
 #
-# The agent sees only what the sandbox holds. Claude Code is pointed at a
-# throwaway config directory (CLAUDE_CONFIG_DIR) inside the sandbox, so the
-# caller's global CLAUDE.md, memory, plugins and hooks are not loaded (D-14).
-# The agent's environment is an allow-list: everything else the caller has
-# exported (cloud credentials, tokens, SSH agent) is dropped before launch.
+# WHAT THIS IS: a working-directory sandbox with a scrubbed environment and a
+# throwaway HOME. It is NOT a container. The agent runs as the calling user with
+# --permission-mode bypassPermissions, so it can still open any file that user
+# can open if it names the absolute path, and it can reach the network.
 #
-# Authentication comes only from ANTHROPIC_API_KEY in the caller's environment.
-# No key value is ever printed or written by this script.
+# WHAT IT DOES:
+#   - cwd is the sandbox, and the sandbox must not overlap the repository or the
+#     user's agent configuration directories.
+#   - HOME is <sandbox>/.harness/home, never the caller's HOME, so tools that look
+#     in $HOME by default (ssh, git, aws, gh, docker, shell history) find
+#     nothing of the user's.
+#   - CLAUDE_CONFIG_DIR is <sandbox>/.harness/claude-config, so the caller's global
+#     CLAUDE.md, memory, plugins and hooks are not loaded (D-14).
+#   - The environment is an allow-list; everything else the caller exported
+#     (cloud credentials, tokens, SSH agent) is dropped before launch.
+#
+# WHAT IT DOES NOT DO: stop the agent reading the user's files by absolute path,
+# or limit what the agent can do through Docker. The agent is handed the Docker
+# endpoint on purpose (D-14), and access to the Docker socket is host-level
+# access: a process that can start containers can mount host paths and start
+# privileged containers. Treat a run as having the reach of the calling user.
+#
+# Docker: the endpoint is resolved from the caller's current context BEFORE HOME
+# changes and passed as DOCKER_HOST. Registry credentials are not copied. Only
+# the Docker CLI plugins directory (compose, buildx) is linked into the
+# throwaway HOME so `docker compose` keeps working; it holds executables only.
+#
+# Authentication comes only from ANTHROPIC_API_KEY in the calling environment.
+# No key value is ever printed or written by this script. Whether the CLI
+# accepts that key under the throwaway HOME and config directory is measured by
+# the spike, not assumed.
 #
 # Environment:
 #   GAIA_HARNESS_CLAUDE_MODEL  model to pin (required)
 #   GAIA_HARNESS_MAX_USD       spend cap passed to --max-budget-usd (default 10)
 #   GAIA_HARNESS_CLAUDE_BARE   set to 1 to add --bare (the spike decides)
 #   GAIA_HARNESS_DRY_RUN       set to 1 to print the command and exit 0
+#   DOCKER_HOST                optional; used as-is when already set
 #
 # Output: stream-json events go to <transcript-file>, stderr to <transcript-file>.stderr.
 # Exit code: the agent's exit code.
@@ -70,6 +94,32 @@ done
 [ "$SANDBOX" != "$HOME_REAL" ] || die "refusing the home directory as a sandbox"
 
 CONFIG_DIR="$SANDBOX/.harness/claude-config"
+AGENT_HOME="$SANDBOX/.harness/home"
+
+# resolve_docker_host: print the Docker endpoint the agent should use. It is
+# resolved here, while HOME is still the real one, because Docker contexts live
+# under the real HOME and the agent gets a throwaway HOME. An already-set
+# DOCKER_HOST wins. Otherwise ask the current context. Fails soft (prints
+# nothing) when docker is absent or the context has no endpoint. TLS and ssh://
+# contexts need files under the real HOME that are deliberately not carried
+# over; for those, export DOCKER_HOST yourself and expect the spike to say so.
+resolve_docker_host() {
+  if [ -n "${DOCKER_HOST:-}" ]; then
+    printf '%s' "$DOCKER_HOST"
+    return 0
+  fi
+  command -v docker >/dev/null 2>&1 || return 0
+  docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true
+}
+
+# redact_userinfo: drop any user:password@ from an endpoint before printing it.
+redact_userinfo() {
+  printf '%s' "$1" | sed -e 's#//[^/@]*@#//#'
+}
+
+# Resolved now, while HOME is still the caller's.
+AGENT_DOCKER_HOST=$(resolve_docker_host)
+REAL_DOCKER_PLUGINS="$HOME_REAL/.docker/cli-plugins"
 
 if [ "$DRY_RUN" = "1" ]; then
   MODEL="${GAIA_HARNESS_CLAUDE_MODEL:-<GAIA_HARNESS_CLAUDE_MODEL>}"
@@ -96,9 +146,15 @@ fi
 if [ "$DRY_RUN" = "1" ]; then
   echo "claude agent:"
   echo "  cwd:                 $SANDBOX"
+  echo "  HOME=$AGENT_HOME"
   echo "  CLAUDE_CONFIG_DIR=$CONFIG_DIR"
+  if [ -n "$AGENT_DOCKER_HOST" ]; then
+    echo "  DOCKER_HOST=$(redact_userinfo "$AGENT_DOCKER_HOST")"
+  else
+    echo "  DOCKER_HOST=<none resolved; the agent gets no Docker endpoint>"
+  fi
   echo "  auth env (name only): ANTHROPIC_API_KEY"
-  echo "  environment:         allow-list only (PATH HOME USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG HTTP_PROXY HTTPS_PROXY NO_PROXY ANTHROPIC_API_KEY)"
+  echo "  environment:         allow-list only (PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY ANTHROPIC_API_KEY), plus the HOME, CLAUDE_CONFIG_DIR and DOCKER_HOST above"
   printf '  command:             claude -p "$(cat %s)"' "$PROMPT_FILE"
   printf ' %q' "${CLAUDE_ARGS[@]}"
   printf '\n  stdout -> %s\n  stderr -> %s.stderr\n' "$TRANSCRIPT" "$TRANSCRIPT"
@@ -109,6 +165,15 @@ mkdir -p "$SANDBOX/.harness"
 chmod 0700 "$SANDBOX/.harness"
 mkdir -p "$CONFIG_DIR"
 chmod 0700 "$CONFIG_DIR"
+mkdir -p "$AGENT_HOME"
+chmod 0700 "$AGENT_HOME"
+# Keep `docker compose` working under the throwaway HOME: link only the CLI
+# plugins directory. No config.json, contexts or registry credentials are copied.
+if [ -d "$REAL_DOCKER_PLUGINS" ]; then
+  mkdir -p "$AGENT_HOME/.docker"
+  chmod 0700 "$AGENT_HOME/.docker"
+  ln -sfn "$REAL_DOCKER_PLUGINS" "$AGENT_HOME/.docker/cli-plugins"
+fi
 
 PROMPT=$(cat "$PROMPT_FILE")
 
@@ -117,14 +182,20 @@ cd "$SANDBOX"
 rc=0
 (
   # Drop every exported variable that is not on the allow-list.
-  allowed=" PATH HOME USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy ANTHROPIC_API_KEY "
+  # HOME, DOCKER_HOST, DOCKER_CONTEXT and DOCKER_CONFIG are not on the list: the
+  # first two are set explicitly below, the others would point into the real HOME.
+  allowed=" PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy ANTHROPIC_API_KEY "
   for name in $(compgen -e); do
     case "$allowed" in
       *" $name "*) ;;
       *) unset "$name" 2>/dev/null || true ;;
     esac
   done
+  export HOME="$AGENT_HOME"
   export CLAUDE_CONFIG_DIR="$CONFIG_DIR"
+  if [ -n "$AGENT_DOCKER_HOST" ]; then
+    export DOCKER_HOST="$AGENT_DOCKER_HOST"
+  fi
   exec claude -p "$PROMPT" "${CLAUDE_ARGS[@]}"
 ) >"$TRANSCRIPT" 2>"$TRANSCRIPT.stderr" || rc=$?
 
