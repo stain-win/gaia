@@ -10,6 +10,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as lib from '../scripts/lib/extract-commands.mjs'
+import * as runner from '../scripts/run-guide.mjs'
 
 const { parseDownload, parseRequires, runnableBlocks, validateBlock, validateSpec } = lib
 
@@ -116,6 +117,15 @@ test('validateBlock reports a contradictory Requires line as file:line', () => {
   assert.ok(errors.some((e) => e.startsWith('p.md:12:') && /none/.test(e)))
 })
 
+test('parseDownload accepts the gaia-linux key and still rejects other unknown keys', () => {
+  assert.deepEqual(parseDownload('# step: download gaia-linux=./gaia-linux'), { 'gaia-linux': './gaia-linux' })
+  assert.deepEqual(parseDownload('# step: download gaia=./gaia gaia-linux=./gaia-linux'), {
+    gaia: './gaia',
+    'gaia-linux': './gaia-linux'
+  })
+  assert.throws(() => parseDownload('# step: download gaia-darwin=./x'), /gaia-darwin/)
+})
+
 test('parseRequires splits paths from commands', () => {
   assert.deepEqual(parseRequires('# Requires: ./gaia, passphrase.txt, curl, docker'), {
     none: false,
@@ -162,6 +172,89 @@ test('validateSpec rejects a non-array after', () => {
 
 test('validateSpec rejects a spec name with uppercase', () => {
   assert.throws(() => validateSpec(goodSpec(), 'Quickstart'), /\^\[a-z0-9-\]\+\$/)
+})
+
+test('validateSpec accepts assets: a map from a sandbox target to a repository file', () => {
+  const spec = { ...goodSpec(), assets: { '~/gaia-hero/docker-compose.yml': 'deploy/docker/docker-compose.yml', '/etc/x': 'a/b' } }
+  assert.equal(validateSpec(spec, 'x'), spec)
+})
+
+test('validateSpec rejects assets of any other shape', () => {
+  const bad = [
+    ['an array', ['deploy/x']],
+    ['null', null],
+    ['a relative target key', { 'gaia/x.yml': 'deploy/x.yml' }],
+    ['a non-string value', { '~/x': 4 }],
+    ['an empty value', { '~/x': '' }],
+    ['an absolute repository path', { '~/x': '/etc/passwd' }],
+    ['a repository path with ..', { '~/x': 'deploy/../secret' }]
+  ]
+  for (const [what, assets] of bad) {
+    assert.throws(() => validateSpec({ ...goodSpec(), assets }, 'x'), /assets/, what)
+  }
+})
+
+// runner capabilities: Linux binary, per-run Compose project
+
+test('resolveLinuxBinary: the explicit Linux binary, else --binary on Linux, else nothing', () => {
+  assert.equal(runner.resolveLinuxBinary({ platform: 'darwin', binary: '/b/gaia', linuxBinary: '/b/gaia-linux' }), '/b/gaia-linux')
+  assert.equal(runner.resolveLinuxBinary({ platform: 'linux', binary: '/b/gaia', linuxBinary: '/b/gaia-linux' }), '/b/gaia-linux')
+  assert.equal(runner.resolveLinuxBinary({ platform: 'linux', binary: '/b/gaia' }), '/b/gaia')
+  assert.equal(runner.resolveLinuxBinary({ platform: 'darwin', binary: '/b/gaia' }), undefined)
+  assert.equal(runner.resolveLinuxBinary({ platform: 'linux' }), undefined)
+})
+
+test('guideEnv sets HOME, COMPOSE_PROJECT_NAME and DOCKER_CONFIG only when unset', () => {
+  const opts = { sandbox: '/tmp/sb', spec: 'compose', realHome: '/home/dev', suffix: 'ab12cd34' }
+  const env = runner.guideEnv({ PATH: '/bin', HOME: '/home/dev', COMPOSE_PROJECT_NAME: 'gaia-hero' }, opts)
+  assert.equal(env.HOME, '/tmp/sb')
+  assert.equal(env.PATH, '/bin')
+  assert.equal(env.COMPOSE_PROJECT_NAME, 'gaia-guide-compose-ab12cd34', 'a developer project name is overridden')
+  assert.equal(env.DOCKER_CONFIG, '/home/dev/.docker')
+  const kept = runner.guideEnv({ DOCKER_CONFIG: '/custom' }, opts)
+  assert.equal(kept.DOCKER_CONFIG, '/custom')
+})
+
+async function fixtureGuide(prefix, page) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
+  const pagePath = path.join(dir, 'page.md')
+  await writeFile(pagePath, page)
+  await writeFile(path.join(dir, 'fixture.yaml'), `source: ${pagePath}\nenv: dir\nafter: []\nteardown: ""\ntimeout_seconds: 60\n`)
+  return dir
+}
+
+test('a gaia-linux download key copies the Linux binary; without one the run fails naming --linux-binary', async () => {
+  const page =
+    block('# step: download gaia-linux=./gaia-linux') +
+    '\n' +
+    block('test -x ./gaia-linux', 'echo present') +
+    fence('text', 'present')
+  const dir = await fixtureGuide('gaia-linuxkey-', page)
+  try {
+    const base = { guidesDir: dir, platform: 'darwin', binary: process.execPath, log: () => {} }
+    const missing = await runner.runGuide('fixture', base)
+    assert.equal(missing.ok, false)
+    assert.match(missing.reason, /--linux-binary/)
+    const found = await runner.runGuide('fixture', { ...base, linuxBinary: process.execPath })
+    assert.deepEqual(found, { ok: true, reason: '' })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('every guide run sees its own COMPOSE_PROJECT_NAME, never the developer one', async () => {
+  const page = block('echo "project=$COMPOSE_PROJECT_NAME"') + fence('text', 'project=gaia-guide-fixture-')
+  const dir = await fixtureGuide('gaia-composename-', page)
+  const saved = process.env.COMPOSE_PROJECT_NAME
+  process.env.COMPOSE_PROJECT_NAME = 'gaia-hero'
+  try {
+    const result = await runner.runGuide('fixture', { guidesDir: dir, binary: process.execPath, log: () => {} })
+    assert.deepEqual(result, { ok: true, reason: '' })
+  } finally {
+    if (saved === undefined) delete process.env.COMPOSE_PROJECT_NAME
+    else process.env.COMPOSE_PROJECT_NAME = saved
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 // adjacency edge: the real runner, a fixture page, no shared shell state
