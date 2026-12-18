@@ -7,7 +7,7 @@ description: "Inspect Gaia's configuration"
 
 Inspect Gaia's configuration
 
-Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
+Available since: v0.0.1-rc.17
 
 ## Usage
 

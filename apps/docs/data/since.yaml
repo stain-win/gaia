@@ -24,10 +24,10 @@ gaia certs create-server: v0.0.1-alpha
 gaia certs generate: v0.0.1-alpha
 gaia clients: v0.0.1-alpha
 gaia clients register: v0.0.1-alpha
-gaia config: unreleased
-gaia config paths: unreleased
+gaia config: v0.0.1-rc.17
+gaia config paths: v0.0.1-rc.17
 gaia dev: v0.0.1-rc.13
-gaia doctor: unreleased
+gaia doctor: v0.0.1-rc.17
 gaia exec: v0.0.1-rc.7
 gaia init: v0.0.1-alpha
 gaia lock: v0.0.1-alpha

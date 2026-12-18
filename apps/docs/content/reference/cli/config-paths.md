@@ -7,7 +7,7 @@ description: "Print the resolved locations of Gaia's files and which layer chose
 
 Print the resolved locations of Gaia's files and which layer chose them
 
-Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
+Available since: v0.0.1-rc.17
 
 ## Usage
 
