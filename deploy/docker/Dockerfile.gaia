@@ -1,0 +1,11 @@
+# Runtime image for the Gaia reference stack (compose.yaml).
+#
+# It carries a prebuilt Linux gaia binary and nothing else: no entrypoint
+# script, so the daemon service is a plain `gaia start`. Put the binary at
+# bin/gaia in the build context first. The Docker Compose guide downloads the
+# release archive into bin/; a source checkout can build it with
+# `make guide-binary GOOS=linux GOARCH=<amd64|arm64>`.
+FROM alpine:3.22
+COPY bin/gaia /usr/local/bin/gaia
+# The passphrase is a Compose secret mounted as a file; only its path is named here.
+CMD ["gaia", "start", "--passphrase-file", "/run/secrets/gaia_passphrase"]
