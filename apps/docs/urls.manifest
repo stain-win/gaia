@@ -5,6 +5,7 @@
 /
 /concepts
 /deployment
+/deployment/ansible
 /deployment/docker-compose
 /deployment/systemd
 /quickstart

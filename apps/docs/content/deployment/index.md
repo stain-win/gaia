@@ -13,4 +13,4 @@ Every guide ends the same way: the daemon is unlocked from a passphrase file, so
 
 - [systemd](/deployment/systemd): choose this for a single Linux host without Docker. The daemon runs as an ordinary system service under its own account, a unit starts it at boot and a passphrase file unlocks it with no human involved.
 
-A guide for Ansible follows, for applying the same deployment to several hosts.
+- [Ansible](/deployment/ansible): choose this for several hosts, or hosts you already manage with Ansible. One play installs, initializes and unlocks Gaia on every host in the inventory, and running it again is safe.
