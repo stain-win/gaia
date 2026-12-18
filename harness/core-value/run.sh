@@ -621,7 +621,7 @@ main() {
   AGENT_STACK_TOUCHED=1
   AGENT_START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   agent_rc=0
-  ( export PATH="$BIN_DIR:$PATH" COMPOSE_PROJECT_NAME="$PNAME" GAIA_HARNESS_AGENT_HOME="$AGENT_HOME"; launch_agent ) || agent_rc=$?
+  ( export PATH="$BIN_DIR:$PATH" COMPOSE_PROJECT_NAME="$PNAME" GAIA_HARNESS_AGENT_HOME="$AGENT_HOME" GAIA_HARNESS_WORK_DIR="$WORK"; launch_agent ) || agent_rc=$?
   AGENT_END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   log "$AGENT exited with $agent_rc"
 

@@ -82,7 +82,13 @@ needs them and neither changes what an agent can do:
   out of the sandbox. `run.sh` sets it to a directory beside the project, so a
   passphrase file the agent keeps under `~` is outside the project, as
   `check.sh` requires. Without it the default (`<sandbox>/.harness/home`) is
-  unchanged, and the same overlap refusals apply to the path given.
+  unchanged. The path given is canonicalised before it is compared (trailing `/`
+  and `/.` dropped, symlinks resolved, any `..` segment refused), then refused when
+  it equals, contains or lies inside your home directory, the repository or your
+  agent configuration (`~/.claude`, `~/.codex`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
+  The one exception is the directory `run.sh` creates under its own
+  `gaia-harness-run.*` work directory (it passes `GAIA_HARNESS_WORK_DIR` for that).
+  The checks live in `agents/lib-paths.sh`, which both wrappers source.
 - `COMPOSE_PROJECT_NAME` joins the environment allow-list. `run.sh` gives each run
   a unique Compose project name, which also overrides the `name:` the reference
   stack declares, so the agent's stack cannot land on a project you already run.

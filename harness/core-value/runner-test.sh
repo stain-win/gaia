@@ -92,6 +92,70 @@ case "$refusal" in
   *) ok "the refusal never prints a credential value" ;;
 esac
 
+# ---- GAIA_HARNESS_AGENT_HOME is canonicalised before it is compared ---------
+# The wrappers run in dry-run mode (nothing is created, no agent starts) with a
+# fake HOME, so the real home directory is never touched. A string comparison
+# lets "$HOME/", "$HOME/.", a ".." path or a symlink through; each must be refused.
+FAKEHOME="$TMP/fakehome"
+mkdir -p "$FAKEHOME/.codex" "$FAKEHOME/.claude" "$TMP/sbx" "$TMP/realcodex"
+: > "$TMP/prompt.txt"
+ln -s "$FAKEHOME" "$TMP/homelink"
+ln -s "$TMP/realcodex" "$TMP/codexlink"
+REPO_TOP=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || (cd "$HERE/../.." && pwd -P))
+agent_home_run() { # <agent> <requested agent home> [VAR=value ...]
+  local a=$1 req=$2; shift 2
+  env -i PATH="$PATH" HOME="$FAKEHOME" DOCKER_HOST=unix:///nonexistent.sock \
+    GAIA_HARNESS_DRY_RUN=1 GAIA_HARNESS_CLAUDE_MODEL=m GAIA_HARNESS_CODEX_MODEL=m \
+    ANTHROPIC_API_KEY=fake CODEX_API_KEY=fake GAIA_HARNESS_AGENT_HOME="$req" "$@" \
+    bash "$HERE/agents/$a.sh" "$TMP/sbx" "$TMP/prompt.txt" "$TMP/tr.jsonl"
+}
+for ag in claude codex; do
+  expect     "$ag: an unrelated absolute agent HOME is accepted"   agent_home_run "$ag" "$TMP/agent-home-ok"
+  expect_not "$ag: the home directory is refused"                  agent_home_run "$ag" "$FAKEHOME"
+  expect_not "$ag: the home directory with a trailing slash is refused" agent_home_run "$ag" "$FAKEHOME/"
+  expect_not "$ag: the home directory as \$HOME/. is refused"      agent_home_run "$ag" "$FAKEHOME/."
+  expect_not "$ag: \$HOME/x/.. is refused"                         agent_home_run "$ag" "$FAKEHOME/x/.."
+  expect_not "$ag: a symlink to the home directory is refused"     agent_home_run "$ag" "$TMP/homelink"
+  expect_not "$ag: a directory inside the home directory is refused" agent_home_run "$ag" "$FAKEHOME/sub"
+  expect_not "$ag: the root directory is refused"                  agent_home_run "$ag" "/"
+  expect_not "$ag: the root directory as // is refused"            agent_home_run "$ag" "//"
+  expect_not "$ag: the repository root is refused"                 agent_home_run "$ag" "$REPO_TOP"
+  expect_not "$ag: the repository root with a trailing slash is refused" agent_home_run "$ag" "$REPO_TOP/"
+  expect_not "$ag: a path inside the repository is refused"        agent_home_run "$ag" "$REPO_TOP/harness/x"
+  expect_not "$ag: the repository reached through .. is refused"   agent_home_run "$ag" "$HERE/../.."
+  expect_not "$ag: ~/.claude with a trailing slash is refused"     agent_home_run "$ag" "$FAKEHOME/.claude/"
+  expect_not "$ag: a relative path is refused"                     agent_home_run "$ag" "relative/home"
+done
+expect_not "codex: the real CODEX_HOME is refused"               agent_home_run codex "$TMP/realcodex" CODEX_HOME="$TMP/realcodex"
+expect_not "codex: the real CODEX_HOME with a trailing slash is refused" agent_home_run codex "$TMP/realcodex/" CODEX_HOME="$TMP/realcodex"
+expect_not "codex: a symlink to the real CODEX_HOME is refused"  agent_home_run codex "$TMP/codexlink" CODEX_HOME="$TMP/realcodex"
+expect_not "codex: a path inside the real CODEX_HOME is refused" agent_home_run codex "$TMP/realcodex/x" CODEX_HOME="$TMP/realcodex"
+expect_not "codex: a CODEX_HOME written with a trailing slash still protects it" agent_home_run codex "$TMP/realcodex" CODEX_HOME="$TMP/realcodex/"
+# The one exception: a directory run.sh created under its own work directory.
+WORKX="$FAKEHOME/gaia-harness-run.test1"
+mkdir -p "$WORKX/proj"
+agent_home_in_work() { # <agent> <agent home> <work dir env value>
+  local a=$1 req=$2 w=$3
+  env -i PATH="$PATH" HOME="$FAKEHOME" DOCKER_HOST=unix:///nonexistent.sock \
+    GAIA_HARNESS_DRY_RUN=1 GAIA_HARNESS_CLAUDE_MODEL=m GAIA_HARNESS_CODEX_MODEL=m \
+    ANTHROPIC_API_KEY=fake CODEX_API_KEY=fake GAIA_HARNESS_AGENT_HOME="$req" GAIA_HARNESS_WORK_DIR="$w" \
+    bash "$HERE/agents/$a.sh" "$WORKX/proj" "$TMP/prompt.txt" "$TMP/tr.jsonl"
+}
+for ag in claude codex; do
+  expect     "$ag: run.sh's own agent HOME under its work directory is accepted" agent_home_in_work "$ag" "$WORKX/home" "$WORKX"
+  expect_not "$ag: the same path without the work directory marker is refused"   agent_home_in_work "$ag" "$WORKX/home" ""
+  expect_not "$ag: another directory in the home is refused despite the marker"  agent_home_in_work "$ag" "$FAKEHOME/other" "$WORKX"
+  expect_not "$ag: a work directory that is not run.sh's is not trusted"         agent_home_in_work "$ag" "$FAKEHOME/elsewhere/home" "$FAKEHOME/elsewhere"
+  expect_not "$ag: the work directory itself is refused as the agent HOME"       agent_home_in_work "$ag" "$WORKX" "$WORKX"
+done
+# canon_path itself
+( . "$HERE/agents/lib-paths.sh"
+  want="$(cd "$TMP" && pwd -P)/x/y"
+  [ "$(canon_path "$TMP/./x//y/")" = "$want" ] && [ "$(canon_path "$TMP/x/y/.")" = "$want" ] \
+    && ! canon_path "$TMP/x/../y" >/dev/null && ! canon_path "rel" >/dev/null && [ "$(canon_path "/")" = "/" ] ) \
+  && ok "canon_path drops . and repeated slashes, refuses .. and relative paths" \
+  || fail "canon_path drops . and repeated slashes, refuses .. and relative paths"
+
 # ---- functions: scrub, leak scan, install line (sourced, no main) ----------
 # shellcheck disable=SC1090
 source "$HERE/run.sh"
