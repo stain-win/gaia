@@ -282,16 +282,36 @@ const client = await createClient({
 });
 ```
 
-### Error Handling
+### Namespaces and errors
+
+A client reads its own namespaces by name. For a client registered as `my-app`, `getSecret('production', 'database_url')` is checked against the policy path `my-app/production/database_url`, so the client's policy must grant `read` on `my-app/production/*` (the default policy grants `my-app/*`).
+
+The daemon resolves the namespace in this order:
+
+1. a namespace the calling client owns;
+2. the shared `common` namespace;
+3. the legacy namespace named after another registered client (checked against `<that-client>/<namespace>/<id>`, so the policy must grant it explicitly).
+
+A name that resolves to none of these is checked against the caller's own path `<client>/<namespace>/<id>`. Failures are gRPC errors; the numeric `error.code` is one of:
+
+| Code | Meaning |
+|------|---------|
+| `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path |
+| `NOT_FOUND` | the policy permits the read but the secret does not exist |
+| `FAILED_PRECONDITION` | the daemon is locked |
 
 ```typescript
+import * as grpc from '@grpc/grpc-js';
+
 try {
-  const secret = await client.getSecret('production', 'api_key');
+  const secret = await client.getSecret('production', 'database_url');
 } catch (error) {
-  if (error.code === grpc.status.NOT_FOUND) {
+  if (error.code === grpc.status.PERMISSION_DENIED) {
+    console.error('Access denied: grant read on my-app/production/* in the policy');
+  } else if (error.code === grpc.status.NOT_FOUND) {
     console.error('Secret not found');
-  } else if (error.code === grpc.status.PERMISSION_DENIED) {
-    console.error('Access denied');
+  } else if (error.code === grpc.status.FAILED_PRECONDITION) {
+    console.error('Daemon is locked');
   } else {
     console.error('Error:', error.message);
   }

@@ -230,17 +230,38 @@ Shows how to retrieve secrets from different namespaces:
 cargo run --example fetch_secrets
 ```
 
-## Error Handling
+## Namespaces and Errors
 
-The library provides a comprehensive error type:
+A client reads its own namespaces by name. For a client registered as `my-app`, `get_secret("production", "database_url")` is checked against the policy path `my-app/production/database_url`, so the client's policy must grant `read` on `my-app/production/*` (the default policy grants `my-app/*`).
+
+The daemon resolves the namespace in this order:
+
+1. a namespace the calling client owns;
+2. the shared `common` namespace;
+3. the legacy namespace named after another registered client (checked against `<that-client>/<namespace>/<id>`, so the policy must grant it explicitly).
+
+A name that resolves to none of these is checked against the caller's own path `<client>/<namespace>/<id>`.
+
+`get_secret` reports a daemon refusal as `GaiaError::StatusError`, which carries the `tonic::Status`; match on its code (add `tonic = "0.11"` to your own `Cargo.toml` to name `tonic::Code`):
+
+| `tonic::Code` | gRPC status | Meaning |
+|---------------|-------------|---------|
+| `PermissionDenied` | `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path |
+| `NotFound` | `NOT_FOUND` | the policy permits the read but the secret does not exist |
+| `FailedPrecondition` | `FAILED_PRECONDITION` | the daemon is locked |
 
 ```rust
 use gaia_client::GaiaError;
+use tonic::Code;
 
-match client.get_secret("production", "api_key").await {
-    Ok(secret) => println!("API Key: {}", secret.value),
-    Err(GaiaError::DaemonLocked) => eprintln!("Daemon is locked"),
-    Err(GaiaError::SecretNotFound(ns, id)) => eprintln!("Secret {}/{} not found", ns, id),
+match client.get_secret("production", "database_url").await {
+    Ok(secret) => println!("database_url: {}", secret.value),
+    Err(GaiaError::StatusError(status)) => match status.code() {
+        Code::PermissionDenied => eprintln!("PERMISSION_DENIED: grant read on my-app/production/* in the policy"),
+        Code::NotFound => eprintln!("NOT_FOUND: no such secret in that namespace"),
+        Code::FailedPrecondition => eprintln!("FAILED_PRECONDITION: the daemon is locked"),
+        _ => eprintln!("Error: {}", status),
+    },
     Err(GaiaError::DaemonOffline) => eprintln!("Daemon is offline"),
     Err(e) => eprintln!("Error: {}", e),
 }
