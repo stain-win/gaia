@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 // Namespace imports: a symbol that does not exist yet fails inside the test
 // that uses it, never as a load error for the whole file.
 import * as surface from '../scripts/build-agent-surface.mjs'
@@ -108,4 +109,56 @@ test('the summary sentence names the new sections and still ends with the troubl
     assert.ok(surface.SUMMARY.includes(word), `${word}: ${surface.SUMMARY}`)
   }
   assert.ok(surface.SUMMARY.endsWith('and troubleshooting for gaia doctor checks.'), surface.SUMMARY)
+})
+
+// --- the committed skill and its page (D-21, D-22) ---
+
+const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const SKILL_FILE = path.resolve(appDir, '..', '..', '.claude', 'skills', 'consuming-gaia-secrets', 'SKILL.md')
+const INSTALL_TARGET = '.claude/skills/consuming-gaia-secrets/SKILL.md'
+
+const defaultHost = async () => JSON.parse(await readFile(path.join(appDir, 'generated', 'site.json'), 'utf8')).defaultDocsHost
+const manifestUrls = async () => new Set(urls.parseManifest(await readFile(path.join(appDir, 'urls.manifest'), 'utf8')).urls.map((u) => u.url))
+
+test('D-22: the committed skill has the frontmatter Claude Code reads', async () => {
+  const text = await readFile(SKILL_FILE, 'utf8')
+  assert.equal(text.split('\n')[0], '---')
+  const header = text.split('\n---\n', 1)[0]
+  assert.match(header, /^name: consuming-gaia-secrets$/m)
+  assert.match(header, /^description: \S/m)
+})
+
+test('D-22: every absolute URL in the skill is on the default docs host and maps to a manifest URL', async () => {
+  const host = await defaultHost()
+  const manifest = await manifestUrls()
+  const text = await readFile(SKILL_FILE, 'utf8')
+  // A URL ends at whitespace, a closing bracket or quote; sentence punctuation after it is not part of it.
+  const found = [...text.matchAll(/https?:\/\/[^\s)`'"<>]+/g)].map((m) => m[0].replace(/[.,;:]+$/, ''))
+  assert.ok(found.length > 0, 'the skill links the docs')
+  for (const url of found) {
+    assert.ok(url.startsWith(`${host}/`), `${url} is not on the default docs host ${host}`)
+    const target = url.slice(host.length).replace(/\.md$/, '')
+    assert.ok(manifest.has(target), `${url} maps to ${target}, which is not in urls.manifest`)
+  }
+})
+
+test('D-21: the skills page installs the skill to exactly the path Claude Code reads, from the raw URL', async () => {
+  const host = await defaultHost()
+  const page = await readFile(path.join(appDir, 'content', 'skills', 'consuming-gaia-secrets.md'), 'utf8')
+  const commands = [...page.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+  assert.equal(commands.length, 1, 'one install command')
+  assert.equal(
+    commands[0],
+    `mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL ${host}${urls.RAW_URLS[0]} -o ${INSTALL_TARGET}`
+  )
+  assert.equal(commands[0].split('\n').length, 1, 'a one-line install')
+})
+
+test('D-23: the skills URLs are published and /skills is no longer reserved', async () => {
+  const manifest = await manifestUrls()
+  for (const url of ['/skills', '/skills/consuming-gaia-secrets', ...urls.RAW_URLS]) {
+    assert.ok(manifest.has(url), `${url} is in urls.manifest`)
+  }
+  const reserved = await readFile(path.join(appDir, 'reserved-prefixes.txt'), 'utf8')
+  assert.ok(!reserved.split('\n').includes('/skills'))
 })

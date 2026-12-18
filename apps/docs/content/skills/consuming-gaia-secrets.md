@@ -1,0 +1,30 @@
+---
+title: "consuming-gaia-secrets"
+description: "The agent skill that wires a service into a running Gaia deployment, with the one-line command that installs it into a project."
+---
+
+# consuming-gaia-secrets
+
+This skill lets a coding agent wire one service into a Gaia deployment without a person walking it through the steps. It does not deploy Gaia: start from a running, unlocked daemon, which the [Docker Compose](/deployment/docker-compose) and [systemd](/deployment/systemd) guides produce.
+
+## Install
+
+Run this from the root of the project the agent works in. It writes exactly `.claude/skills/consuming-gaia-secrets/SKILL.md`.
+
+```sh
+mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL https://docs.gaia.dev/skills/consuming-gaia-secrets/skill.md -o .claude/skills/consuming-gaia-secrets/SKILL.md
+```
+
+The file served at that address is the skill exactly as shipped, header included: [skill.md](/skills/consuming-gaia-secrets/skill.md). The file is named `skill.md` on the site and `SKILL.md` in your project, because that is the name Claude Code looks for.
+
+## What it teaches
+
+- Before you start: checking that a daemon is reachable and unlocked.
+- Register the service: a policy that grants read and list on the service's own namespace and nothing else, then one command that issues the certificate, applies the policy and writes the bundle.
+- Add the secret: importing a value from a file only the current user can read, and removing the file straight after.
+- Mount the bundle: giving the service the bundle read-only, running it as the user that registered it, and the four environment variables that locate the daemon and the certificates.
+- Connect: reading the secret from Go, Node or TypeScript, or Rust with the official client library, and what each failing status code means.
+- Check it: `gaia doctor` for the new client, and what to do for each failing check.
+- Common mistakes: the shortcuts that make a failure go away and break security, such as a passphrase on a command line, development mode, wider key permissions or switching off certificate verification.
+
+The commands in the skill run unattended: none of them asks for a person or a passphrase.

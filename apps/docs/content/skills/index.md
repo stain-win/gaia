@@ -1,0 +1,12 @@
+---
+title: "Agent skills"
+description: "Claude Code skills that the Gaia docs ship, and how to install them into a project."
+---
+
+# Agent skills
+
+A Claude Code skill is a markdown file with a short header that tells an agent when to use it and then teaches it a task. An agent that finds one in `.claude/skills/<name>/SKILL.md` loads it when the task matches, so it can do the task without a person explaining the steps first.
+
+The docs ship one skill, and every page that mentions it links the same raw file.
+
+- [consuming-gaia-secrets](/skills/consuming-gaia-secrets): wires one service into a Gaia deployment that is already running. It registers a client, places its certificate bundle, adds a secret and connects the service with an official client library.

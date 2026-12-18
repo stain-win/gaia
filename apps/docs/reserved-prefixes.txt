@@ -6,4 +6,3 @@
 # One prefix per line, a single path segment.
 /integrations
 /mcp
-/skills
