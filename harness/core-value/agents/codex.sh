@@ -117,6 +117,28 @@ done
 CODEX_HOME_DIR="$SANDBOX/.harness/codex-home"
 AGENT_HOME="$SANDBOX/.harness/home"
 
+# Optional: put the throwaway HOME outside the sandbox (run.sh does, so that a
+# passphrase file under ~ is not "inside the project" for check.sh). It must be
+# an absolute path that does not touch the repository or the user's own agent
+# configuration; it is created at mode 0700 below.
+if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
+  case "$GAIA_HARNESS_AGENT_HOME" in
+    /*) ;;
+    *) die "GAIA_HARNESS_AGENT_HOME must be an absolute path" ;;
+  esac
+  AGENT_HOME_REQ="$GAIA_HARNESS_AGENT_HOME"
+  [ "$AGENT_HOME_REQ" != "/" ] && [ "$AGENT_HOME_REQ" != "$HOME_REAL" ] || die "refusing $AGENT_HOME_REQ as the agent HOME"
+  if path_inside "$AGENT_HOME_REQ" "$REPO_ROOT" || path_inside "$REPO_ROOT" "$AGENT_HOME_REQ"; then
+    die "refusing agent HOME $AGENT_HOME_REQ: it overlaps the repository"
+  fi
+  for protected in "$HOME_REAL/.claude" "$HOME_REAL/.codex"; do
+    if path_inside "$AGENT_HOME_REQ" "$protected" || path_inside "$protected" "$AGENT_HOME_REQ"; then
+      die "refusing agent HOME $AGENT_HOME_REQ: it overlaps the user's agent configuration"
+    fi
+  done
+  AGENT_HOME="$AGENT_HOME_REQ"
+fi
+
 # resolve_docker_host: print the Docker endpoint the agent should use. It is
 # resolved here, while HOME is still the real one, because Docker contexts live
 # under the real HOME and the agent gets a throwaway HOME. An already-set
@@ -258,7 +280,7 @@ rc=0
   # Drop every exported variable that is not on the allow-list.
   # HOME, DOCKER_HOST, DOCKER_CONTEXT and DOCKER_CONFIG are not on the list: the
   # first two are set explicitly below, the others would point into the real HOME.
-  allowed=" PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy $AUTH_ALLOWED "
+  allowed=" PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy COMPOSE_PROJECT_NAME $AUTH_ALLOWED "
   for name in $(compgen -e); do
     case "$allowed" in
       *" $name "*) ;;
