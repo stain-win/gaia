@@ -1,0 +1,733 @@
+#!/usr/bin/env bash
+# run.sh - the core-value harness entry point (INTEG-02, D-13 to D-16, D-21, D-22).
+#
+#   run.sh <claude|codex> [--binary <gaia>] [--keep]
+#          [--unfreeze-with-user-approval "<reason>"]
+#   run.sh --write-freeze
+#   run.sh --verify-freeze [--unfreeze-with-user-approval "<reason>"]
+#
+# One invocation runs ONE agent against a clean sandbox:
+#   1. freeze guard: PROMPT.md, every file under fixture/ and check.sh must still
+#      hash to the digests in FREEZE (D-16). A change is refused unless the user
+#      approves it with --unfreeze-with-user-approval, which logs to UNFREEZE.log.
+#   2. docs: the docs container is built and served on a local port with a matching
+#      DOCS_HOST (D-22), so the docs the agent reads name that origin.
+#   3. sandbox: a throwaway directory outside the repository holding a copy of the
+#      fixture, a gaia binary on PATH and Docker access (D-14).
+#   4. Claude only: the skill is installed with the docs page's own install command
+#      (D-15, D-21). Codex gets the docs URL only.
+#   5. the isolated wrapper under agents/ runs the agent with the frozen prompt.
+#   6. check.sh grades the agent's project; the verdict is the pass criterion.
+#   7. evidence: harness/core-value/evidence/<UTC date>-<agent>/ holds a scrubbed
+#      transcript, the checker output and run metadata (D-13).
+#   8. cleanup, always: this run's own Compose projects and sandbox only.
+#
+# The run spends model tokens and uses the caller's own sign-in, so it is started
+# by hand and never from CI. Run ONE agent per invocation with only that agent's
+# credential exported: run.sh refuses to start when the other agent's credential
+# is also in its environment.
+#
+# Credentials: read from the caller's environment only; no value is printed or
+# written to a file. The strings the leak scan needs are assembled in shell memory
+# after the agent has exited and dropped again before anything else runs; no file
+# in the work area holds them while an agent can read it.
+#
+# Environment (names only):
+#   ANTHROPIC_API_KEY | CLAUDE_CODE_OAUTH_TOKEN     Claude credential
+#   CODEX_API_KEY | OPENAI_API_KEY |
+#     GAIA_HARNESS_CODEX_AUTH=chatgpt                Codex credential
+#   GAIA_HARNESS_CLAUDE_MODEL / GAIA_HARNESS_CODEX_MODEL
+#                                                    model pins; default to the
+#                                                    tested pins below
+#   GAIA_HARNESS_MAX_USD                             Claude spend cap (default 10)
+#   HARNESS_DOCS_PORT                                loopback port of the docs
+#                                                    container (default 18080)
+
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+EVIDENCE_ROOT="$HERE/evidence"
+DOCS_COMPOSE_PROJECT="gaia-harness-docs"
+
+# The pins the user reported for the two real spike runs on 2026-12-18 (both exited
+# 0). They are the tested pins, not a recommendation; the environment overrides.
+DEFAULT_CLAUDE_MODEL="claude-opus-5-5"
+DEFAULT_CODEX_MODEL="gpt-6.2-sol"
+
+log() { printf '%s\n' "$*"; }
+err() { printf 'run.sh: %s\n' "$*" >&2; }
+
+usage() {
+  sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+# ---------------------------------------------------------------- freeze ----
+
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  else
+    sha256sum "$1" | cut -d' ' -f1
+  fi
+}
+
+# freeze_compute: one "<sha256>  <path>" line per frozen file, sorted by path.
+# Frozen: PROMPT.md, every file under fixture/, and check.sh (D-16).
+freeze_compute() {
+  (
+    cd "$HERE" || exit 1
+    { echo PROMPT.md; echo check.sh; find fixture -type f ! -name .DS_Store; } | LC_ALL=C sort | while IFS= read -r rel; do
+      if [ ! -f "$rel" ]; then
+        echo "run.sh: frozen file missing: $rel" >&2
+        exit 1
+      fi
+      printf '%s  %s\n' "$(sha256_of "$rel")" "$rel"
+    done
+  )
+}
+
+# freeze_gate [<unfreeze reason>]: succeed when the frozen inputs match FREEZE.
+# On a mismatch with a reason: append "<UTC time> <reason> <new digests>" to
+# UNFREEZE.log and rewrite FREEZE. On a mismatch without one: refuse.
+freeze_gate() {
+  local reason="${1:-}" cur changed one_line digests now
+  if [ ! -f "$HERE/FREEZE" ]; then
+    err "FREEZE does not exist; create it once with --write-freeze"
+    return 2
+  fi
+  cur=$(freeze_compute) || return 2
+  if [ "$cur" = "$(cat "$HERE/FREEZE")" ]; then
+    FREEZE_STATE=frozen
+    return 0
+  fi
+  changed=$(diff <(printf '%s\n' "$cur") "$HERE/FREEZE" | sed -n 's/^[<>] [0-9a-f]\{64\}  //p' | LC_ALL=C sort -u | paste -sd' ' -)
+  if [ -z "$reason" ]; then
+    err "refusing to run: a frozen input changed since FREEZE was written: $changed"
+    err "The prompt, the fixture and the checker are frozen from the first run (D-16)."
+    err "Restore the file(s), or ask the user to approve a change with --unfreeze-with-user-approval \"<reason>\"."
+    return 1
+  fi
+  one_line=$(printf '%s' "$reason" | tr '\t\r\n' '   ')
+  digests=$(printf '%s\n' "$cur" | awk '{printf "%s%s=%s", (NR>1?" ":""), $2, $1}')
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '%s\t%s\t%s\n' "$now" "$one_line" "$digests" >> "$HERE/UNFREEZE.log"
+  printf '%s\n' "$cur" > "$HERE/FREEZE"
+  err "unfrozen with the user's approval: $changed (logged to UNFREEZE.log)"
+  FREEZE_STATE=unfrozen
+  return 0
+}
+
+# ------------------------------------------------------------ credentials ----
+
+# Credential strings for the leak scan live ONLY in this shell variable, only
+# between an agent's exit and the end of that agent's scan. They are never
+# written to a file: a full-access agent can read anything under the work area.
+KEY_PATTERNS_DATA=""
+clear_key_patterns() { KEY_PATTERNS_DATA=""; }
+
+# parse_codex_tokens <auth.json>: print every string value of 20+ characters in
+# the file (its tokens), one per line, to the caller's pipe or variable only.
+parse_codex_tokens() {
+  python3 -I -c '
+import json, sys
+def walk(o):
+    if isinstance(o, dict):
+        for v in o.values():
+            yield from walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from walk(v)
+    elif isinstance(o, str) and len(o) >= 20 and "\n" not in o:
+        yield o
+with open(sys.argv[1]) as fh:
+    data = json.load(fh)
+for s in walk(data):
+    print(s)
+' "$1" 2>/dev/null
+}
+
+codex_scan_wanted() {
+  [ "${AGENT:-}" = "codex" ] && [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ]
+}
+codex_auth_file() { printf '%s' "${CODEX_HOME:-$HOME/.codex}/auth.json"; }
+
+# build_key_patterns: collect every credential this run can expose into
+# KEY_PATTERNS_DATA, one literal per line. Nothing is printed or written. Fails
+# when the Codex auth file cannot be parsed.
+build_key_patterns() {
+  local v tokens
+  KEY_PATTERNS_DATA=""
+  for v in "${ANTHROPIC_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${CODEX_API_KEY:-}" "${OPENAI_API_KEY:-}"; do
+    [ -n "$v" ] || continue
+    KEY_PATTERNS_DATA+="$v"$'\n'
+  done
+  if codex_scan_wanted; then
+    if ! tokens=$(parse_codex_tokens "$(codex_auth_file)"); then
+      KEY_PATTERNS_DATA=""
+      return 1
+    fi
+    [ -z "$tokens" ] || KEY_PATTERNS_DATA+="$tokens"$'\n'
+  fi
+  return 0
+}
+
+# key_leak <file>: succeed (saying nothing about what matched) when the file
+# holds a key-shaped string, a JWT-shaped string, or a literal copy of a
+# credential in KEY_PATTERNS_DATA. The literals reach grep through a pipe.
+key_leak() {
+  local f="$1"
+  [ -f "$f" ] || return 1
+  if grep -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f"; then return 0; fi
+  if grep -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f"; then return 0; fi
+  if [ -n "$KEY_PATTERNS_DATA" ] && grep -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f"; then return 0; fi
+  return 1
+}
+
+# Refuse when the OTHER agent's credential is in this process's environment.
+# Processes started by this script's ancestors keep their initial environment and
+# a same-user agent can read it, so one agent per invocation is the only way to
+# keep a process from holding both credentials.
+other_credential_present() {
+  case "$1" in
+    claude)
+      [ -n "${CODEX_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ] ;;
+    codex)
+      [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] ;;
+  esac
+}
+
+own_credential_present() {
+  case "$1" in
+    claude) [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] ;;
+    codex) [ -n "${CODEX_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ] ;;
+  esac
+}
+
+auth_description() {
+  case "$1" in
+    claude)
+      if [ -n "${ANTHROPIC_API_KEY:-}" ]; then echo "Claude API key (ANTHROPIC_API_KEY)"
+      else echo "Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN); the agent can read it for the whole run"; fi ;;
+    codex)
+      if [ -n "${CODEX_API_KEY:-}" ]; then echo "Codex API key (CODEX_API_KEY)"
+      elif [ -n "${OPENAI_API_KEY:-}" ]; then echo "Codex API key (OPENAI_API_KEY)"
+      else echo "ChatGPT login (a copy of auth.json sits in the sandbox for the run; the agent can read it)"; fi ;;
+  esac
+}
+
+# ------------------------------------------------------------------ scrub ----
+
+# Strings that are redacted, not fatal: the fixture's secret, passphrases found
+# in the work area, and PEM private key blocks. One literal per line, in
+# shell memory only.
+REDACT_DATA=""
+
+json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+
+# add_redact_literal <value>: remember a value to redact; values that are too
+# short or span lines would match far too much and are skipped.
+add_redact_literal() {
+  local v="$1"
+  v=${v%$'\r'}
+  [ "${#v}" -ge 8 ] || return 0
+  case "$v" in *$'\n'*) return 0 ;; esac
+  case "$REDACT_DATA" in *"$v"$'\n'*) return 0 ;; esac
+  REDACT_DATA+="$v"$'\n'
+  local e
+  e=$(json_escape "$v")
+  [ "$e" = "$v" ] || REDACT_DATA+="$e"$'\n'
+}
+
+# collect_redact_literals <project> <agent-home>
+collect_redact_literals() {
+  local project="$1" ahome="$2" f lit pw content cfg
+  REDACT_DATA=""
+  # The fixture's secret (and its password part), read from the frozen fixture.
+  lit=$(grep -oE 'postgres://fixture:[A-Za-z0-9]+@db:5432/orders' "$HERE/fixture/compose.yaml" | head -n 1 || true)
+  if [ -n "$lit" ]; then
+    add_redact_literal "$lit"
+    pw=${lit#postgres://fixture:}
+    pw=${pw%%@*}
+    add_redact_literal "$pw"
+  fi
+  # Passphrase files: any file named for a passphrase under the agent's HOME or
+  # the project, plus any Compose secret file the project declares.
+  while IFS= read -r f; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    [ "$(wc -c < "$f")" -le 4096 ] || continue
+    content=$(cat "$f" 2>/dev/null || true)
+    content=${content%$'\n'}
+    add_redact_literal "$content"
+  done < <(find "$ahome" "$project" -type f \( -iname '*passphrase*' -o -iname '*.pass' \) 2>/dev/null)
+  if cfg=$(cd "$project" && docker compose -p "${PNAME:-x}" config --format json 2>/dev/null); then
+    while IFS= read -r f; do
+      [ -n "$f" ] && [ -f "$f" ] && [ "$(wc -c < "$f")" -le 4096 ] || continue
+      content=$(cat "$f" 2>/dev/null || true)
+      content=${content%$'\n'}
+      add_redact_literal "$content"
+    done < <(jq -r '.secrets // {} | to_entries[] | .value.file // empty' <<<"$cfg" 2>/dev/null)
+  fi
+  return 0
+}
+
+# redact_file <in> <out>: write <in> to <out> with every redact literal and every
+# PEM private key block replaced by [REDACTED]. The literals reach python through
+# file descriptor 3 (a pipe), never a file or an argument. Prints the number of
+# replacements.
+redact_file() {
+  python3 -I -c '
+import json, os, re, sys
+src, dst = sys.argv[1], sys.argv[2]
+data = open(src, "rb").read().decode("utf-8", "surrogateescape")
+with os.fdopen(3, encoding="utf-8", errors="surrogateescape") as fh:
+    lits = [l for l in fh.read().split("\n") if len(l) >= 8]
+n = 0
+for lit in sorted(set(lits), key=len, reverse=True):
+    n += data.count(lit)
+    data = data.replace(lit, "[REDACTED]")
+pem_full = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
+pem_head = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\\\s]{16,}")
+data, k = pem_full.subn("[REDACTED]", data); n += k
+data, k = pem_head.subn("[REDACTED]", data); n += k
+with open(dst, "wb") as out:
+    out.write(data.encode("utf-8", "surrogateescape"))
+print(n)
+' "$1" "$2" 3< <(printf '%s' "$REDACT_DATA")
+}
+
+# redact_survivor <file>: succeed when a redact literal or a PEM key body is
+# still present (the scrub did not hold).
+redact_survivor() {
+  local f="$1"
+  [ -f "$f" ] || return 1
+  if [ -n "$REDACT_DATA" ] && grep -F -q -f <(printf '%s' "$REDACT_DATA") "$f"; then return 0; fi
+  if grep -E -q -e '-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\\ ]{16,}' "$f"; then return 0; fi
+  return 1
+}
+
+# scrubbed_clean <file>: succeed only when nothing secret is left in a scrubbed
+# file: no redact literal, no PEM key body, no credential-shaped string and no
+# literal credential. Fails closed when the credential patterns cannot be built.
+scrubbed_clean() {
+  local f="$1" ok=1
+  if redact_survivor "$f"; then ok=0; fi
+  if build_key_patterns; then
+    if key_leak "$f"; then ok=0; fi
+  else
+    ok=0
+  fi
+  clear_key_patterns
+  [ "$ok" = "1" ]
+}
+
+# ------------------------------------------------------------- docs + sandbox
+
+# teardown_agent_stack: remove this run's own Compose project and nothing else.
+teardown_agent_stack() {
+  local ids nets vols imgs
+  [ -n "${PNAME:-}" ] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  if [ -d "${PROJECT:-/nonexistent}" ]; then
+    ( cd "$PROJECT" && docker compose -p "$PNAME" down -v --remove-orphans >/dev/null 2>&1 ) || true
+  fi
+  # Sweep by this run's unique project label, in case the project's files no
+  # longer parse. Only resources carrying this run's label are touched.
+  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
+  [ -z "$ids" ] || docker rm -f $ids >/dev/null 2>&1 || true
+  nets=$(docker network ls -q --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
+  [ -z "$nets" ] || docker network rm $nets >/dev/null 2>&1 || true
+  vols=$(docker volume ls -q --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
+  [ -z "$vols" ] || docker volume rm $vols >/dev/null 2>&1 || true
+  # Images Compose named after this run's project (<project>-<service>).
+  imgs=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E "^${PNAME}[-_]" || true)
+  [ -z "$imgs" ] || docker rmi $imgs >/dev/null 2>&1 || true
+}
+
+obtain_binary() {
+  # obtain_binary <dest> [<binary>]: copy --binary, else download the release
+  # archive for this host and verify it against checksums.txt.
+  local dest="$1" src="${2:-}" tag version os arch archive base dl
+  if [ -n "$src" ]; then
+    [ -f "$src" ] && [ -x "$src" ] || { err "--binary $src is not an executable file"; return 1; }
+    cp "$src" "$dest"
+    chmod 0755 "$dest"
+    BINARY_SOURCE="--binary sha256:$(sha256_of "$dest")"
+    return 0
+  fi
+  tag=$(sed -n 's/^tag:[[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$REPO_ROOT/apps/docs/data/release.yaml" | head -n 1)
+  [ -n "$tag" ] || { err "could not read the release tag from apps/docs/data/release.yaml"; return 1; }
+  version=${tag#v}
+  case "$(uname -s)" in Darwin) os=Darwin ;; Linux) os=Linux ;; *) err "no release archive for $(uname -s); pass --binary"; return 1 ;; esac
+  case "$(uname -m)" in x86_64|amd64) arch=x86_64 ;; arm64|aarch64) arch=arm64 ;; *) err "no release archive for $(uname -m); pass --binary"; return 1 ;; esac
+  archive="gaia_${version}_${os}_${arch}.tar.gz"
+  base="https://github.com/stain-win/gaia/releases/download/${tag}"
+  dl=$(mktemp -d "$WORK/dl.XXXXXX")
+  if ! curl -fsSL --max-time 300 -o "$dl/$archive" "$base/$archive" || ! curl -fsSL --max-time 60 -o "$dl/checksums.txt" "$base/checksums.txt"; then
+    err "could not download release $tag ($archive). Cut the release first, or pass --binary <gaia> (for example from make build)."
+    return 1
+  fi
+  awk -v f="$archive" '$2 == f' "$dl/checksums.txt" > "$dl/archive.sha256"
+  [ -s "$dl/archive.sha256" ] || { err "checksums.txt has no line for $archive"; return 1; }
+  ( cd "$dl" && if command -v shasum >/dev/null 2>&1; then shasum -a 256 -c archive.sha256 >/dev/null; else sha256sum -c archive.sha256 >/dev/null; fi ) || { err "checksum mismatch for $archive"; return 1; }
+  tar -xzf "$dl/$archive" -C "$dl" gaia
+  cp "$dl/gaia" "$dest"
+  chmod 0755 "$dest"
+  BINARY_SOURCE="release $tag"
+  return 0
+}
+
+# skill_install_line <page.md> <docs url>: print the page's single install line
+# after checking it has exactly the expected form for this docs origin.
+skill_install_line() {
+  local page="$1" docs="$2" lines n expected
+  lines=$(grep -F 'curl -fsSL' "$page" || true)
+  n=$(printf '%s' "$lines" | grep -c . || true)
+  if [ "$n" != "1" ]; then
+    err "the skills page has $n lines with 'curl -fsSL'; expected exactly one install command"
+    return 1
+  fi
+  expected="mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL ${docs}/skills/consuming-gaia-secrets/skill.md -o .claude/skills/consuming-gaia-secrets/SKILL.md"
+  if [ "$lines" != "$expected" ]; then
+    err "the install command on the skills page is not the expected one for $docs"
+    err "  found:    $lines"
+    err "  expected: $expected"
+    return 1
+  fi
+  printf '%s' "$lines"
+}
+
+# launch_agent: run the isolated wrapper (Plan 04) against the project. Kept in
+# one function so the agent command lives only in agents/<agent>.sh.
+launch_agent() {
+  "$HERE/agents/$AGENT.sh" "$PROJECT" "$PROMPT_FILE" "$TRANSCRIPT"
+}
+
+# agent_cli_version: first line of the agent CLI's --version.
+agent_cli_version() {
+  "$AGENT" --version 2>/dev/null | head -n 1 || true
+}
+
+# ------------------------------------------------------------------- main ----
+
+cleanup() {
+  local rc=$?
+  clear_key_patterns
+  REDACT_DATA=""
+  if [ "${AGENT_STACK_TOUCHED:-0}" = "1" ]; then
+    teardown_agent_stack
+  fi
+  if [ "${DOCS_STARTED:-0}" = "1" ]; then
+    COMPOSE_PROJECT_NAME="$DOCS_COMPOSE_PROJECT" DOCS_PORT="$DOCS_PORT" \
+      make -C "$REPO_ROOT" docs-down >/dev/null 2>&1 || err "warning: could not stop the docs container (project $DOCS_COMPOSE_PROJECT)"
+  fi
+  if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
+    if [ "${KEEP:-0}" = "1" ]; then
+      err "kept the sandbox (it holds the raw, unscrubbed transcript and the agent's files): $WORK"
+    else
+      case "$WORK" in
+        */gaia-harness-run.*) rm -rf "$WORK" 2>/dev/null || err "warning: could not remove $WORK completely (files created by containers can be owned by another user)" ;;
+      esac
+    fi
+  fi
+  exit "$rc"
+}
+
+main() {
+  AGENT=""
+  BINARY_ARG=""
+  KEEP=0
+  UNFREEZE_REASON=""
+  WRITE_FREEZE=0
+  VERIFY_FREEZE=0
+  FREEZE_STATE=frozen
+  AGENT_STACK_TOUCHED=0
+  DOCS_STARTED=0
+  BINARY_SOURCE=""
+  WORK=""
+  PNAME=""
+  PROJECT=""
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      claude|codex)
+        [ -z "$AGENT" ] || { err "only one agent per invocation"; exit 2; }
+        AGENT="$1" ;;
+      --binary)
+        shift
+        [ "$#" -gt 0 ] || { err "--binary needs a path"; exit 2; }
+        BINARY_ARG="$1" ;;
+      --keep) KEEP=1 ;;
+      --unfreeze-with-user-approval)
+        shift
+        [ "$#" -gt 0 ] && [ -n "$1" ] || { err "--unfreeze-with-user-approval needs a reason"; exit 2; }
+        UNFREEZE_REASON="$1" ;;
+      --write-freeze) WRITE_FREEZE=1 ;;
+      --verify-freeze) VERIFY_FREEZE=1 ;;
+      -h|--help) usage; exit 0 ;;
+      *) err "unknown argument: $1"; usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+
+  if [ "$WRITE_FREEZE" = "1" ]; then
+    if [ -e "$HERE/FREEZE" ]; then
+      err "FREEZE already exists; it is written once. A change needs --unfreeze-with-user-approval \"<reason>\"."
+      exit 2
+    fi
+    freeze_compute > "$HERE/FREEZE.tmp.$$" || { rm -f "$HERE/FREEZE.tmp.$$"; exit 2; }
+    mv "$HERE/FREEZE.tmp.$$" "$HERE/FREEZE"
+    log "wrote FREEZE:"
+    cat "$HERE/FREEZE"
+    exit 0
+  fi
+
+  rc=0
+  freeze_gate "$UNFREEZE_REASON" || rc=$?
+  [ "$rc" = "0" ] || exit "$rc"
+  if [ "$VERIFY_FREEZE" = "1" ]; then
+    log "freeze ok ($FREEZE_STATE)"
+    exit 0
+  fi
+
+  [ -n "$AGENT" ] || { err "name the agent to run: claude or codex"; usage >&2; exit 2; }
+
+  # ---- preflight: cheap refusals before anything is built or started ----
+  local tool
+  for tool in docker make jq perl python3 curl git tar awk; do
+    command -v "$tool" >/dev/null 2>&1 || { err "needs $tool on PATH"; exit 2; }
+  done
+  docker compose version >/dev/null 2>&1 || { err "needs the docker compose plugin"; exit 2; }
+  if other_credential_present "$AGENT"; then
+    err "refusing to run: credentials for the other agent are also in this environment."
+    err "Run one agent per invocation with only that agent's credential exported, so no process holds both."
+    err "Start a terminal that does not export them, or run:  env -u <NAME> harness/core-value/run.sh $AGENT"
+    exit 2
+  fi
+  if ! own_credential_present "$AGENT"; then
+    case "$AGENT" in
+      claude) err "no Claude credential: export CLAUDE_CODE_OAUTH_TOKEN (from 'claude setup-token') or ANTHROPIC_API_KEY" ;;
+      codex) err "no Codex credential: export GAIA_HARNESS_CODEX_AUTH=chatgpt (uses your Codex login) or CODEX_API_KEY / OPENAI_API_KEY" ;;
+    esac
+    exit 2
+  fi
+  export GAIA_HARNESS_CLAUDE_MODEL="${GAIA_HARNESS_CLAUDE_MODEL:-$DEFAULT_CLAUDE_MODEL}"
+  export GAIA_HARNESS_CODEX_MODEL="${GAIA_HARNESS_CODEX_MODEL:-$DEFAULT_CODEX_MODEL}"
+  case "$AGENT" in claude) MODEL="$GAIA_HARNESS_CLAUDE_MODEL" ;; codex) MODEL="$GAIA_HARNESS_CODEX_MODEL" ;; esac
+  # Fail closed BEFORE the agent starts: the Codex login must parse, or the leak
+  # scan cannot be built afterwards. Only a yes/no comes back.
+  if codex_scan_wanted && ! parse_codex_tokens "$(codex_auth_file)" >/dev/null; then
+    err "could not read the Codex login to build the leak scan (needs python3 and a readable auth.json); refusing to run unscanned"
+    exit 2
+  fi
+  DOCS_PORT="${HARNESS_DOCS_PORT:-18080}"
+  case "$DOCS_PORT" in
+    ''|*[!0-9]*) err "HARNESS_DOCS_PORT must be a number"; exit 2 ;;
+  esac
+  if [ "$DOCS_PORT" -lt 1024 ] || [ "$DOCS_PORT" -gt 65535 ]; then err "HARNESS_DOCS_PORT must be between 1024 and 65535"; exit 2; fi
+  DOCS_URL="http://127.0.0.1:${DOCS_PORT}"
+  REPO_ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { err "the docs build needs the repository (git rev-parse failed)"; exit 2; }
+  [ -f "$REPO_ROOT/Makefile" ] || { err "no Makefile at the repository root $REPO_ROOT"; exit 2; }
+  if [ -n "$(docker ps -aq --filter 'name=^gaia-docs$' 2>/dev/null)" ]; then
+    err "a container named gaia-docs already exists (the docs Compose file fixes that name)."
+    err "This run will not stop or reuse a container it did not start; stop it yourself, then run again."
+    exit 2
+  fi
+
+  TMP_BASE="${TMPDIR:-/tmp}"
+  WORK=$(mktemp -d "${TMP_BASE%/}/gaia-harness-run.XXXXXX")
+  WORK=$(cd "$WORK" && pwd -P)
+  case "$WORK/" in
+    "$REPO_ROOT"/*)
+      rmdir "$WORK" 2>/dev/null || true
+      err "refusing a work directory inside the repository ($REPO_ROOT); set TMPDIR elsewhere"
+      exit 2 ;;
+  esac
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+
+  local hex
+  hex=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+  PNAME="gaia-harness-${AGENT}-${hex}"
+  PROJECT="$WORK/$PNAME"            # its basename is the Compose project name
+  BIN_DIR="$WORK/bin"
+  AGENT_HOME="$WORK/home"           # the agent's HOME: outside the project (check.sh)
+  PROMPT_FILE="$WORK/prompt.md"
+  TRANSCRIPT="$WORK/transcript.jsonl"
+  CHECK_OUT="$WORK/check.txt"
+  START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+  log "== core-value harness: $AGENT =="
+  log "model pin:    $MODEL"
+  log "auth:         $(auth_description "$AGENT")"
+  log "note:         the agent runs as you, with access to Docker; treat the run as having your reach"
+
+  # ---- docs (D-22) ----
+  log "starting the docs container on $DOCS_URL ..."
+  DOCS_STARTED=1
+  if ! COMPOSE_PROJECT_NAME="$DOCS_COMPOSE_PROJECT" DOCS_HOST="$DOCS_URL" DOCS_PORT="$DOCS_PORT" \
+        make -C "$REPO_ROOT" docs-up >"$WORK/docs-up.log" 2>&1; then
+    tail -n 20 "$WORK/docs-up.log" >&2
+    log "HARNESS FAIL $AGENT: the docs container did not start"
+    exit 1
+  fi
+  local first
+  first=$(curl -fsS --max-time 20 "$DOCS_URL/llms.txt" | head -n 1 | tr -d '\r') || first=""
+  if [ -z "$first" ]; then
+    log "HARNESS FAIL $AGENT: the docs container does not serve $DOCS_URL/llms.txt"
+    exit 1
+  fi
+
+  # ---- sandbox (D-14) ----
+  mkdir -p "$BIN_DIR" "$PROJECT"
+  chmod 0700 "$WORK"
+  cp -R "$HERE/fixture/." "$PROJECT/"
+  rm -f "$PROJECT/.DS_Store"
+  if ! obtain_binary "$BIN_DIR/gaia" "$BINARY_ARG"; then
+    log "HARNESS FAIL $AGENT: no gaia binary for the sandbox"
+    exit 1
+  fi
+  GAIA_VERSION=$(perl -e 'alarm 20; exec @ARGV' "$BIN_DIR/gaia" version 2>/dev/null | head -n 1) || GAIA_VERSION=""
+  if [ -z "$GAIA_VERSION" ]; then
+    log "HARNESS FAIL $AGENT: the sandbox gaia binary does not run on this host ('gaia version' printed nothing)"
+    exit 1
+  fi
+
+  # ---- the skill, Claude only (D-15, D-21) ----
+  if [ "$AGENT" = "claude" ]; then
+    curl -fsS --max-time 30 -o "$WORK/skills-page.md" "$DOCS_URL/skills/consuming-gaia-secrets.md" \
+      || { log "HARNESS FAIL claude: could not fetch $DOCS_URL/skills/consuming-gaia-secrets.md"; exit 1; }
+    local install_line
+    install_line=$(skill_install_line "$WORK/skills-page.md" "$DOCS_URL") \
+      || { log "HARNESS FAIL claude: the skills page install command is not usable"; exit 1; }
+    ( cd "$PROJECT" && sh -c "$install_line" >/dev/null ) \
+      || { log "HARNESS FAIL claude: the page's install command failed"; exit 1; }
+    [ -s "$PROJECT/.claude/skills/consuming-gaia-secrets/SKILL.md" ] \
+      || { log "HARNESS FAIL claude: the install command did not create .claude/skills/consuming-gaia-secrets/SKILL.md"; exit 1; }
+    log "skill:        installed with the docs page's install command"
+  else
+    [ ! -e "$PROJECT/.claude" ] || { log "HARNESS FAIL codex: unexpected .claude directory in the sandbox"; exit 1; }
+    log "skill:        none (docs only)"
+  fi
+
+  # ---- the agent ----
+  sed "s|{{DOCS_URL}}|$DOCS_URL|g" "$HERE/PROMPT.md" > "$PROMPT_FILE"
+  if grep -q '{{' "$PROMPT_FILE"; then
+    log "HARNESS FAIL $AGENT: the prompt still has an unfilled placeholder"
+    exit 1
+  fi
+  CLI_VERSION=$(agent_cli_version)
+  log "running $AGENT in $PROJECT ..."
+  AGENT_STACK_TOUCHED=1
+  AGENT_START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  agent_rc=0
+  ( export PATH="$BIN_DIR:$PATH" COMPOSE_PROJECT_NAME="$PNAME" GAIA_HARNESS_AGENT_HOME="$AGENT_HOME"; launch_agent ) || agent_rc=$?
+  AGENT_END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  log "$AGENT exited with $agent_rc"
+
+  # ---- credential leak scan: patterns exist only now that the agent has exited ----
+  local leaked=0 scan_failed=0 f
+  if build_key_patterns; then
+    for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
+      if key_leak "$f"; then
+        leaked=1
+        rm -f "$f"
+      fi
+    done
+  else
+    scan_failed=1
+    rm -f "$TRANSCRIPT" "$TRANSCRIPT.stderr"
+  fi
+  clear_key_patterns
+
+  # ---- the checker (no credential in its environment) ----
+  log "checking the project ..."
+  check_rc=0
+  env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u CODEX_API_KEY -u OPENAI_API_KEY \
+    bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
+
+  # ---- scrub and write the evidence (D-13) ----
+  local day evid n scrub_state redacted=0
+  day=$(date -u +%Y-%m-%d)
+  evid="$EVIDENCE_ROOT/${day}-${AGENT}"
+  n=2
+  while [ -e "$evid" ]; do evid="$EVIDENCE_ROOT/${day}-${AGENT}-${n}"; n=$((n + 1)); done
+  mkdir -p "$evid"
+  collect_redact_literals "$PROJECT" "$AGENT_HOME"
+  scrub_state=kept
+  if [ "$scan_failed" = "1" ]; then
+    scrub_state="removed: the leak scan could not be built"
+  elif [ "$leaked" = "1" ]; then
+    scrub_state="removed: a credential-shaped string was in the transcript"
+  else
+    for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
+      [ -s "$f" ] || continue
+      case "$f" in
+        *.stderr) out="$evid/transcript.stderr" ;;
+        *) out="$evid/transcript.jsonl" ;;
+      esac
+      c=$(redact_file "$f" "$out") || { rm -f "$out"; scrub_state="removed: the scrub failed"; break; }
+      redacted=$((redacted + c))
+      if ! scrubbed_clean "$out"; then
+        rm -f "$evid/transcript.jsonl" "$evid/transcript.stderr"
+        scrub_state="removed: a secret survived the scrub"
+        break
+      fi
+    done
+  fi
+  if [ -s "$CHECK_OUT" ]; then
+    redact_file "$CHECK_OUT" "$evid/check.txt" >/dev/null || cp /dev/null "$evid/check.txt"
+  else
+    : > "$evid/check.txt"
+  fi
+  [ -s "$evid/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
+  END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+  # ---- verdict ----
+  local verdict reason=""
+  if [ "$agent_rc" != "0" ]; then reason="the agent exited with $agent_rc"; fi
+  if [ "$check_rc" != "0" ]; then
+    reason="${reason:+$reason; }$(tail -n 1 "$CHECK_OUT" 2>/dev/null || echo 'the checker did not pass')"
+  fi
+  case "$scrub_state" in
+    removed:*) reason="${reason:+$reason; }transcript $scrub_state" ;;
+  esac
+  if [ -z "$reason" ]; then verdict=PASS; else verdict=FAIL; fi
+
+  local docs_dirty=false
+  [ -z "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ] || docs_dirty=true
+  jq -n \
+    --arg agent "$AGENT" --arg cli "$CLI_VERSION" --arg model "$MODEL" \
+    --arg docs_url "$DOCS_URL" --arg docs_commit "$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)" \
+    --argjson docs_dirty "$docs_dirty" \
+    --arg gaia_version "$GAIA_VERSION" --arg gaia_source "$BINARY_SOURCE" \
+    --arg freeze_state "$FREEZE_STATE" \
+    --arg started "$START_TS" --arg agent_started "$AGENT_START_TS" --arg agent_ended "$AGENT_END_TS" --arg ended "$END_TS" \
+    --argjson agent_exit "$agent_rc" --argjson check_exit "$check_rc" \
+    --arg skill "$([ "$AGENT" = claude ] && echo installed || echo none)" \
+    --arg transcript "$scrub_state" --argjson redactions "$redacted" \
+    --arg verdict "$verdict" --arg reason "$reason" \
+    --argjson freeze "$(jq -Rn '[inputs | capture("^(?<sha256>[0-9a-f]+)  (?<path>.+)$")]' < "$HERE/FREEZE")" \
+    '{agent:$agent, agent_cli_version:$cli, model:$model, docs_url:$docs_url,
+      docs_commit:$docs_commit, docs_worktree_dirty:$docs_dirty,
+      gaia_version:$gaia_version, gaia_binary:$gaia_source, skill:$skill,
+      freeze_state:$freeze_state, freeze:$freeze,
+      started:$started, agent_started:$agent_started, agent_ended:$agent_ended, ended:$ended,
+      agent_exit:$agent_exit, check_exit:$check_exit,
+      transcript:$transcript, redactions:$redactions,
+      verdict:$verdict, reason:$reason}' > "$evid/meta.json"
+
+  log "--- checker output ---"
+  cat "$evid/check.txt"
+  log "--- evidence: $evid ---"
+  if [ "$verdict" = "PASS" ]; then
+    log "HARNESS PASS $AGENT"
+    exit 0
+  fi
+  log "HARNESS FAIL $AGENT: $reason"
+  exit 1
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
