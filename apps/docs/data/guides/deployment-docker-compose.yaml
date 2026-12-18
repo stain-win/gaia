@@ -1,0 +1,22 @@
+# Run spec for the Docker Compose deployment guide (DOCS-04): scripts/run-guide.mjs
+# executes every sh block of `source` in an empty sandbox and passes only when the
+# last block's output contains the text block that follows it.
+#
+# The teardown removes only the run's own Compose project: the runner sets a
+# unique COMPOSE_PROJECT_NAME for the whole run, which Compose prefers to the
+# file's top-level `name:`, so a developer's own gaia-hero project is never touched.
+#
+# `assets` maps each file the page writes through a heredoc to the repository file
+# it must equal byte for byte (test/heredoc-assets.test.mjs).
+source: content/deployment/docker-compose.md
+env: dir
+after: []
+teardown: cd ~/gaia-compose && docker compose down -v --remove-orphans
+timeout_seconds: 900
+assets:
+  ~/gaia-compose/compose.yaml: deploy/docker/compose.yaml
+  ~/gaia-compose/Dockerfile.gaia: deploy/docker/Dockerfile.gaia
+  ~/gaia-compose/seed/policy.json: deploy/docker/seed/policy.json
+  ~/gaia-compose/app/main.go: deploy/docker/app/main.go
+  ~/gaia-compose/app/go.mod: deploy/docker/app/go.mod
+  ~/gaia-compose/app/Dockerfile: deploy/docker/app/Dockerfile
