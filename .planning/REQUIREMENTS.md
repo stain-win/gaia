@@ -45,7 +45,7 @@ Code changes in `apps/gaia/`, not documentation. These are the four places an un
 - [x] **AGENT-01**: Every docs page has a flat-markdown sibling generated from the same source, so an agent fetching a URL gets clean content
 - [x] **AGENT-02**: `llms.txt` is published at the docs root and generated at build time from the same source as the site
 - [x] **AGENT-03**: URL scheme is locked and redirects are in place, so a doc URL hardcoded in a skill keeps resolving after pages move
-- [ ] **AGENT-04**: The `consuming-gaia-secrets` skill is updated to teach the post-fix onboarding path, not the current friction-laden one
+- [x] **AGENT-04**: The `consuming-gaia-secrets` skill is updated to teach the post-fix onboarding path, not the current friction-laden one
 - [ ] **AGENT-05**: A skill exists for each shipped reference integration
 - [ ] **AGENT-06**: An MCP usage skill exists covering server registration, the permission model, and confirmation-gate behavior
 - [ ] **AGENT-07**: Skills carry an explicit version, and breaking changes require a version bump
@@ -142,7 +142,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | AGENT-01 | Phase 2 | Complete |
 | AGENT-02 | Phase 2 | Complete |
 | AGENT-03 | Phase 2 | Complete |
-| AGENT-04 | Phase 3 | Pending |
+| AGENT-04 | Phase 3 | Complete |
 | AGENT-05 | Phase 4 | Pending |
 | AGENT-06 | Phase 8 | Pending |
 | AGENT-07 | Phase 5 | Pending |
