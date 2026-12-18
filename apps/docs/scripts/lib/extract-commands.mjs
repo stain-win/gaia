@@ -13,6 +13,7 @@
 //   line 2   # Requires: <items>              the prerequisites, restated
 //   line 3   # step: download key=path ...    optional; the block the runner
 //                                             replaces with a built binary
+import path from 'node:path'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -24,12 +25,15 @@ const COMMAND_NAME = /^[a-z][a-z0-9-]*$/
 const SPEC_NAME = /^[a-z0-9-]+$/
 
 // Keys a `# step: download` line may carry. `gaia` is the binary the runner
-// copies in; `ansible` is the repository's deploy/ansible tree (Plan 12).
-// Plan 16 adds `gaia-linux`.
-const DOWNLOAD_KEYS = ['gaia', 'ansible']
+// copies in; `gaia-linux` is the Linux binary a Docker-based guide copies into
+// a container image build context; `ansible` is the repository's deploy/ansible
+// tree (Plan 12).
+const DOWNLOAD_KEYS = ['gaia', 'gaia-linux', 'ansible']
 
-// Spec keys. Plan 11 adds `systemd` to ENV_VALUES; Plan 16 adds `assets`.
+// Spec keys. Every key of SPEC_KEYS is required; `assets` is optional. Plan 11
+// adds `systemd` to ENV_VALUES.
 const SPEC_KEYS = ['source', 'env', 'after', 'teardown', 'timeout_seconds']
+const OPTIONAL_SPEC_KEYS = ['assets']
 const ENV_VALUES = ['dir']
 
 /**
@@ -97,11 +101,11 @@ export function parseRequires(line) {
 }
 
 /**
- * `# step: download key=path [key=path]` -> `{ gaia?, ansible? }`. Any other
+ * `# step: download key=path [key=path]` -> `{ gaia?, 'gaia-linux'?, ansible? }`. Any other
  * key, a missing `=`, or a line that is not a download step throws.
  *
  * @param {string} line
- * @returns {{gaia?: string, ansible?: string}}
+ * @returns {{gaia?: string, 'gaia-linux'?: string, ansible?: string}}
  */
 export function parseDownload(line) {
   const m = /^# step: download(?:\s+(.*))?$/.exec(line)
@@ -190,8 +194,9 @@ export function validateSpec(obj, name) {
     throw new Error(`spec ${name}: must be a mapping of keys to values`)
   }
   for (const key of Object.keys(obj)) {
-    if (!SPEC_KEYS.includes(key)) {
-      throw new Error(`spec ${name}: unknown key ${JSON.stringify(key)} (allowed: ${SPEC_KEYS.join(', ')})`)
+    if (!SPEC_KEYS.includes(key) && !OPTIONAL_SPEC_KEYS.includes(key)) {
+      const allowed = [...SPEC_KEYS, ...OPTIONAL_SPEC_KEYS].join(', ')
+      throw new Error(`spec ${name}: unknown key ${JSON.stringify(key)} (allowed: ${allowed})`)
     }
   }
   for (const key of SPEC_KEYS) {
@@ -210,5 +215,69 @@ export function validateSpec(obj, name) {
   if (!Number.isInteger(obj.timeout_seconds) || obj.timeout_seconds <= 0) {
     throw new Error(`spec ${name}: timeout_seconds must be a positive integer`)
   }
+  if ('assets' in obj) validateAssets(obj.assets, name)
   return obj
+}
+
+/**
+ * `assets`: a map from a sandbox heredoc target (`~/...` or `/...`) to the
+ * repository file the heredoc must equal (a relative path with no `..`).
+ */
+function validateAssets(assets, name) {
+  if (assets === null || typeof assets !== 'object' || Array.isArray(assets)) {
+    throw new Error(`spec ${name}: assets must be a mapping from a sandbox target to a repository file`)
+  }
+  for (const [target, repoPath] of Object.entries(assets)) {
+    if (!target.startsWith('~/') && !target.startsWith('/')) {
+      throw new Error(`spec ${name}: assets key ${JSON.stringify(target)} must start with ~/ or /`)
+    }
+    if (
+      typeof repoPath !== 'string' ||
+      repoPath === '' ||
+      repoPath.startsWith('/') ||
+      repoPath.split('/').includes('..')
+    ) {
+      throw new Error(
+        `spec ${name}: assets value for ${JSON.stringify(target)} must be a repository-relative path without ..`
+      )
+    }
+  }
+}
+
+const HEREDOC_LINE = /^cat\s*>\s*("[^"]+"|'[^']+'|\S+)\s+<<'([A-Za-z_][A-Za-z0-9_]*)'\s*$/
+
+/** A heredoc target as a sandbox path: `~/...` or absolute, normalised, resolved against the `cd` line. */
+function heredocTarget(raw, cdDir) {
+  const unquoted = raw.replace(/^["']|["']$/g, '').replace(/^\$\{?HOME\}?(?=\/|$)/, '~')
+  const joined = unquoted.startsWith('~') || unquoted.startsWith('/') ? unquoted : `${cdDir}/${unquoted}`
+  return path.posix.normalize(joined)
+}
+
+/**
+ * Every `cat > <target> <<'EOF'` heredoc of one block (the quoted-delimiter form
+ * only, so the payload is literal). `target` is `~/...` or absolute, resolved
+ * against the block's `cd` line; `payload` is byte-exact, including the final
+ * newline (an empty heredoc has the empty payload). A heredoc that is never
+ * closed throws.
+ *
+ * @param {{file: string, line: number, code: string}} block
+ * @returns {{target: string, payload: string}[]}
+ */
+export function heredocPayloads(block) {
+  const lines = block.code.split('\n')
+  const cd = CD_LINE.test(lines[0] ?? '') ? lines[0].slice('cd '.length) : '~'
+  const cdDir = cd.replace(/^\$\{?HOME\}?(?=\/|$)/, '~')
+  const out = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = HEREDOC_LINE.exec(lines[i])
+    if (!m) continue
+    const end = lines.indexOf(m[2], i + 1)
+    if (end === -1) {
+      throw new Error(`${block.file}:${block.line}: the heredoc that writes ${m[1]} is never closed (no line ${m[2]})`)
+    }
+    const body = lines.slice(i + 1, end)
+    out.push({ target: heredocTarget(m[1], cdDir), payload: body.map((l) => `${l}\n`).join('') })
+    i = end
+  }
+  return out
 }

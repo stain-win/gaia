@@ -1,6 +1,6 @@
 // Guide runner (D-10, D-11, DOCS-02): the page is the test script.
 //
-//   node scripts/run-guide.mjs <spec> --binary <path> [--keep] [--no-substitute]
+//   node scripts/run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--keep] [--no-substitute]
 //   node scripts/run-guide.mjs --list --json
 //
 // A spec (data/guides/<spec>.yaml) names a Markdown page. The runner executes
@@ -10,7 +10,14 @@
 // `text` block that follows it. The one block not run verbatim is the one
 // marked `# step: download gaia=<path>`: the runner places the `--binary` file
 // at that path instead, so the page is exercised against a binary built from
-// the current commit (D-11). `--no-substitute` runs the download block too.
+// the current commit (D-11). A `gaia-linux=<path>` marker is replaced the same
+// way with the Linux binary (`--linux-binary`, which defaults to `--binary` on a
+// Linux host), for guides that build or run Linux containers. `--no-substitute`
+// runs the download blocks too.
+//
+// Every run's child environment carries a unique COMPOSE_PROJECT_NAME, which
+// Compose prefers to a file's top-level `name:`, so a spec's teardown can only
+// stop or remove the run's own Compose project.
 //
 // Specs listed under `after:` run first, in the same sandbox, so a guide can
 // build on a finished one. Every `teardown` in the chain always runs, then
@@ -19,6 +26,7 @@
 // `FAIL <spec>: <reason>`; the exit code is 0 only on PASS. Importing this
 // module runs nothing; the run starts only when the file is the entry point.
 import { spawn, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,6 +50,26 @@ const TERM_GRACE_MS = 5000
 const TEARDOWN_BUDGET_MS = 120_000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * The Linux binary a `gaia-linux` download marker is replaced with: the explicit
+ * `--linux-binary`, else `--binary` when the host is Linux, else nothing.
+ */
+export function resolveLinuxBinary({ platform, binary, linuxBinary }) {
+  if (linuxBinary) return linuxBinary
+  return platform === 'linux' ? binary : undefined
+}
+
+/**
+ * The environment of every block and teardown of one run: the parent's, with
+ * `HOME` the sandbox, `DOCKER_CONFIG` kept on the real home's Docker settings
+ * unless already set, and a `COMPOSE_PROJECT_NAME` unique to the run.
+ */
+export function guideEnv(parentEnv, { sandbox, spec, realHome, suffix }) {
+  const env = { ...parentEnv, HOME: sandbox, COMPOSE_PROJECT_NAME: `gaia-guide-${spec}-${suffix}` }
+  if (!parentEnv.DOCKER_CONFIG) env.DOCKER_CONFIG = path.join(realHome, '.docker')
+  return env
+}
 
 /** Spec names in the guides directory, sorted. */
 export async function listSpecs(guidesDir = GUIDES_DIR) {
@@ -220,7 +248,10 @@ const tail = (output) =>
  * a line per block as it goes. Everything it starts is stopped and removed
  * before it returns.
  */
-export async function runGuide(specName, { binary, keep = false, noSubstitute = false, log = console.log, guidesDir = GUIDES_DIR } = {}) {
+export async function runGuide(
+  specName,
+  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, log = console.log, guidesDir = GUIDES_DIR } = {}
+) {
   let chain
   try {
     chain = await resolveChain(specName, guidesDir)
@@ -253,15 +284,29 @@ export async function runGuide(specName, { binary, keep = false, noSubstitute = 
   }
   if (problems.length > 0) return { ok: false, reason: problems.join('; ') }
 
-  const needsBinary = !noSubstitute && plan.some(({ block }) => /^# step: download /m.test(block.code))
-  if (needsBinary) {
+  const downloads = noSubstitute
+    ? []
+    : plan.flatMap(({ block }) => {
+        const stepLine = block.code.split('\n')[2]
+        return stepLine && /^# step: download /.test(stepLine) ? [parseDownload(stepLine)] : []
+      })
+  const linux = resolveLinuxBinary({ platform, binary, linuxBinary })
+  if (downloads.some((d) => d.gaia)) {
     if (!binary) return { ok: false, reason: '--binary <path> is required: the page has a download step' }
     if (!(await exists(binary))) return { ok: false, reason: `--binary ${binary} does not exist` }
   }
+  if (downloads.some((d) => d['gaia-linux'])) {
+    if (!linux) return { ok: false, reason: 'page needs a Linux binary; pass --linux-binary' }
+    if (!(await exists(linux))) return { ok: false, reason: `--linux-binary ${linux} does not exist` }
+  }
 
   const sandbox = await mkdtemp(path.join(os.tmpdir(), SANDBOX_PREFIX))
-  const env = { ...process.env, HOME: sandbox }
-  if (!process.env.DOCKER_CONFIG) env.DOCKER_CONFIG = path.join(os.homedir(), '.docker')
+  const env = guideEnv(process.env, {
+    sandbox,
+    spec: specName,
+    realHome: os.homedir(),
+    suffix: randomBytes(4).toString('hex')
+  })
   const groups = new Set()
   const budgetMs = chain[chain.length - 1].spec.timeout_seconds * 1000
   const deadline = Date.now() + budgetMs
@@ -307,6 +352,13 @@ export async function runGuide(specName, { binary, keep = false, noSubstitute = 
           await chmod(dest, 0o755)
           log(`run-guide: download step replaced: ${path.basename(binary)} -> ${path.relative(sandbox, dest)}`)
         }
+        if (dl['gaia-linux']) {
+          const dest = path.resolve(cwd, expandHome(dl['gaia-linux'], sandbox))
+          await mkdir(path.dirname(dest), { recursive: true })
+          await copyFile(linux, dest)
+          await chmod(dest, 0o755)
+          log(`run-guide: download step replaced: ${path.basename(linux)} -> ${path.relative(sandbox, dest)}`)
+        }
         if (dl.ansible) {
           const dest = path.resolve(cwd, expandHome(dl.ansible, sandbox))
           await cp(path.join(REPO_ROOT, 'deploy', 'ansible'), dest, { recursive: true })
@@ -350,11 +402,13 @@ export async function runGuide(specName, { binary, keep = false, noSubstitute = 
 }
 
 function parseArgs(argv) {
-  const opts = { spec: undefined, binary: undefined, specsDir: undefined, keep: false, noSubstitute: false, list: false, json: false }
+  const opts = { spec: undefined, binary: undefined, linuxBinary: undefined, specsDir: undefined, keep: false, noSubstitute: false, list: false, json: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--binary') opts.binary = argv[++i]
     else if (a.startsWith('--binary=')) opts.binary = a.slice('--binary='.length)
+    else if (a === '--linux-binary') opts.linuxBinary = argv[++i]
+    else if (a.startsWith('--linux-binary=')) opts.linuxBinary = a.slice('--linux-binary='.length)
     else if (a === '--specs-dir') opts.specsDir = argv[++i]
     else if (a.startsWith('--specs-dir=')) opts.specsDir = a.slice('--specs-dir='.length)
     else if (a === '--keep') opts.keep = true
@@ -369,7 +423,7 @@ function parseArgs(argv) {
 }
 
 const USAGE =
-  'usage: run-guide.mjs <spec> --binary <path> [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       (--specs-dir <dir> reads specs from <dir>; tests only)'
+  'usage: run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       (--specs-dir <dir> reads specs from <dir>; tests only)'
 
 async function main() {
   let opts
@@ -393,7 +447,14 @@ async function main() {
     process.exit(2)
   }
   const binary = opts.binary ? path.resolve(opts.binary) : undefined
-  const { ok, reason } = await runGuide(opts.spec, { binary, keep: opts.keep, noSubstitute: opts.noSubstitute, guidesDir })
+  const linuxBinary = opts.linuxBinary ? path.resolve(opts.linuxBinary) : undefined
+  const { ok, reason } = await runGuide(opts.spec, {
+    binary,
+    linuxBinary,
+    keep: opts.keep,
+    noSubstitute: opts.noSubstitute,
+    guidesDir
+  })
   console.log(ok ? `PASS ${opts.spec}` : `FAIL ${opts.spec}: ${reason}`)
   process.exit(ok ? 0 : 1)
 }
