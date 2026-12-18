@@ -23,8 +23,13 @@
 # tokens.
 #
 # Environment (names only; values are never echoed):
-#   ANTHROPIC_API_KEY          Claude authentication
-#   CODEX_API_KEY / OPENAI_API_KEY  Codex authentication (record which one works)
+#   ANTHROPIC_API_KEY          Claude authentication: an API key, or
+#   CLAUDE_CODE_OAUTH_TOKEN    the subscription token from `claude setup-token`
+#                              (the user runs that themselves; bare mode needs the API key)
+#   CODEX_API_KEY / OPENAI_API_KEY  Codex authentication by API key, or
+#   GAIA_HARNESS_CODEX_AUTH=chatgpt  use the caller's ChatGPT login: the wrapper
+#                              copies auth.json into the sandbox for the run (see
+#                              agents/codex.sh for what that exposes)
 #   GAIA_HARNESS_CLAUDE_MODEL  Claude model to pin
 #   GAIA_HARNESS_CODEX_MODEL   Codex model to pin
 #   GAIA_HARNESS_MAX_USD       Claude spend cap (default 10)
@@ -79,8 +84,12 @@ case "$WORK/" in
 esac
 
 DOCS_STARTED=0
+# Token strings used by the leak scan. It is key material, so it lives only in
+# the working area, is created mode 0600, and is deleted on exit.
+KEY_PATTERNS="$WORK/key-patterns.tmp"
 cleanup() {
   local rc=$?
+  rm -f "$KEY_PATTERNS"
   if [ "$DOCS_STARTED" = "1" ]; then
     make -C "$REPO_ROOT" docs-down >/dev/null 2>&1 || echo "spike.sh: warning: make docs-down failed" >&2
   fi
@@ -95,6 +104,8 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 PROMPT_FILE="$WORK/probe-prompt.md"
 cat >"$PROMPT_FILE" <<EOF
@@ -133,8 +144,8 @@ if [ "$DRY_RUN" = "1" ]; then
   echo "working area:    $WORK   (outside the repository; removed after the dry run)"
   echo "probe prompt:    $PROMPT_FILE"
   echo "environment variable names read from the caller (values are never printed):"
-  echo "  ANTHROPIC_API_KEY  CODEX_API_KEY  OPENAI_API_KEY"
-  echo "  GAIA_HARNESS_CLAUDE_MODEL  GAIA_HARNESS_CODEX_MODEL  GAIA_HARNESS_MAX_USD  GAIA_HARNESS_CLAUDE_BARE  DOCS_PORT"
+  echo "  ANTHROPIC_API_KEY  CLAUDE_CODE_OAUTH_TOKEN  CODEX_API_KEY  OPENAI_API_KEY"
+  echo "  GAIA_HARNESS_CLAUDE_MODEL  GAIA_HARNESS_CODEX_MODEL  GAIA_HARNESS_MAX_USD  GAIA_HARNESS_CLAUDE_BARE  GAIA_HARNESS_CODEX_AUTH  DOCS_PORT"
   echo
   for a in "${agents[@]}"; do
     mkdir -p "$WORK/sandbox-$a"
@@ -149,8 +160,8 @@ fi
 
 have_auth() {
   case "$1" in
-    claude) [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${GAIA_HARNESS_CLAUDE_MODEL:-}" ] ;;
-    codex) { [ -n "${CODEX_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ]; } && [ -n "${GAIA_HARNESS_CODEX_MODEL:-}" ] ;;
+    claude) { [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; } && [ -n "${GAIA_HARNESS_CLAUDE_MODEL:-}" ] ;;
+    codex) { [ -n "${CODEX_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ]; } && [ -n "${GAIA_HARNESS_CODEX_MODEL:-}" ] ;;
   esac
 }
 
@@ -176,22 +187,63 @@ fi
 # expected line appear escaped there.
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
-# key_leak <file>: succeeds (and says nothing about the value) when the file
-# holds a key-shaped string or a literal copy of a key from the environment.
+# build_key_patterns: collect every credential this run can expose into
+# $KEY_PATTERNS (one literal per line, mode 0600): the API keys and the
+# subscription token from the environment, and, on the ChatGPT-login path, every
+# string value of 20+ characters in the caller's Codex auth.json (its tokens).
+# Nothing is printed. It fails (so the run does not start) when the auth file
+# cannot be parsed, because an unscanned transcript is not acceptable.
+build_key_patterns() {
+  local v codex_auth
+  ( umask 077; : >"$KEY_PATTERNS" )
+  for v in "${ANTHROPIC_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${CODEX_API_KEY:-}" "${OPENAI_API_KEY:-}"; do
+    [ -n "$v" ] || continue
+    printf '%s\n' "$v" >>"$KEY_PATTERNS"
+  done
+  if [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ] && [ "$ONLY_AGENT" != "claude" ]; then
+    codex_auth="${CODEX_HOME:-$HOME/.codex}/auth.json"
+    python3 -I -c '
+import json, sys
+def walk(o):
+    if isinstance(o, dict):
+        for v in o.values():
+            yield from walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from walk(v)
+    elif isinstance(o, str) and len(o) >= 20 and "\n" not in o:
+        yield o
+with open(sys.argv[1]) as fh:
+    data = json.load(fh)
+for s in walk(data):
+    print(s)
+' "$codex_auth" >>"$KEY_PATTERNS" 2>/dev/null || return 1
+  fi
+  return 0
+}
+
+# key_leak <file>: succeeds (and says nothing about what matched) when the file
+# holds a key-shaped string, a JWT-shaped string, or a literal copy of any
+# credential collected by build_key_patterns.
 key_leak() {
-  local f="$1" v
+  local f="$1"
   [ -f "$f" ] || return 1
   if grep -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f"; then
     return 0
   fi
-  for v in "${ANTHROPIC_API_KEY:-}" "${CODEX_API_KEY:-}" "${OPENAI_API_KEY:-}"; do
-    [ -n "$v" ] || continue
-    if grep -F -q -f <(printf '%s\n' "$v") "$f"; then
-      return 0
-    fi
-  done
+  if grep -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f"; then
+    return 0
+  fi
+  if [ -s "$KEY_PATTERNS" ] && grep -F -q -f "$KEY_PATTERNS" "$f"; then
+    return 0
+  fi
   return 1
 }
+
+if ! build_key_patterns; then
+  echo "spike.sh: could not read the Codex login to build the leak scan (needs python3 and a readable auth.json); refusing to run unscanned" >&2
+  exit 1
+fi
 
 declare -a rows=()
 status=0
@@ -200,6 +252,12 @@ codex_version=$(codex --version 2>/dev/null | head -n 1 || true)
 
 for a in "${agents[@]}"; do
   t=$(transcript_for "$a")
+  # Bare mode cannot use the subscription token (the CLI help says bare-mode auth
+  # is strictly ANTHROPIC_API_KEY or apiKeyHelper). An explicit skip, not a failure.
+  if [ "$a" = "claude" ] && [ "${GAIA_HARNESS_CLAUDE_BARE:-0}" = "1" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+    rows+=("$a|skipped|-|-|-|skipped: bare mode needs an API key")
+    continue
+  fi
   if ! have_auth "$a"; then
     rows+=("$a|skipped|-|-|-|credentials or model not set in the environment")
     status=1
@@ -255,7 +313,7 @@ echo "probe (c) answers (verbatim from the transcripts):"
 for a in "${agents[@]}"; do
   t=$(transcript_for "$a")
   if [ -s "$t" ]; then
-    ans=$(grep -o -E 'PROBE_C=[^"]{0,400}' "$t" | tail -n 1 || true)
+    ans=$(grep -o -E 'PROBE_C=[^"]{0,250}' "$t" | tail -n 1 || true)
     echo "  $a: ${ans:-<no PROBE_C line found>}"
   else
     echo "  $a: <no transcript>"

@@ -30,15 +30,31 @@
 # the Docker CLI plugins directory (compose, buildx) is linked into the
 # throwaway HOME so `docker compose` keeps working; it holds executables only.
 #
-# Authentication comes only from ANTHROPIC_API_KEY in the calling environment.
-# No key value is ever printed or written by this script. Whether the CLI
-# accepts that key under the throwaway HOME and config directory is measured by
+# Authentication comes only from the calling environment, one of:
+#   ANTHROPIC_API_KEY        an Anthropic API key, or
+#   CLAUDE_CODE_OAUTH_TOKEN  the long-lived subscription token printed by
+#                            `claude setup-token` (requires a Claude subscription;
+#                            the user runs that command themselves). The variable
+#                            name is present in the installed binary but is not
+#                            listed in `claude --help`; the spike confirms it works.
+# If both are set the API key is used. Only the variable in use is passed to the
+# agent. No value is ever printed or written by this script. Whether the CLI
+# accepts either under the throwaway HOME and config directory is measured by
 # the spike, not assumed.
+#
+# --bare (GAIA_HARNESS_CLAUDE_BARE=1) cannot use the subscription token: the
+# CLI's own help says bare-mode Anthropic auth is strictly ANTHROPIC_API_KEY or
+# apiKeyHelper, and that OAuth and keychain are never read. A bare run therefore
+# requires ANTHROPIC_API_KEY and refuses to start without it.
+#
+# On the subscription path the token is in the agent's environment for the whole
+# run, and the agent runs with bypass permissions, so it can read it. Use a token
+# you can revoke, and treat the transcript as sensitive until scanned.
 #
 # Environment:
 #   GAIA_HARNESS_CLAUDE_MODEL  model to pin (required)
 #   GAIA_HARNESS_MAX_USD       spend cap passed to --max-budget-usd (default 10)
-#   GAIA_HARNESS_CLAUDE_BARE   set to 1 to add --bare (the spike decides)
+#   GAIA_HARNESS_CLAUDE_BARE   set to 1 to add --bare (needs ANTHROPIC_API_KEY)
 #   GAIA_HARNESS_DRY_RUN       set to 1 to print the command and exit 0
 #   DOCKER_HOST                optional; used as-is when already set
 #
@@ -125,7 +141,28 @@ if [ "$DRY_RUN" = "1" ]; then
   MODEL="${GAIA_HARNESS_CLAUDE_MODEL:-<GAIA_HARNESS_CLAUDE_MODEL>}"
 else
   MODEL="${GAIA_HARNESS_CLAUDE_MODEL:?GAIA_HARNESS_CLAUDE_MODEL must name the model to pin}"
-  : "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY must be set in the calling environment}"
+fi
+
+# Pick the credential. Only its variable name is ever used in messages.
+AUTH_SOURCE=none
+AUTH_VAR=""
+if [ "${GAIA_HARNESS_CLAUDE_BARE:-0}" = "1" ]; then
+  if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+    AUTH_SOURCE="API key (ANTHROPIC_API_KEY)"
+    AUTH_VAR=ANTHROPIC_API_KEY
+  fi
+elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  AUTH_SOURCE="API key (ANTHROPIC_API_KEY)"
+  AUTH_VAR=ANTHROPIC_API_KEY
+elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  AUTH_SOURCE="subscription token (CLAUDE_CODE_OAUTH_TOKEN)"
+  AUTH_VAR=CLAUDE_CODE_OAUTH_TOKEN
+fi
+if [ "$DRY_RUN" != "1" ] && [ -z "$AUTH_VAR" ]; then
+  if [ "${GAIA_HARNESS_CLAUDE_BARE:-0}" = "1" ]; then
+    die "bare mode needs ANTHROPIC_API_KEY; a subscription token cannot authenticate --bare"
+  fi
+  die "no Claude credential: set ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (the token from 'claude setup-token')"
 fi
 MAX_USD="${GAIA_HARNESS_MAX_USD:-10}"
 
@@ -153,8 +190,15 @@ if [ "$DRY_RUN" = "1" ]; then
   else
     echo "  DOCKER_HOST=<none resolved; the agent gets no Docker endpoint>"
   fi
-  echo "  auth env (name only): ANTHROPIC_API_KEY"
-  echo "  environment:         allow-list only (PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY ANTHROPIC_API_KEY), plus the HOME, CLAUDE_CONFIG_DIR and DOCKER_HOST above"
+  if [ -n "$AUTH_VAR" ]; then
+    echo "  auth source:         $AUTH_SOURCE (value never printed)"
+  elif [ "${GAIA_HARNESS_CLAUDE_BARE:-0}" = "1" ]; then
+    echo "  auth source:         none set; --bare needs ANTHROPIC_API_KEY (a subscription token cannot authenticate bare mode)"
+  else
+    echo "  auth source:         none set; needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from 'claude setup-token')"
+  fi
+  echo "  note:                the credential is in the agent's environment for the whole run and the agent can read it"
+  echo "  environment:         allow-list only (PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY, plus the one auth variable above), plus the HOME, CLAUDE_CONFIG_DIR and DOCKER_HOST above"
   printf '  command:             claude -p "$(cat %s)"' "$PROMPT_FILE"
   printf ' %q' "${CLAUDE_ARGS[@]}"
   printf '\n  stdout -> %s\n  stderr -> %s.stderr\n' "$TRANSCRIPT" "$TRANSCRIPT"
@@ -184,7 +228,7 @@ rc=0
   # Drop every exported variable that is not on the allow-list.
   # HOME, DOCKER_HOST, DOCKER_CONTEXT and DOCKER_CONFIG are not on the list: the
   # first two are set explicitly below, the others would point into the real HOME.
-  allowed=" PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy ANTHROPIC_API_KEY "
+  allowed=" PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy $AUTH_VAR "
   for name in $(compgen -e); do
     case "$allowed" in
       *" $name "*) ;;
