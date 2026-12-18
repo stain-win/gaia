@@ -6,6 +6,7 @@
 /concepts
 /deployment
 /deployment/docker-compose
+/deployment/systemd
 /quickstart
 /reference
 /reference/cli

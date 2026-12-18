@@ -1,4 +1,5 @@
 export default {
   index: 'Overview',
-  'docker-compose': 'Docker Compose'
+  'docker-compose': 'Docker Compose',
+  systemd: 'systemd'
 }

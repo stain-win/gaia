@@ -11,4 +11,6 @@ Every guide ends the same way: the daemon is unlocked from a passphrase file, so
 
 - [Docker Compose](/deployment/docker-compose): choose this when you want the whole stack, daemon, client registration and a sample service, from one `docker compose up`, and Docker is already on the machine. It is the fastest path from nothing to a working deployment.
 
-Guides for systemd and Ansible follow, for running the daemon directly on a Linux host.
+- [systemd](/deployment/systemd): choose this for a single Linux host without Docker. The daemon runs as an ordinary system service under its own account, a unit starts it at boot and a passphrase file unlocks it with no human involved.
+
+A guide for Ansible follows, for applying the same deployment to several hosts.
