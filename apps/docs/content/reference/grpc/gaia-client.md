@@ -24,9 +24,9 @@ Source: `proto/gaia-client.proto`
 
 GetSecret returns the plaintext value of one secret.
 
-Requires the daemon to be unlocked. The request names the secret by namespace and id. The daemon resolves the namespace to its owner (the registered client of that name, or the reserved "common" namespace) and then checks the caller's policy for read access on the path "\<owner\>/\<namespace\>/\<id\>". A client created with the default policy can read "common/\*" and "\<client name\>/\*".
+Requires the daemon to be unlocked. The request names the secret by namespace and id. The daemon resolves the namespace to its owner in this order: the caller's own namespace of that name, then the reserved "common" namespace, then the legacy rule of a registered client whose name equals the namespace; when none of these matches, the namespace is read as the caller's own path. It then checks the caller's policy for read access on the path "\<owner\>/\<namespace\>/\<id\>". For example, the client "my-app" reading the secret "database\_url" in its namespace "production" is checked as "my-app/production/database\_url". A client created with the default policy can read "common/\*" and "\<client name\>/\*".
 
-Failures: FAILED\_PRECONDITION when the daemon is locked; NOT\_FOUND when the secret does not exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or inactive caller, a namespace with no owner, and a policy denial are currently all reported as INTERNAL with the message "internal server error".
+Failures: FAILED\_PRECONDITION when the daemon is locked; PERMISSION\_DENIED when the policy does not allow the read, including for a namespace that has no owner; NOT\_FOUND when the caller is permitted to read the path but the secret does not exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or inactive caller is still reported as INTERNAL with the message "internal server error".
 
 - Request: `GetSecretRequest`
 - Response: `Secret`
