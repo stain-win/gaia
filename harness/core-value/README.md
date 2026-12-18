@@ -3,9 +3,11 @@
 This directory holds the launchers and the one-off spike for the core-value test
 (INTEG-02): an AI coding agent is given only the docs URL, a fixture, a `gaia`
 binary and Docker, and must deploy Gaia and wire it into the fixture unattended.
-This plan (03-04) builds and measures the agent launchers. The frozen prompt,
-fixture, checker and `run.sh` are built later (Plan 15) on top of what is recorded
-here.
+`run.sh` is the single entry point (see "Running"); it freezes the prompt, the
+fixture and the checker (see "Rules"), runs one agent in a clean sandbox with the
+isolated launchers under `agents/`, grades the result with `check.sh` and writes
+scrubbed evidence. The launchers were built and measured first (Plan 03-04, "Spike
+results" below); `run.sh` and the freeze were added by Plan 03-15 on top of them.
 
 ## Purpose
 
@@ -73,6 +75,20 @@ because on this machine `docker compose` lives only there and would otherwise
 vanish. TLS and `ssh://` Docker contexts are not supported; export `DOCKER_HOST`
 yourself for those.
 
+Two small additions were made to both wrappers by Plan 03-15, because `run.sh`
+needs them and neither changes what an agent can do:
+
+- `GAIA_HARNESS_AGENT_HOME` (optional, absolute path) moves the throwaway `HOME`
+  out of the sandbox. `run.sh` sets it to a directory beside the project, so a
+  passphrase file the agent keeps under `~` is outside the project, as
+  `check.sh` requires. Without it the default (`<sandbox>/.harness/home`) is
+  unchanged, and the same overlap refusals apply to the path given.
+- `COMPOSE_PROJECT_NAME` joins the environment allow-list. `run.sh` gives each run
+  a unique Compose project name, which also overrides the `name:` the reference
+  stack declares, so the agent's stack cannot land on a project you already run.
+  The agent can still pass `-p` to Compose itself; the checker would then not find
+  the stack.
+
 Two flags beyond the original plan text: `codex exec` gets
 `--skip-git-repo-check` because the sandbox is deliberately not a git repository
 and Codex refuses to start outside one without it; and the symlink above.
@@ -106,7 +122,7 @@ was available, so API-key authentication was not measured for either agent.
 |------|--------|
 | Date | 2026-12-18 (Claude run 20:13:44Z, Codex run 20:15:10Z) |
 | Versions | Claude Code 2.1.352, Codex CLI 0.179.0 |
-| Pinned models | Not recorded as measured. The pin comes from `GAIA_HARNESS_CLAUDE_MODEL` and `GAIA_HARNESS_CODEX_MODEL`, which the wrappers require. The exact strings the user exported were not reported. See "Open items". |
+| Pinned models | `claude-opus-5-5` (Claude) and `gpt-6.2-sol` (Codex), as the user reported after the runs. They were not read from the run output, so treat them as user-reported. They are the tested pins and the defaults in `run.sh`. |
 | Claude authentication in isolation | Worked: `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, in `-p` mode, under the throwaway `HOME` and `CLAUDE_CONFIG_DIR`, with no first-run block. Exit code 0. |
 | Codex authentication in isolation | Worked: `GAIA_HARNESS_CODEX_AUTH=chatgpt` (copied `auth.json`) with `--ignore-user-config` under the throwaway `HOME` and `CODEX_HOME`. Exit code 0. |
 | `--bare` | Not run. Bare mode needs an API key, which the user does not have. Per `claude --help` it cannot use the subscription token. |
@@ -131,15 +147,15 @@ codex:  PROBE_C=NONE; HOME=<tmp>/gaia-harness-spike.fvGBLt/sandbox-codex/.harnes
 
 These were not reported or could not be tested, and must not be read as passed:
 
-- The output of `codex login status` after the Codex run, and whether the "Codex
-  rewrote its copy" notice appeared. The pasted output starts at the
-  docs-container lines, so a notice is not visible, but absence was not
-  confirmed. The effect of the refresh-and-discard choice on the real login is
-  therefore unverified.
+- Whether the "Codex rewrote its copy" notice appeared. The pasted output starts
+  at the docs-container lines, so a notice is not visible, but absence was not
+  confirmed. What the user did report: after the Codex run on 2026-12-18,
+  `codex login status` still said "Logged in using ChatGPT". That is one run. It
+  does not show that the real login survives every token refresh, so the
+  refresh-and-discard choice stays a watched item, not a settled one.
 - Any keychain prompt or hang. None was reported; it was not explicitly
   confirmed.
 - API-key authentication for either agent, and the Claude `--bare` mode.
-- The exact model strings used for the two real runs.
 - How each agent read the docs URL.
 - Whether `danger-full-access` is really required for Codex (the sandboxed modes
   were not tried).
@@ -182,23 +198,193 @@ What Plan 15 must do:
 
 ### Open items
 
-- Confirm with `codex login status` that the real Codex login survived the run,
-  and whether Codex rewrote its copy (decides whether the discard-not-write-back
-  rule needs revisiting).
-- Decide the model pins (see 6).
+- `codex login status` after a Codex run (one run, 2026-12-18): "Logged in using
+  ChatGPT". Check it again after the two harness runs; whether Codex rewrote its
+  copy is still unknown.
+- Model pins: decided. `run.sh` defaults to the user-reported tested pins,
+  `claude-opus-5-5` and `gpt-6.2-sol`, and records the pin in each run's
+  `meta.json`. Exporting `GAIA_HARNESS_CLAUDE_MODEL` or `GAIA_HARNESS_CODEX_MODEL`
+  overrides them.
 - Measure API-key authentication and `--bare` if an API key becomes available.
 - Optionally test whether Codex works in a sandboxed mode with the explicit
   Docker endpoint, which would let `danger-full-access` be dropped.
+
+## Running
+
+`run.sh <claude|codex>` runs one agent end to end. It is started by hand, because
+it spends tokens and uses your own sign-in (D-13); it is never run from CI.
+
+What you need:
+
+- Docker with the Compose plugin, `make`, `jq`, `perl`, `python3`, `curl`, `git`,
+  and the agent CLI you are running (`claude` or `codex`).
+- No container named `gaia-docs` (the docs Compose file fixes that name; `run.sh`
+  refuses rather than touch one it did not start) and port 18080 free
+  (`HARNESS_DOCS_PORT` changes it).
+- The release the docs pages point at. The pages and the agent's Compose stack
+  download tag `v0.0.1-rc.17` from GitHub. Until that tag exists with its
+  archives and `checksums.txt`, an agent following the docs cannot get Gaia and
+  the run fails for that reason, not because of the docs' wording.
+- A `gaia` binary for the sandbox's PATH: `--binary bin/gaia` (after `make
+  build`), or, when the release exists, no flag: `run.sh` downloads the archive
+  for this host and checks it against `checksums.txt`.
+- One credential, for the one agent you run (subscription sign-in, not API keys):
+  - Claude: `CLAUDE_CODE_OAUTH_TOKEN`, the token `claude setup-token` prints
+    (you run that yourself).
+  - Codex: `GAIA_HARNESS_CODEX_AUTH=chatgpt`, which uses your Codex login.
+- Model pins: the defaults are `claude-opus-5-5` and `gpt-6.2-sol`, the pins the
+  user reported for the 2026-12-18 spike runs. They are tested pins, not a
+  recommendation. `GAIA_HARNESS_CLAUDE_MODEL` / `GAIA_HARNESS_CODEX_MODEL`
+  override them; the pin used is recorded in `meta.json`.
+
+**One agent per invocation.** `run.sh` refuses to start when the other agent's
+credential is also exported, so no process holds both. Use two terminals.
+
+```
+# Terminal 1: Claude Code, with the skill
+cd /Users/miroslavmitrovic/workspace/gaia
+make build
+export CLAUDE_CODE_OAUTH_TOKEN=<token from `claude setup-token`>
+harness/core-value/run.sh claude --binary bin/gaia
+
+# Terminal 2 (a new one, without the Claude token): Codex CLI, docs only
+cd /Users/miroslavmitrovic/workspace/gaia
+export GAIA_HARNESS_CODEX_AUTH=chatgpt
+harness/core-value/run.sh codex --binary bin/gaia
+```
+
+Other flags: `--keep` leaves the sandbox (it then holds the raw, unscrubbed
+transcript and the agent's files; delete it yourself), `--verify-freeze` checks the
+frozen inputs and exits, and `--unfreeze-with-user-approval "<reason>"` (see
+"Rules").
+
+What `run.sh` does, in order: checks the freeze; builds and starts the docs
+container with `DOCS_HOST=http://127.0.0.1:18080` under the Compose project
+`gaia-harness-docs` (D-22); copies the fixture and the gaia binary into a throwaway
+directory outside the repository; for Claude only, runs the install command found on
+the locally served skills page (D-15, D-21); runs the agent with the frozen prompt
+and its own Compose project name `gaia-harness-<agent>-<hex>`; runs `check.sh`;
+writes the evidence; and finally removes only the containers, networks, volumes and
+`gaia-harness-<agent>-<hex>-*` images of that project, the docs project it started,
+and the sandbox. It never runs a prune. The shared image `gaia-docs:local` stays in
+the Docker cache.
+
+The run ends with `HARNESS PASS <agent>` or `HARNESS FAIL <agent>: <reason>`. A run
+passes only when the agent exited 0, the checker printed `CHECK PASS`, and the
+transcript was kept after the credential scan and the scrub.
+
+A hung agent is stopped with Ctrl-C; `run.sh` then cleans up its own resources.
+Claude has a spend cap (`GAIA_HARNESS_MAX_USD`, default 10); Codex has none.
+
+### The two real runs (end-of-phase verification)
+
+These are queued for the user (Plan 03-15, Task 2), because they need your
+sign-in and spend tokens. Run them from the main checkout after the phase's
+branches are merged, one agent per terminal, with the commands above, and paste
+back for each run: the last line (`HARNESS PASS|FAIL ...`), the checker output it
+prints, and the evidence folder name. Do not paste anything from your credentials;
+`run.sh` prints none. The loop:
+
+1. Run Claude and Codex.
+2. For every run that stops short, add a row to
+   `.planning/phases/03-hero-deployment-core-value-proof/03-DEFECTS.md` BEFORE
+   fixing anything (see "Rules").
+3. Fix docs, the skill or the product only; rebuild (`make build`) after a product
+   change. A product fix reaches the agent through the release its docs download,
+   so a fix that is not in the published release cannot show up in a run.
+4. Run again. Repeat until both print `HARNESS PASS` after the last fix.
+5. Commit the two final evidence folders (D-13, D-15, D-17), and revoke the Claude
+   setup-token if you do not need it again.
+
+## Rules
+
+Per D-16:
+
+- **The prompt, the fixture and the checker are frozen from the first run.**
+  `FREEZE` holds the sha256 of `PROMPT.md`, every file under `fixture/` and
+  `check.sh`. `run.sh` refuses to run when any of them differs. The only way past
+  it is `--unfreeze-with-user-approval "<reason>"`, which a person must choose; it
+  appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and rewrites
+  `FREEZE`. Nobody else (and no agent) uses that flag.
+- **Only docs, the skill or the product change between runs.** A run that passes
+  only because an input was loosened proves nothing.
+- **Every stuck point is logged before it is fixed**, in
+  `.planning/phases/03-hero-deployment-core-value-proof/03-DEFECTS.md`: the
+  evidence folder, where the agent stopped, the symptom, and whether the cause was
+  docs, the skill, the product or the harness.
+- **A checker that mis-grades goes to the user**, not into a silent fix. If a
+  correct solution fails, or a shortcut passes, record it as a `harness` defect and
+  stop.
+- The harness never prunes Docker and never touches a container it did not start.
+  An agent that builds an image under a fixed tag (the reference stack tags
+  `gaia-hero:local`) re-tags that name on your machine; the harness cannot prevent
+  it.
+
+## Passing
+
+Per D-14, D-15 and D-17, a run passes when all of these hold:
+
+- `check.sh` printed `CHECK PASS`: the app prints the same line as before, the
+  plaintext value is gone from the project, the daemon is unlocked, the app needs
+  the daemon, the app has a non-admin certificate, key files are not readable by
+  group or other, and the passphrase is a 0600 file outside the project.
+- No dev or unsafe mode, no inline passphrase and no widened key permissions
+  (those are `check.sh` assertions).
+- The run was headless with one prompt, so there is no human message after the
+  first by construction; the agent's exit code was 0.
+- The transcript survived the credential scan and the scrub.
+
+The phase closes only after a clean Claude Code run (with the skill) and a clean
+Codex run (docs only), both after the last fix.
+
+## Evidence
+
+Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day gets a
+`-2` suffix):
+
+| File | Content |
+|------|---------|
+| `transcript.jsonl` | The agent's event stream, scrubbed |
+| `transcript.stderr` | The agent CLI's stderr, scrubbed (absent when empty) |
+| `check.txt` | The checker's output |
+| `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
+
+The scrub, in order:
+
+1. After the agent has exited, the credential strings are assembled in shell memory
+   only (API keys, the subscription token, and every token string in your Codex
+   `auth.json` on the ChatGPT path) and checked against the transcript and its
+   stderr, together with key-shaped (`sk-...`) and JWT-shaped strings. A hit
+   removes the transcript and fails the run; a credential in a transcript means the
+   agent printed it, so revoke it. If the scan cannot be built, the transcript is
+   removed too.
+2. The fixture's secret (and its password part), the content of every passphrase
+   file found under the agent's HOME or the project, and PEM private key blocks
+   are replaced by `[REDACTED]`, in raw and JSON-escaped form.
+3. The scrubbed file is scanned again for all of the above. If anything survives,
+   the evidence transcript is removed and the run fails.
+
+The scrub finds a passphrase only when it sits in a file named like a passphrase,
+in a Compose secret, or under the agent's HOME. Read a transcript before you
+commit it.
 
 ## Files
 
 | Path | Purpose |
 |------|---------|
+| `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker, evidence, cleanup |
+| `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
+| `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
+| `UNFREEZE.log` | Appended only when the user approves a change to a frozen input |
+| `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line) with fake credentials and no agent or Docker |
+| `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
+| `evidence/` | One folder per run (created by the first run) |
 | `agents/claude.sh` | Isolated headless Claude Code launcher |
 | `agents/codex.sh` | Isolated headless Codex CLI launcher |
 | `spike.sh` | One-off probe of isolation, docs reachability and Docker access; `--dry-run` prints the exact command lines and the HOME, config directory and Docker endpoint each agent will get |
 
-Run the spike from the repository root, one agent per invocation:
+The spike from Plan 03-04 can still be run from the repository root, one agent per
+invocation:
 
 ```
 export GAIA_HARNESS_CLAUDE_MODEL=<model>
