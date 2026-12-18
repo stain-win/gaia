@@ -145,7 +145,7 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 9/20 plans executed
+**Plans**: 12/20 plans executed
 
 Plans:
 **Wave 1**
@@ -162,9 +162,9 @@ Plans:
 - [x] 03-18-PLAN.md — Standalone systemd unit fixed; Ansible config, playbook messages, inventories and README made truthful
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 03-07-PLAN.md — Published Docker Compose guide and /deployment section, executed end to end
-- [ ] 03-08-PLAN.md — Core-value fixture, checker, golden solution and negative mutations
-- [ ] 03-19-PLAN.md — Stale Compose files removed; deploy/docker README rewritten around the reference stack
+- [x] 03-07-PLAN.md — Published Docker Compose guide and /deployment section, executed end to end
+- [x] 03-08-PLAN.md — Core-value fixture, checker, golden solution and negative mutations
+- [x] 03-19-PLAN.md — Stale Compose files removed; deploy/docker README rewritten around the reference stack
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 03-09-PLAN.md — Published /concepts: hierarchy, lock lifecycle, mTLS identity, failed-fetch codes
@@ -304,7 +304,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 9/20 | In Progress | - |
+| 3. Hero Deployment & Core-Value Proof | 12/20 | In Progress | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
