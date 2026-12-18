@@ -11,7 +11,7 @@ Requirements for this milestone. Each maps to exactly one roadmap phase.
 
 - [x] **DOCS-01**: Docs site builds and serves from a self-hosted static export (`apps/docs`, Nextra 4.6.x on Next.js 16.1.x), with a URL/slug scheme locked before content migration
 - [ ] **DOCS-02**: Quickstart page takes a reader from zero to a successfully fetched secret using copy-exact commands, each stating its working directory explicitly
-- [ ] **DOCS-03**: Concepts page explains the client → namespace → record hierarchy, the locked/unlocked lifecycle, and the mTLS identity model
+- [x] **DOCS-03**: Concepts page explains the client → namespace → record hierarchy, the locked/unlocked lifecycle, and the mTLS identity model
 - [ ] **DOCS-04**: Deployment guides exist for Docker Compose, systemd, and Ansible, and each one includes a working unlock path rather than stopping at "start the daemon"
 - [ ] **DOCS-05**: Troubleshooting page maps each common error message to its cause and its fix in a single dense reference table
 - [ ] **DOCS-06**: Full-text search works on the self-hosted static site with no third-party service dependency
@@ -121,7 +121,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 |-------------|-------|--------|
 | DOCS-01 | Phase 2 | Complete |
 | DOCS-02 | Phase 3 | Pending |
-| DOCS-03 | Phase 3 | Pending |
+| DOCS-03 | Phase 3 | Complete |
 | DOCS-04 | Phase 3 | Pending |
 | DOCS-05 | Phase 5 | Pending |
 | DOCS-06 | Phase 5 | Pending |
