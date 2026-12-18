@@ -1,33 +1,47 @@
 # Gaia Ansible Deployment
 
-Ansible playbook for deploying Gaia Secrets Management daemon on Linux servers using pre-built binaries.
+Ansible playbook that deploys the Gaia secrets daemon on a Linux server from a
+pre-built release binary. A run ends with the daemon **installed, initialised
+and unlocked**: you do not unlock it by hand.
 
-## Overview
+Step-by-step guide: `/deployment/ansible` on the Gaia docs site.
 
-This playbook automates the complete setup of Gaia on a Linux server, including:
+## What the role does
 
-- ✅ Downloading and installing the latest Gaia binary
-- ✅ Creating dedicated system user and directories  
-- ✅ Generating mTLS certificates
-- ✅ Initializing the encrypted database
-- ✅ Setting up systemd service
-- ✅ Configuring firewall rules (optional)
-- ✅ Setting up log rotation
+1. Checks that `gaia_version` is set (there is no `latest` lookup) and that the
+   audit HMAC key was changed from the shipped placeholder.
+2. Creates the `gaia` system user and group and the directories under
+   `/etc/gaia`, `/var/lib/gaia` and `/var/log/gaia`.
+3. Downloads the release archive, verifies it against the release
+   `checksums.txt` (SHA-256) and installs the binary. An upgrade backs up the
+   previous binary to `<binary>.bak` and restores it if the new one fails a
+   post-install check.
+4. Writes the config file (`/etc/gaia/gaia-config.yaml`).
+5. Generates the mTLS certificates (CA, server, admin client).
+6. Writes the master passphrase to `/etc/gaia/passphrase` (mode `0600`, owned by
+   `gaia`) and runs `gaia init` once, when the database does not exist yet.
+7. Installs the systemd unit, starts it, and polls `gaia status` until the
+   daemon reports `unlocked`. The unit unlocks the daemon from the passphrase
+   file on every start.
+8. Optionally configures the firewall, Docker ACLs, backups and log rotation.
 
 ## Requirements
 
-### Control Node (your local machine)
-- Ansible 2.9+
-- SSH access to target servers
+### Control node (your machine)
 
-### Target Servers
-- Ubuntu 20.04+, Debian 10+, RHEL/CentOS 8+, or Amazon Linux 2
+- A current ansible-core (2.14 or newer)
+- SSH access to the target servers
+
+### Target servers
+
+- Ubuntu, Debian, RHEL/CentOS 8+ or Amazon Linux 2
 - Python 3 (for Ansible modules)
 - `sudo` access
+- systemd
 
-## Quick Start
+## Quick start
 
-### 1. Configure Inventory
+### 1. Configure the inventory
 
 Edit `inventories/production/hosts.yml`:
 
@@ -40,93 +54,111 @@ all:
       ansible_become: true
 ```
 
-### 2. Configure Variables (Required)
+### 2. Set the variables
 
-Edit `inventories/production/group_vars/all.yml`:
+Required:
 
-```yaml
-# IMPORTANT: Add your SSH user to admin_users so you can run gaia commands
-gaia_admin_users:
-  - ubuntu          # Replace with your SSH username
+| Variable | Description |
+|----------|-------------|
+| `gaia_version` | Release to install, WITHOUT a leading `v` (for example `0.0.1-rc.17`). The inventories set it. |
+| `gaia_passphrase` | The master passphrase. Supply it from Ansible Vault. Needed on the first run, when the database does not exist yet. Never commit the value. |
+| `gaia_audit_hmac_key` | Audit-log HMAC key. The play refuses to run with the shipped placeholder while audit logging is enabled. Generate one with `openssl rand -hex 32`. |
 
-gaia_version: "latest"           # prefer pinning a version like "v1.0.0" in production
-gaia_listen_addr: "0.0.0.0:50051"
-gaia_log_level: "info"
-gaia_cert_expiry_days: 365
+Optional:
 
-# REQUIRED when audit logging is enabled (it is by default): the play refuses
-# to run with the shipped placeholder key. Generate one with:
-#   openssl rand -hex 32
-gaia_audit_hmac_key: "<your-random-64-char-hex-string>"
-```
+| Variable | Description |
+|----------|-------------|
+| `gaia_server_name` | DNS name clients on other hosts use to reach Gaia. It is added to the server certificate (`localhost` is always included). Leave it empty when every client runs on the same host. |
 
-> ⚠️ **Important:** If you don't add your SSH user to `gaia_admin_users`, you won't be able to run `gaia` commands after deployment. You'll see "daemon not running" errors even though the daemon is running.
-
-> ⚠️ **Important:** The play fails immediately if `gaia_audit_hmac_key` is left at the role's default value while audit logging is enabled. Set your own key (store it in Ansible Vault).
-
-### 3. Run the Playbook
+Keep the passphrase in an Ansible Vault file and reference it from the
+inventory:
 
 ```bash
-# Full installation
-ansible-playbook -i inventories/production/hosts.yml site.yml
+ansible-vault create inventories/production/group_vars/all/vault.yml
+# the file defines:  vault_gaia_passphrase: "<your master passphrase>"
+```
 
-# With specific version
+```yaml
+# inventories/production/group_vars/all.yml
+gaia_passphrase: "{{ vault_gaia_passphrase }}"
+```
+
+Use a strong passphrase (25 or more characters). Do not write the value in an
+inventory, a unit file or a command line.
+
+> The audit HMAC key sits in `/etc/gaia/gaia-config.yaml`, which is mode `0600`.
+> Generate a random value and store it in Vault too.
+
+### 3. Run the playbook
+
+```bash
+# Full installation (asks for the vault password)
+ansible-playbook -i inventories/production/hosts.yml site.yml --ask-vault-pass
+
+# Another version
 ansible-playbook -i inventories/production/hosts.yml site.yml \
-  --extra-vars "gaia_version=v1.2.0"
+  --extra-vars "gaia_version=0.0.1-rc.17"
 
-# Dry-run (check mode)
+# Dry run
 ansible-playbook -i inventories/production/hosts.yml site.yml --check
 ```
 
-> **Integrity & rollback:** downloaded release archives are verified against the
-> release's `checksums.txt` (SHA-256) before installation, and upgrades back up
-> the previous binary to `<binary>.bak` — if the new binary fails a post-install
-> check, the previous one is restored and the service restarted automatically.
+### 4. Use the daemon
 
-### 4. Post-Installation
+The play ends with an unlocked daemon. Run admin commands on the host as the
+service user:
 
-After installation, you need to:
+```bash
+sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+sudo -u gaia gaia doctor --config /etc/gaia/gaia-config.yaml
 
-1. **Log out and back in** (required for group membership to take effect):
-   ```bash
-   # Or use newgrp to activate immediately
-   newgrp gaia
-   ```
+# Register a client; writes its certificates to DIR
+sudo -u gaia gaia clients register CLIENT -o DIR --policy POLICY_FILE --json \
+  --config /etc/gaia/gaia-config.yaml
+```
 
-2. **Initialize the database** (if not done):
-   ```bash
-   # Run as gaia user for database initialization
-   sudo -u gaia gaia init --config /etc/gaia/gaia-config.yaml
-   # Enter your master passphrase when prompted
-   ```
+## Permission model
 
-3. **Start and unlock the daemon**:
-   ```bash
-   sudo systemctl start gaia
-   
-   # Now you can use gaia commands directly (you're in gaia group)
-   gaia daemon unlock --config /etc/gaia/gaia-config.yaml
-   
-   # Or use the TUI
-   gaia
-   ```
+Gaia authenticates with mTLS, and every key the role writes is owner-only.
+There is no admin group: admin access is `sudo -u gaia`.
 
-4. **Create client certificates** for your applications:
-   ```bash
-   # Create cert for an application
-   gaia certs create-client --name myapp --config /etc/gaia/gaia-config.yaml
-   
-   # Copy to application server
-   scp /etc/gaia/certs/myapp.crt user@app-server:/path/to/certs/
-   scp /etc/gaia/certs/myapp.key user@app-server:/path/to/certs/
-   scp /etc/gaia/certs/ca.crt user@app-server:/path/to/certs/
-   ```
+| File or directory | Mode | Purpose |
+|-------------------|------|---------|
+| `/etc/gaia/` | `0750` | Configuration directory, owned by `gaia` |
+| `certs/` | `0750` | Certificates directory, owned by `gaia` |
+| `ca.key` | `0600` | CA private key (critical) |
+| `server.key` | `0600` | Daemon private key |
+| `gaia_client.key` | `0600` | Admin client key; `gaia doctor` rejects anything looser |
+| `*.crt` | `0644` | Certificates (public) |
+| `gaia-config.yaml` | `0600` | Config, holds the audit HMAC key |
+| `passphrase` | `0600` | Master passphrase file, read by the unit |
+| `gaia.db` | `0600` | Encrypted database |
 
-## Directory Structure
+## Service behaviour
+
+The unit mirrors `deploy/systemd/gaia.service`; both carry the same lifecycle
+settings:
+
+- `ExecStart=... gaia start --config /etc/gaia/gaia-config.yaml`
+- `Environment=GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase` (a path, not a secret)
+- `RestartPreventExitStatus=3`
+- `TimeoutStopSec=10s`
+
+**Stop.** The daemon exits within about 5 s of a stop signal; systemd waits up
+to `TimeoutStopSec=10s` before it kills the process.
+
+**Unlock failure.** A wrong passphrase or an unreadable passphrase file makes
+the daemon exit with status 3. `RestartPreventExitStatus=3` stops systemd from
+restarting it in a loop, because a restart cannot fix either cause. Read the
+reason with `journalctl -u gaia`, correct the passphrase or the file's owner and
+mode, then run the playbook again or `sudo systemctl start gaia`.
+
+## Directory structure
 
 ```
 ansible/
 ├── README.md                      # This file
+├── ansible.cfg                    # Ansible settings
 ├── site.yml                       # Main playbook
 ├── inventories/
 │   ├── production/
@@ -137,116 +169,44 @@ ansible/
 │       ├── hosts.yml              # Staging inventory
 │       └── group_vars/
 │           └── all.yml            # Staging variables
-├── roles/
-│   └── gaia/
-│       ├── defaults/
-│       │   └── main.yml           # Default variables
-│       ├── tasks/
-│       │   ├── main.yml           # Main task file
-│       │   ├── install.yml        # Binary installation
-│       │   ├── configure.yml      # Configuration
-│       │   ├── certificates.yml   # Certificate generation
-│       │   └── service.yml        # Systemd setup
-│       ├── handlers/
-│       │   └── main.yml           # Handlers
-│       ├── templates/
-│       │   ├── gaia-config.yaml.j2  # Config template
-│       │   └── gaia.service.j2      # Systemd template
-│       └── vars/
-│           └── main.yml           # Role variables
-└── templates/
-    └── logrotate.conf.j2          # Logrotate template
+└── roles/
+    └── gaia/
+        ├── defaults/main.yml      # Default variables
+        ├── tasks/                 # install, configure, certificates, service, ...
+        ├── handlers/main.yml      # Handlers
+        └── templates/             # config, systemd unit, logrotate, backup
 ```
 
-## Configuration Variables
+## Configuration variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `gaia_version` | `"latest"` | Gaia version to install |
-| `gaia_user` | `"gaia"` | System user for running daemon |
-| `gaia_group` | `"gaia"` | System group |
-| `gaia_admin_users` | `[]` | Users to add to gaia group (for CLI/TUI access) |
-| `gaia_docker_acl_enabled` | `false` | Enable ACLs for Docker container access |
-| `gaia_docker_group` | `"docker"` | Group for Docker container access |
-| `gaia_install_dir` | `"/usr/local/bin"` | Binary installation path |
-| `gaia_config_dir` | `"/etc/gaia"` | Configuration directory |
-| `gaia_data_dir` | `"/var/lib/gaia"` | Database storage directory |
-| `gaia_log_dir` | `"/var/log/gaia"` | Log files directory |
-| `gaia_listen_addr` | `"0.0.0.0:50051"` | gRPC listen address |
-| `gaia_log_level` | `"info"` | Log level (debug, info, warn, error) |
+| `gaia_version` | *(none, required)* | Release to install, no leading `v` |
+| `gaia_passphrase` | *(none, required on first run)* | Master passphrase, from Ansible Vault |
+| `gaia_passphrase_file` | `/etc/gaia/passphrase` | Where the role writes the passphrase file |
+| `gaia_server_name` | `""` | Extra DNS name for the server certificate |
+| `gaia_user` / `gaia_group` | `gaia` | Service user and group |
+| `gaia_install_dir` | `/usr/local/bin` | Binary installation path |
+| `gaia_config_dir` | `/etc/gaia` | Configuration directory |
+| `gaia_data_dir` | `/var/lib/gaia` | Database directory |
+| `gaia_log_dir` | `/var/log/gaia` | Log directory |
+| `gaia_listen_addr` | `0.0.0.0:50051` | gRPC listen address |
+| `gaia_log_level` | `info` | `debug`, `info`, `warn` or `error` |
 | `gaia_cert_expiry_days` | `365` | Certificate validity in days |
-| `gaia_timeout` | `"10s"` | Operation timeout |
-| `gaia_configure_firewall` | `false` | Whether to configure firewall |
-| `gaia_firewall_allowed_ips` | `[]` | IPs allowed to access Gaia port |
+| `gaia_timeout` | `10s` | Operation timeout |
+| `gaia_service_started` | `true` | Start the service and wait for `unlocked` |
+| `gaia_configure_firewall` | `false` | Configure firewall rules |
+| `gaia_firewall_allowed_ips` | `[]` | IPs allowed to reach the Gaia port |
 | `gaia_audit_enabled` | `true` | Enable audit logging |
-| `gaia_audit_hmac_key` | *(placeholder — must be changed)* | HMAC key for audit-log hashing; play fails if left at default |
-| `gaia_audit_log_path` | `"/var/log/gaia/audit.log"` | Audit log file path |
+| `gaia_audit_hmac_key` | *(placeholder, must change)* | Audit HMAC key; the play fails if left at the default |
+| `gaia_docker_acl_enabled` | `false` | Docker group read access to client certificates |
+| `gaia_docker_group` | `docker` | Group for Docker access |
 
-## Admin Users & Permissions
+## Docker container access (ACLs)
 
-### Understanding the Permission Model
-
-Gaia uses mTLS for authentication. Both the daemon and CLI/TUI clients need certificates to communicate:
-
-| File/Dir | Mode | Purpose |
-|----------|------|---------|
-| `certs/` (directory) | `01770` | Group rwx + sticky bit: admin users can read and create certs, but cannot delete gaia-owned keys |
-| `ca.key` | `0600` | CA private key (critical — only gaia user) |
-| `server.key` | `0600` | Server private key (daemon only) |
-| `gaia.key` | `0640` | Admin client key (group-readable for CLI/TUI) |
-| `*.crt` | `0644` | Certificates (public, readable by all) |
-
-The sticky bit on the certs directory (`01770`) means admin users can create new certificate files but cannot delete any files they don't own. This protects `ca.key` and `server.key` from accidental deletion even though group members have write access to the directory.
-
-### Configuring Admin Access
-
-To allow SSH users to run `gaia` commands (TUI, CLI), add them to `gaia_admin_users`:
-
-```yaml
-# inventories/production/group_vars/all.yml
-gaia_admin_users:
-  - ubuntu          # Your SSH user
-  - deploy          # Deployment user
-  - admin           # Additional admins
-```
-
-These users will be added to the `gaia` group and can:
-- Run `gaia` TUI to manage secrets
-- Run `gaia daemon status` to check daemon state
-- Run `gaia certs create-client` to generate client certificates
-- Unlock/lock the daemon
-
-### Why This Matters
-
-Without proper permissions, SSH users cannot read the admin certificates and will see:
-```
-Error: could not connect to daemon. Is it running?
-```
-
-Even though the daemon is running, the CLI can't authenticate because it can't read `gaia.key`.
-
-### Manual Permission Fix
-
-If you need to add an admin user after deployment:
-
-```bash
-# Add user to gaia group
-sudo usermod -aG gaia your-username
-
-# User must log out and back in for group membership to take effect
-# Or run: newgrp gaia
-```
-
-## Docker Container Access (ACLs)
-
-For Docker containers that need to read Gaia client certificates, we use **Default Access Control Lists (ACLs)**. This is the cleanest solution because:
-
-- ✅ No need to change Gaia's umask
-- ✅ No need to restart the Gaia service
-- ✅ New client certs automatically inherit correct permissions
-- ✅ Docker containers can read certs without running as root
-
-### Enabling Docker ACLs
+Containers that read Gaia client certificates can be given access with a
+default ACL on the certificates directory, with no change to Gaia's umask and no
+service restart:
 
 ```yaml
 # inventories/production/group_vars/all.yml
@@ -254,267 +214,85 @@ gaia_docker_acl_enabled: true
 gaia_docker_group: "docker"
 ```
 
-### How It Works
-
-1. **Default ACL** is set on `/etc/gaia/certs/` directory
-2. Any **new file** created in that directory automatically gets read permission for the `docker` group
-3. Docker containers running as members of the `docker` group can read the certs
-
-### Permission Model with ACLs
-
-| File | Standard Mode | ACL (docker group) |
-|------|---------------|-------------------|
-| `ca.key` | `0600` | ❌ No access (protected) |
-| `server.key` | `0600` | ❌ No access (protected) |
-| `gaia.key` | `0640` | `r--` (read only) |
-| `*.crt` | `0644` | `r--` (read only) |
-| `<client>.key` | (new) | `r--` (inherited from default ACL) |
-
-### Using Certs in Docker Compose
-
-```yaml
-services:
-  myapp:
-    image: myapp:latest
-    volumes:
-      - /etc/gaia/certs/myapp.crt:/app/certs/client.crt:ro
-      - /etc/gaia/certs/myapp.key:/app/certs/client.key:ro
-      - /etc/gaia/certs/ca.crt:/app/certs/ca.crt:ro
-    environment:
-      - GAIA_ADDRESS=host.docker.internal:50051
-      - GAIA_CA_CERT=/app/certs/ca.crt
-      - GAIA_CLIENT_CERT=/app/certs/client.crt
-      - GAIA_CLIENT_KEY=/app/certs/client.key
-```
-
-### Verifying ACLs
+The role sets a default ACL for the `docker` group on `/etc/gaia/certs/`. The CA
+key, the server key and the admin client key stay `0600` and the role removes
+any docker-group ACL from them. Check the result with:
 
 ```bash
-# Check ACLs on the certs directory
 getfacl /etc/gaia/certs/
-
-# Expected output:
-# # file: etc/gaia/certs/
-# # owner: gaia
-# # group: gaia
-# user::rwx
-# group::r-x
-# group:docker:r-x          <- Docker group has rx
-# mask::r-x
-# other::---
-# default:user::rwx
-# default:group::r-x
-# default:group:docker:r--  <- New files inherit read for docker
-# default:mask::r-x
-# default:other::---
 ```
 
-### Troubleshooting Docker Access
-
-**Container can't read certificates:**
-```bash
-# Check if docker group exists
-getent group docker
-
-# Check ACLs
-getfacl /etc/gaia/certs/
-
-# Re-apply ACLs
-ansible-playbook -i inventories/production/hosts.yml site.yml --tags docker
-```
-
-**New certs don't have docker access:**
-```bash
-# Re-run the playbook to apply ACLs to new files
-ansible-playbook -i inventories/production/hosts.yml site.yml --tags docker
-```
+Re-apply it with `--tags docker`. This feature needs the `ansible.posix`
+collection on the control node.
 
 ## Tags
 
-Use tags to run specific parts of the playbook:
-
 ```bash
-# Only install binary
 ansible-playbook -i inventories/production/hosts.yml site.yml --tags install
-
-# Only configure
 ansible-playbook -i inventories/production/hosts.yml site.yml --tags configure
-
-# Only setup certificates
 ansible-playbook -i inventories/production/hosts.yml site.yml --tags certificates
-
-# Only setup systemd service
 ansible-playbook -i inventories/production/hosts.yml site.yml --tags service
 ```
 
 ## Upgrading Gaia
 
-To upgrade to a newer version:
+Set the new `gaia_version` and run the install and service tags:
 
 ```bash
-# Upgrade to latest
 ansible-playbook -i inventories/production/hosts.yml site.yml \
   --tags install,service \
-  --extra-vars "gaia_version=latest"
-
-# Upgrade to specific version  
-ansible-playbook -i inventories/production/hosts.yml site.yml \
-  --tags install,service \
-  --extra-vars "gaia_version=v1.3.0"
+  --extra-vars "gaia_version=0.0.2"
 ```
 
-The playbook will:
-1. Download the new binary
-2. Stop the service gracefully
-3. Replace the binary
-4. Restart the service
+The playbook downloads and verifies the new binary, stops the service,
+replaces the binary and starts it again. The unit unlocks the daemon from the
+passphrase file, so no manual unlock follows.
 
-**Note:** After upgrade, you'll need to unlock the daemon again.
+## Security hardening
 
-## Security Hardening
+- **Dedicated user:** the daemon runs as the unprivileged `gaia` user.
+- **Owner-only keys:** see the permission table above.
+- **systemd hardening:** PrivateTmp, ProtectSystem, NoNewPrivileges,
+  MemoryDenyWriteExecute and more, in the unit.
+- **No passphrase in the unit:** the unit carries only the path to the file.
+- **Optional firewall:** limit access to specific IPs.
 
-The playbook implements several security measures:
-
-- **Dedicated user**: Gaia daemon runs as unprivileged `gaia` user
-- **Admin group**: Users in `gaia` group can manage the daemon via CLI/TUI
-- **Restrictive permissions**: 
-  - CA & server private keys: `0600` (daemon only)
-  - Admin client key: `0640` (group readable for CLI/TUI)
-  - Certs directory: `01770` (group rwx + sticky bit — admin users can create certs, cannot delete gaia-owned keys)
-  - Config files: `0640` (group readable)
-  - Database: `0600` (daemon only)
-- **Systemd hardening**: PrivateTmp, ProtectSystem, NoNewPrivileges, MemoryDenyWriteExecute
-- **Optional firewall**: Limit access to specific IPs
-
-For additional security:
-
-1. Enable full disk encryption (LUKS)
-2. Use strong master passphrase (25+ chars)
-3. Restrict SSH access
-4. Set up regular backups
-5. Monitor audit logs
+Also consider full disk encryption (LUKS), restricted SSH access, regular
+backups and monitoring the audit log.
 
 ## Troubleshooting
 
-### "Could not connect to daemon" / "Is it running?"
+### The service stopped and does not restart
 
-This is usually a **permission issue**, not a daemon issue. The CLI can't read the admin certificates.
+An unlock failure exits with status 3 and is not restarted on purpose.
 
-**Check 0: Can you access the certs directory?**
 ```bash
-ls -la /etc/gaia/certs/
-# Should NOT return "Permission denied"
-# Directory mode should be 1770 (drwxrwx--T) with group 'gaia'
-```
-
-**Fix:** Correct the directory permissions:
-```bash
-sudo chmod 01770 /etc/gaia/certs
-sudo chown gaia:gaia /etc/gaia/certs
-```
-
-**Check 1: Are you in the gaia group?**
-```bash
-groups
-# Should include 'gaia'
-```
-
-**Fix:** Add yourself to the gaia group:
-```bash
-sudo usermod -aG gaia $USER
-# Log out and back in, or run:
-newgrp gaia
-```
-
-**Check 2: Can you read the certificates?**
-```bash
-ls -la /etc/gaia/certs/
-# gaia.key should be mode 0640 (group readable)
-# ca.crt, gaia.crt should be mode 0644
-```
-
-**Fix:** Correct permissions:
-```bash
-sudo chmod 0640 /etc/gaia/certs/gaia.key
-sudo chmod 0644 /etc/gaia/certs/gaia.crt /etc/gaia/certs/ca.crt
-```
-
-**Check 3: Is the daemon actually running?**
-```bash
+journalctl -u gaia -n 50
 sudo systemctl status gaia
+ls -l /etc/gaia/passphrase     # expect: -rw------- gaia gaia
 ```
 
-### Service won't start
+Fix the passphrase or the file's mode and owner (`0600`, owned by `gaia`), then
+`sudo systemctl start gaia`.
+
+### Commands fail with "permission denied" or "could not connect"
+
+Run them as the service user, because the admin key is owner-only:
 
 ```bash
-# Check status
-sudo systemctl status gaia
-
-# Check logs
-sudo journalctl -u gaia -e --no-pager
-
-# Verify config
-sudo -u gaia gaia --config /etc/gaia/gaia-config.yaml daemon status
+sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+sudo -u gaia gaia doctor --config /etc/gaia/gaia-config.yaml
 ```
 
-### Certificate issues
+### The play stops at the audit HMAC key
+
+`gaia_audit_hmac_key` is still the shipped placeholder. Set a random value:
 
 ```bash
-# Check certificate directory permissions
-ls -la /etc/gaia/
-# certs/ should be drwxrwx--T (mode 01770, group gaia)
-
-# Check certificate file permissions
-ls -la /etc/gaia/certs/
-
-# Expected permissions:
-# ca.key     - 0600 (gaia:gaia)
-# server.key - 0600 (gaia:gaia)  
-# gaia.key   - 0640 (gaia:gaia) <- group readable!
-# *.crt      - 0644 (gaia:gaia)
-
-# Verify certificate validity
-openssl x509 -in /etc/gaia/certs/server.crt -text -noout
+openssl rand -hex 32
 ```
 
-### Database issues
+### The play stops asking for `gaia_passphrase`
 
-```bash
-# Check database file
-ls -la /var/lib/gaia/gaia.db
-
-# Re-initialize if needed (WARNING: destroys data!)
-sudo -u gaia gaia init --config /etc/gaia/gaia-config.yaml
-```
-
-## Backup & Restore
-
-### Backup
-
-```bash
-# Add to crontab
-0 2 * * * /usr/local/bin/gaia-backup.sh
-```
-
-The playbook creates a backup script at `/usr/local/bin/gaia-backup.sh`.
-
-### Restore
-
-```bash
-# Stop service
-sudo systemctl stop gaia
-
-# Restore database
-sudo cp /backup/gaia/gaia-YYYYMMDD.db /var/lib/gaia/gaia.db
-sudo chown gaia:gaia /var/lib/gaia/gaia.db
-
-# Restore certs if needed
-sudo tar -xzf /backup/gaia/certs-YYYYMMDD.tar.gz -C /etc/gaia/
-
-# Start service
-sudo systemctl start gaia
-```
-
-## License
-
-MIT License - See [LICENSE](../../LICENSE) for details.
+The database does not exist yet, so the first run needs the passphrase. Pass the
+Vault file with `--ask-vault-pass` or `-e @/secure/path/gaia-secrets.yml`.

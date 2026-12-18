@@ -4,17 +4,21 @@
 # These variables apply to all hosts in the production inventory.
 # Override in host_vars for individual server customization.
 
-# Gaia version to install
-# Use "latest" for the most recent release, or specify a version like "v1.0.0"
-gaia_version: "latest"
+# Gaia version to install, WITHOUT a leading "v" (for example 0.0.1-rc.17).
+# Required: there is no "latest" lookup.
+gaia_version: "0.0.1-rc.17"
 
-# Admin users - these users will be added to the 'gaia' group
-# and can run gaia CLI/TUI commands to manage the daemon.
-# Add your SSH user here to manage Gaia after deployment.
-gaia_admin_users:
-  - ubuntu          # Default Ubuntu user
-  # - admin         # Add other admin users as needed
-  # - deploy        # Deployment user
+# Master passphrase. Never write the value here. Keep it in an Ansible Vault
+# file and reference it, for example:
+#   ansible-vault create group_vars/all/vault.yml   (defines vault_gaia_passphrase)
+# then uncomment:
+# gaia_passphrase: "{{ vault_gaia_passphrase }}"
+
+# DNS name other hosts use to reach Gaia (optional; added to the server certificate)
+# gaia_server_name: "gaia.example.com"
+
+# Admin access has no group: every key is owner-only (0600). Run gaia commands
+# on the host as the service user: sudo -u gaia gaia status
 
 # Docker container access (ACL-based)
 # Enable if you have Docker containers that need to read client certificates.

@@ -35,7 +35,7 @@
           Deploying Gaia to {{ inventory_hostname }}
           - OS: {{ ansible_distribution }} {{ ansible_distribution_version }}
           - Architecture: {{ ansible_architecture }}
-          - Gaia Version: {{ gaia_version | default('latest') }}
+          - Gaia Version: {{ gaia_version }}
       tags: always
 
   roles:
@@ -48,30 +48,23 @@
         msg: |
           
           ════════════════════════════════════════════════════════════════
-          ✅ Gaia installation complete!
+          ✅ Gaia is installed, initialised and unlocked.
           ════════════════════════════════════════════════════════════════
-          
-          Next steps:
-          
-          1. Initialize the database (if first install):
-             sudo -u gaia gaia init --config /etc/gaia/gaia-config.yaml
-          
-          2. Start the daemon:
-             sudo systemctl start gaia
-          
-          3. Unlock the daemon:
-             sudo -u gaia gaia daemon unlock --config /etc/gaia/gaia-config.yaml
-          
-          4. Verify status:
-             sudo systemctl status gaia
-             sudo -u gaia gaia daemon status --config /etc/gaia/gaia-config.yaml
-          
-          5. Create client certificates for your applications:
-             sudo -u gaia gaia certs create-client --name myapp --config /etc/gaia/gaia-config.yaml
-          
+
+          Gaia unlocks itself from its passphrase file each time the service
+          starts. Run admin commands on the host as the service user:
+
+          1. Check the daemon:
+             sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+             sudo -u gaia gaia doctor --config /etc/gaia/gaia-config.yaml
+
+          2. Register a client and write its certificates to a directory:
+             sudo -u gaia gaia clients register CLIENT -o DIR --policy POLICY_FILE --json --config /etc/gaia/gaia-config.yaml
+
           Certificate files are in: /etc/gaia/certs/
           Database file is in: /var/lib/gaia/gaia.db
-          
+          If the service stops after a failed unlock: journalctl -u gaia
+
           For more info: https://github.com/stain-win/gaia
           ════════════════════════════════════════════════════════════════
       tags: always
