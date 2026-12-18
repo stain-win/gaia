@@ -162,8 +162,15 @@ test('validateSpec rejects an unknown key', () => {
   assert.throws(() => validateSpec({ ...goodSpec(), colour: 'red' }, 'x'), /colour/)
 })
 
-test('validateSpec rejects an env other than dir', () => {
+test('validateSpec rejects an env other than dir or systemd', () => {
   assert.throws(() => validateSpec({ ...goodSpec(), env: 'host' }, 'x'), /env/)
+  assert.throws(() => validateSpec({ ...goodSpec(), env: 'privileged' }, 'x'), /dir, systemd/)
+})
+
+test('validateSpec accepts env: systemd (D-18)', () => {
+  const spec = { ...goodSpec(), env: 'systemd', teardown: 'sudo systemctl stop gaia || true' }
+  assert.equal(validateSpec(spec, 'x'), spec)
+  assert.deepEqual(lib.ENV_VALUES, ['dir', 'systemd'])
 })
 
 test('validateSpec rejects a non-array after', () => {
@@ -278,6 +285,116 @@ test('adjacency: a variable exported in one block is unset in the next', async (
     const lines = run.stdout.trim().split('\n')
     assert.equal(lines[lines.length - 1], 'PASS adjacency-fixture', run.stdout + run.stderr)
     assert.equal(run.status, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+// heredoc forms: the tee form writes a file the reader's own account cannot (Plan 11)
+
+test('heredocPayloads reads the sudo tee and tee forms next to cat', () => {
+  const [b] = runnableBlocks(
+    block(
+      "sudo tee /etc/systemd/system/gaia.service > /dev/null <<'EOF'",
+      '[Unit]',
+      'Description=x',
+      'EOF',
+      "tee out.txt <<'END'",
+      'plain',
+      'END',
+      "sudo -u gaia tee /var/lib/gaia/seed.json >/dev/null <<'EOF'",
+      '{"a":1}',
+      'EOF',
+      "sudo tee '/etc/gaia/quoted name.json' <<'EOF'",
+      'q',
+      'EOF',
+      "cat > c.txt <<'EOF'",
+      'cat form',
+      'EOF'
+    ),
+    'fixture.md'
+  )
+  assert.deepEqual(lib.heredocPayloads(b), [
+    { target: '/etc/systemd/system/gaia.service', payload: '[Unit]\nDescription=x\n' },
+    { target: '~/out.txt', payload: 'plain\n' },
+    { target: '/var/lib/gaia/seed.json', payload: '{"a":1}\n' },
+    { target: '/etc/gaia/quoted name.json', payload: 'q\n' },
+    { target: '~/c.txt', payload: 'cat form\n' }
+  ])
+})
+
+test('heredocPayloads ignores a tee that is not a quoted-delimiter heredoc', () => {
+  const [b] = runnableBlocks(
+    block('echo hi | sudo tee /etc/x > /dev/null', 'sudo tee /etc/y <<EOF', 'unquoted', 'EOF', 'sudo teeth /etc/z <<\'EOF\'', 'EOF'),
+    'fixture.md'
+  )
+  assert.deepEqual(lib.heredocPayloads(b), [])
+})
+
+test('a tee heredoc that is never closed throws naming its target', () => {
+  const [b] = runnableBlocks(block("sudo tee /etc/gaia/p.json > /dev/null <<'EOF'", 'no terminator'), 'fixture.md')
+  assert.throws(() => lib.heredocPayloads(b), /\/etc\/gaia\/p\.json.*EOF/)
+})
+
+// systemd environment (D-18)
+
+test('systemdRunArgs boots the labelled image privileged, with the host cgroup namespace and no published port', () => {
+  const args = runner.systemdRunArgs('gaia-guide-x-ab12cd34')
+  assert.deepEqual(args.slice(0, 5), ['run', '-d', '--name', 'gaia-guide-x-ab12cd34', '--label'])
+  assert.equal(args[args.indexOf('--label') + 1], 'gaia-guide=1')
+  assert.equal(runner.GUIDE_LABEL, 'gaia-guide=1')
+  for (const flag of ['--privileged', '--cgroupns=host']) assert.ok(args.includes(flag), flag)
+  assert.ok(args.includes('/sys/fs/cgroup:/sys/fs/cgroup:rw'))
+  assert.deepEqual(args.filter((a) => a === '--tmpfs').length, 2)
+  assert.ok(!args.includes('-p') && !args.includes('--publish') && !args.includes('-P'), 'nothing is published')
+  assert.equal(args[args.length - 1], 'gaia-guide-systemd:local')
+})
+
+test('systemdExecArgs runs a block as the guide user in its home, one fresh bash -euo pipefail', () => {
+  assert.deepEqual(runner.systemdExecArgs('c1', 'echo hi'), [
+    'exec', '-u', 'reader', '-w', '/home/reader', 'c1', 'bash', '-euo', 'pipefail', '-c', 'echo hi'
+  ])
+  assert.equal(runner.systemdContainerName('deployment-systemd', 'ab12cd34'), 'gaia-guide-deployment-systemd-ab12cd34')
+})
+
+test('the host fallback is allowed only with CI=true on a Linux host with systemd', () => {
+  const ok = { ci: 'true', platform: 'linux', hostHasSystemd: true }
+  assert.equal(runner.systemdHostFallbackAllowed(ok), true)
+  assert.equal(runner.systemdHostFallbackAllowed({ ...ok, ci: undefined }), false, 'a developer machine has no CI')
+  assert.equal(runner.systemdHostFallbackAllowed({ ...ok, ci: 'false' }), false)
+  assert.equal(runner.systemdHostFallbackAllowed({ ...ok, ci: '1' }), false)
+  assert.equal(runner.systemdHostFallbackAllowed({ ...ok, platform: 'darwin' }), false)
+  assert.equal(runner.systemdHostFallbackAllowed({ ...ok, hostHasSystemd: false }), false)
+})
+
+test('a systemd spec needs the Linux binary for its gaia download key and never --binary', async () => {
+  const page = block('# step: download gaia=./gaia') + '\n' + block('echo ok') + fence('text', 'ok')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gaia-systemdkey-'))
+  try {
+    const pagePath = path.join(dir, 'page.md')
+    await writeFile(pagePath, page)
+    await writeFile(
+      path.join(dir, 'fixture.yaml'),
+      `source: ${pagePath}\nenv: systemd\nafter: []\nteardown: ""\ntimeout_seconds: 60\n`
+    )
+    const result = await runner.runGuide('fixture', { guidesDir: dir, platform: 'darwin', binary: process.execPath, log: () => {} })
+    assert.equal(result.ok, false)
+    assert.match(result.reason, /--linux-binary/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('specs of one run must share an env', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gaia-mixedenv-'))
+  try {
+    const pagePath = path.join(dir, 'page.md')
+    await writeFile(pagePath, block('echo ok') + fence('text', 'ok'))
+    await writeFile(path.join(dir, 'base.yaml'), `source: ${pagePath}\nenv: dir\nafter: []\nteardown: ""\ntimeout_seconds: 60\n`)
+    await writeFile(path.join(dir, 'top.yaml'), `source: ${pagePath}\nenv: systemd\nafter: [base]\nteardown: ""\ntimeout_seconds: 60\n`)
+    const result = await runner.runGuide('top', { guidesDir: dir, binary: process.execPath, linuxBinary: process.execPath, log: () => {} })
+    assert.equal(result.ok, false)
+    assert.match(result.reason, /share an env/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

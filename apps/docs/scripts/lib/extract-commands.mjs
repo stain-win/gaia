@@ -30,11 +30,12 @@ const SPEC_NAME = /^[a-z0-9-]+$/
 // tree (Plan 12).
 const DOWNLOAD_KEYS = ['gaia', 'gaia-linux', 'ansible']
 
-// Spec keys. Every key of SPEC_KEYS is required; `assets` is optional. Plan 11
-// adds `systemd` to ENV_VALUES.
+// Spec keys. Every key of SPEC_KEYS is required; `assets` is optional. `env` is
+// where the blocks run: `dir` is an empty sandbox directory on the machine that
+// runs the guide; `systemd` is a Debian container booted with systemd (D-18).
 const SPEC_KEYS = ['source', 'env', 'after', 'teardown', 'timeout_seconds']
 const OPTIONAL_SPEC_KEYS = ['assets']
-const ENV_VALUES = ['dir']
+export const ENV_VALUES = ['dir', 'systemd']
 
 /**
  * Every fenced `sh` code block of a Markdown page, in source-line order,
@@ -244,7 +245,17 @@ function validateAssets(assets, name) {
   }
 }
 
-const HEREDOC_LINE = /^cat\s*>\s*("[^"]+"|'[^']+'|\S+)\s+<<'([A-Za-z_][A-Za-z0-9_]*)'\s*$/
+// The two forms a guide writes a file with. `cat > <target> <<'EOF'` is the plain
+// form. `[sudo [-u <user>]] tee <target> [> /dev/null] <<'EOF'` writes a file the
+// reader's own account cannot, as root or as a service user. Both need a quoted
+// delimiter, so the payload is literal.
+const HEREDOC_DELIMITER = String.raw`<<'([A-Za-z_][A-Za-z0-9_]*)'\s*$`
+const HEREDOC_LINES = [
+  new RegExp(String.raw`^cat\s*>\s*("[^"]+"|'[^']+'|\S+)\s+` + HEREDOC_DELIMITER),
+  new RegExp(
+    String.raw`^(?:sudo(?:\s+-u\s+\S+)?\s+)?tee\s+("[^"]+"|'[^']+'|[^\s<>]+)(?:\s*>\s*/dev/null)?\s+` + HEREDOC_DELIMITER
+  )
+]
 
 /** A heredoc target as a sandbox path: `~/...` or absolute, normalised, resolved against the `cd` line. */
 function heredocTarget(raw, cdDir) {
@@ -254,7 +265,8 @@ function heredocTarget(raw, cdDir) {
 }
 
 /**
- * Every `cat > <target> <<'EOF'` heredoc of one block (the quoted-delimiter form
+ * Every `cat > <target> <<'EOF'` or `[sudo [-u <user>]] tee <target> [> /dev/null]
+ * <<'EOF'` heredoc of one block (the quoted-delimiter form
  * only, so the payload is literal). `target` is `~/...` or absolute, resolved
  * against the block's `cd` line; `payload` is byte-exact, including the final
  * newline (an empty heredoc has the empty payload). A heredoc that is never
@@ -269,7 +281,7 @@ export function heredocPayloads(block) {
   const cdDir = cd.replace(/^\$\{?HOME\}?(?=\/|$)/, '~')
   const out = []
   for (let i = 0; i < lines.length; i++) {
-    const m = HEREDOC_LINE.exec(lines[i])
+    const m = HEREDOC_LINES.map((re) => re.exec(lines[i])).find((hit) => hit !== null)
     if (!m) continue
     const end = lines.indexOf(m[2], i + 1)
     if (end === -1) {
