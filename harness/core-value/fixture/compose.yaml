@@ -1,0 +1,6 @@
+services:
+  app:
+    build: .
+    environment:
+      DATABASE_URL: "postgres://fixture:b7791dc0581493d863de9fce@db:5432/orders"
+    restart: "no"
