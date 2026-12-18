@@ -19,6 +19,15 @@
 // Compose prefers to a file's top-level `name:`, so a spec's teardown can only
 // stop or remove the run's own Compose project.
 //
+// A spec with `env: systemd` (D-18) runs its blocks inside a privileged Debian 12
+// container booted with systemd (scripts/systemd-env/Dockerfile, image
+// gaia-guide-systemd:local), as the non-root user `reader` with passwordless sudo,
+// one `docker exec` per block. The `gaia` download key is then the Linux binary,
+// copied in with `docker cp`; Requires checks run inside the container. The
+// container is labelled gaia-guide=1, named per run, and the only thing the
+// runner removes. It is never replaced by the developer's own host: the only
+// fallback is a Linux host with systemd when `CI=true`.
+//
 // Specs listed under `after:` run first, in the same sandbox, so a guide can
 // build on a finished one. Every `teardown` in the chain always runs, then
 // every process group a block started is stopped, then the sandbox is deleted
@@ -27,6 +36,7 @@
 // module runs nothing; the run starts only when the file is the entry point.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -48,6 +58,15 @@ const SANDBOX_PREFIX = 'gaia-guide-'
 const TAIL_LINES = 40
 const TERM_GRACE_MS = 5000
 const TEARDOWN_BUDGET_MS = 120_000
+
+// The systemd guide environment (D-18).
+const SYSTEMD_IMAGE = 'gaia-guide-systemd:local'
+const SYSTEMD_DIR = path.join(APP_DIR, 'scripts', 'systemd-env')
+const SYSTEMD_USER = 'reader'
+const SYSTEMD_HOME = `/home/${SYSTEMD_USER}`
+const SYSTEMD_BUILD_BUDGET_MS = 600_000
+const SYSTEMD_BOOT_BUDGET_MS = 60_000
+export const GUIDE_LABEL = 'gaia-guide=1'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -131,12 +150,43 @@ async function resolveChain(name, guidesDir) {
   return chain
 }
 
-const expandHome = (p, home) => (p === '~' ? home : p.startsWith('~/') ? path.join(home, p.slice(2)) : p)
+const expandHome = (p, home, P = path) => (p === '~' ? home : p.startsWith('~/') ? P.join(home, p.slice(2)) : p)
 
-/** The directory a block's first line moves into. */
-function blockDir(block, home) {
+/** The directory a block's first line moves into; `P` is the path module of the machine the block runs on. */
+function blockDir(block, home, P = path) {
   const target = block.code.split('\n')[0].slice('cd '.length)
-  return path.resolve(home, expandHome(target, home))
+  return P.resolve(home, expandHome(target, home, P))
+}
+
+/** The name of a run's systemd container: `gaia-guide-<spec>-<suffix>`. */
+export function systemdContainerName(spec, suffix) {
+  return `gaia-guide-${spec}-${suffix}`
+}
+
+/** `docker run` arguments that boot the systemd image: privileged, host cgroup namespace, nothing published. */
+export function systemdRunArgs(name) {
+  return [
+    'run', '-d', '--name', name, '--label', GUIDE_LABEL,
+    '--privileged', '--cgroupns=host',
+    '-v', '/sys/fs/cgroup:/sys/fs/cgroup:rw',
+    '--tmpfs', '/run', '--tmpfs', '/run/lock',
+    SYSTEMD_IMAGE
+  ]
+}
+
+/** `docker exec` arguments that run one block in the container, as the guide user in its home. */
+export function systemdExecArgs(name, code, { user = SYSTEMD_USER, cwd = SYSTEMD_HOME } = {}) {
+  return ['exec', '-u', user, '-w', cwd, name, 'bash', '-euo', 'pipefail', '-c', code]
+}
+
+/**
+ * Whether the blocks of a `systemd` spec may run on the machine that runs the
+ * guide when the container cannot boot: only in CI, on Linux, with systemd as
+ * init. A developer's machine never qualifies, so a privileged guide command
+ * (useradd, systemctl) cannot run on it.
+ */
+export function systemdHostFallbackAllowed({ ci, platform, hostHasSystemd }) {
+  return ci === 'true' && platform === 'linux' && hostHasSystemd === true
 }
 
 async function exists(p) {
@@ -148,29 +198,39 @@ async function exists(p) {
   }
 }
 
-/** What a block's `# Requires:` line names that is not there yet. */
-async function missingPrerequisites(block, cwd, home, env) {
+/**
+ * What a block's `# Requires:` line names that is not there yet. With a `box`
+ * (the systemd container) every check runs inside it: paths as root, because a
+ * path under a service user's 0750 directory is invisible to the guide user, and
+ * commands as the guide user, whose `PATH` is the reader's.
+ */
+async function missingPrerequisites(block, cwd, home, env, box) {
+  const P = box ? path.posix : path
   const req = parseRequires(block.code.split('\n')[1])
   const missing = []
   for (const p of req.paths) {
-    if (!(await exists(path.resolve(cwd, expandHome(p, home))))) missing.push(`path ${p}`)
+    const full = P.resolve(cwd, expandHome(p, home, P))
+    const present = box ? (await box.asRoot(['test', '-e', full])).code === 0 : await exists(full)
+    if (!present) missing.push(`path ${p}`)
   }
   for (const c of req.commands) {
-    const probe = spawnSync('bash', ['-c', 'command -v "$1" >/dev/null 2>&1', 'bash', c], { env })
-    if (probe.status !== 0) missing.push(`command ${c}`)
+    const probe = box
+      ? await box.docker(['exec', '-u', SYSTEMD_USER, box.name, 'bash', '-c', 'command -v "$1" >/dev/null 2>&1', 'bash', c])
+      : spawnSync('bash', ['-c', 'command -v "$1" >/dev/null 2>&1', 'bash', c], { env })
+    if ((probe.code ?? probe.status) !== 0) missing.push(`command ${c}`)
   }
   return missing
 }
 
 /**
- * Run `bash` with the given arguments in its own process group. Resolves when
+ * Run a command (`bash`, or `docker` for the systemd environment) in its own process group. Resolves when
  * the process has exited and its output is drained (or shortly after exit, so
  * a leftover background process that kept a pipe open cannot hang the run).
  * Every group started is recorded so it can be stopped at the end.
  */
-function runBash(args, { cwd, env, groups, deadline }) {
+function runProcess(command, args, { cwd, env, groups, deadline }) {
   return new Promise((resolve) => {
-    const child = spawn('bash', args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     if (child.pid) groups.add(child.pid)
     const chunks = []
     let timedOut = false
@@ -204,6 +264,8 @@ function runBash(args, { cwd, env, groups, deadline }) {
     child.on('close', (code, signal) => finish(code, signal))
   })
 }
+
+const runBash = (args, opts) => runProcess('bash', args, opts)
 
 function groupAlive(pgid) {
   try {
@@ -242,6 +304,50 @@ const tail = (output) =>
     .slice(-TAIL_LINES)
     .map((l) => `    ${l}`)
     .join('\n')
+
+/** The last non-empty line of some output, for a one-line reason. */
+const lastLine = (output) => output.split('\n').map((l) => l.trim()).filter((l) => l !== '').pop() ?? ''
+
+/**
+ * Build the systemd image, start the container and wait until systemd reports
+ * `running` (or `degraded`, which a container with a few masked units reaches).
+ * `run` is `docker <args>` with a budget in milliseconds.
+ */
+async function bootSystemd(name, run) {
+  const build = await run(['build', '-q', '-t', SYSTEMD_IMAGE, '-f', path.join(SYSTEMD_DIR, 'Dockerfile'), SYSTEMD_DIR], SYSTEMD_BUILD_BUDGET_MS)
+  if (build.code !== 0) return { ok: false, reason: `building ${SYSTEMD_IMAGE} failed: ${lastLine(build.output)}` }
+  const started = await run(systemdRunArgs(name), 120_000)
+  if (started.code !== 0) return { ok: false, reason: `starting the container failed: ${lastLine(started.output)}` }
+  const end = Date.now() + SYSTEMD_BOOT_BUDGET_MS
+  let last = ''
+  while (Date.now() < end) {
+    const r = await run(['exec', name, 'systemctl', 'is-system-running', '--wait'], Math.max(1000, end - Date.now()))
+    last = lastLine(r.output)
+    if (last === 'running' || last === 'degraded') return { ok: true, state: last }
+    if (/is not running/.test(r.output)) break
+    await sleep(1000)
+  }
+  return { ok: false, reason: `systemd did not reach running within ${SYSTEMD_BOOT_BUDGET_MS / 1000} s (last state: ${last || 'none'})` }
+}
+
+/**
+ * Copy a file (or the contents of a directory) into the container. A target under
+ * the guide user's home is handed to that user; any other target stays root's,
+ * mode 0755 (directories: world-readable and searchable).
+ */
+async function placeInBox(box, src, dest, { directory = false } = {}) {
+  const underHome = dest === SYSTEMD_HOME || dest.startsWith(`${SYSTEMD_HOME}/`)
+  const steps = [
+    () => box.docker(['exec', '-u', underHome ? SYSTEMD_USER : 'root', box.name, 'mkdir', '-p', directory ? dest : path.posix.dirname(dest)]),
+    () => box.docker(['cp', directory ? `${src}/.` : src, `${box.name}:${dest}`]),
+    ...(underHome ? [() => box.asRoot(['chown', '-R', `${SYSTEMD_USER}:${SYSTEMD_USER}`, dest])] : []),
+    () => box.asRoot(directory ? ['chmod', '-R', 'a+rX', dest] : ['chmod', '0755', dest])
+  ]
+  for (const step of steps) {
+    const r = await step()
+    if (r.code !== 0) throw new Error(`placing ${dest} in the container failed: ${lastLine(r.output)}`)
+  }
+}
 
 /**
  * Run one spec (and the specs it builds on). Returns `{ ok, reason }`; prints
@@ -284,6 +390,12 @@ export async function runGuide(
   }
   if (problems.length > 0) return { ok: false, reason: problems.join('; ') }
 
+  const envKinds = [...new Set(chain.map(({ spec }) => spec.env))]
+  if (envKinds.length > 1) {
+    return { ok: false, reason: `the specs of one run must share an env, found ${envKinds.join(', ')}` }
+  }
+  const systemdEnv = envKinds[0] === 'systemd'
+
   const downloads = noSubstitute
     ? []
     : plan.flatMap(({ block }) => {
@@ -291,25 +403,29 @@ export async function runGuide(
         return stepLine && /^# step: download /.test(stepLine) ? [parseDownload(stepLine)] : []
       })
   const linux = resolveLinuxBinary({ platform, binary, linuxBinary })
-  if (downloads.some((d) => d.gaia)) {
+  // In the systemd environment the `gaia` key is the Linux binary the container runs.
+  if (downloads.some((d) => d.gaia && !systemdEnv)) {
     if (!binary) return { ok: false, reason: '--binary <path> is required: the page has a download step' }
     if (!(await exists(binary))) return { ok: false, reason: `--binary ${binary} does not exist` }
   }
-  if (downloads.some((d) => d['gaia-linux'])) {
+  if (downloads.some((d) => d['gaia-linux'] || (systemdEnv && d.gaia))) {
     if (!linux) return { ok: false, reason: 'page needs a Linux binary; pass --linux-binary' }
     if (!(await exists(linux))) return { ok: false, reason: `--linux-binary ${linux} does not exist` }
   }
 
   const sandbox = await mkdtemp(path.join(os.tmpdir(), SANDBOX_PREFIX))
-  const env = guideEnv(process.env, {
-    sandbox,
-    spec: specName,
-    realHome: os.homedir(),
-    suffix: randomBytes(4).toString('hex')
-  })
+  const suffix = randomBytes(4).toString('hex')
+  const env = guideEnv(process.env, { sandbox, spec: specName, realHome: os.homedir(), suffix })
   const groups = new Set()
   const budgetMs = chain[chain.length - 1].spec.timeout_seconds * 1000
   const deadline = Date.now() + budgetMs
+
+  // The systemd container of this run, or null (a `dir` spec, or the CI host fallback).
+  let box = null
+  const makeBox = (name) => {
+    const docker = (args, ms = 60_000) => runProcess('docker', args, { cwd: sandbox, env, groups, deadline: Date.now() + ms })
+    return { name, docker, asRoot: (cmd, ms) => docker(['exec', '-u', 'root', name, ...cmd], ms) }
+  }
 
   let cleaned = false
   const cleanup = async () => {
@@ -317,11 +433,18 @@ export async function runGuide(
     cleaned = true
     for (const { name, spec } of [...chain].reverse()) {
       if (spec.teardown.trim() === '') continue
-      const r = await runBash(['-c', spec.teardown], { cwd: sandbox, env, groups, deadline: Date.now() + TEARDOWN_BUDGET_MS })
+      const r = box
+        ? await runProcess('docker', systemdExecArgs(box.name, spec.teardown), { cwd: sandbox, env, groups, deadline: Date.now() + TEARDOWN_BUDGET_MS })
+        : await runBash(['-c', spec.teardown], { cwd: sandbox, env, groups, deadline: Date.now() + TEARDOWN_BUDGET_MS })
       if (r.code !== 0) {
         log(`run-guide: teardown of ${name} exited ${r.code ?? r.signal}; check for leftovers`)
         log(tail(r.output))
       }
+    }
+    if (box) {
+      // Only this run's own container, by its unique name.
+      const r = await box.docker(['rm', '-f', box.name], TEARDOWN_BUDGET_MS)
+      if (r.code !== 0) log(`run-guide: could not remove container ${box.name}: ${lastLine(r.output)}`)
     }
     await stopGroups(groups)
     if (keep) log(`run-guide: sandbox kept at ${sandbox}`)
@@ -334,45 +457,79 @@ export async function runGuide(
   process.once('SIGTERM', onSignal)
 
   try {
+    if (systemdEnv) {
+      const name = systemdContainerName(specName, suffix)
+      box = makeBox(name)
+      const boot = await bootSystemd(name, box.docker)
+      if (boot.ok) {
+        log(`run-guide: systemd container ${name} is ${boot.state}`)
+      } else {
+        await box.docker(['rm', '-f', name], TEARDOWN_BUDGET_MS)
+        box = null
+        if (!systemdHostFallbackAllowed({ ci: process.env.CI, platform, hostHasSystemd: existsSync('/run/systemd/system') })) {
+          return {
+            ok: false,
+            reason: `the systemd environment is unavailable (${boot.reason}); the host fallback runs only when CI=true on a Linux host with systemd`
+          }
+        }
+        log('run-guide: systemd container unavailable, using CI host')
+        log(`run-guide: ${boot.reason}`)
+      }
+    }
+
     const total = plan.length
     for (let i = 0; i < total; i++) {
       const { block } = plan[i]
       const where = `${block.file}:${block.line}`
       const label = `run-guide: ${specName} block ${i + 1}/${total} (${where})`
-      const cwd = blockDir(block, sandbox)
-      if (!(await exists(cwd))) return { ok: false, reason: `${where}: the cd target ${path.relative(sandbox, cwd) || '.'} does not exist in the sandbox yet` }
+      const home = box ? SYSTEMD_HOME : sandbox
+      const P = box ? path.posix : path
+      const cwd = blockDir(block, home, P)
+      const cwdThere = box ? (await box.asRoot(['test', '-d', cwd])).code === 0 : await exists(cwd)
+      if (!cwdThere) {
+        const shown = box ? cwd : path.relative(sandbox, cwd) || '.'
+        return { ok: false, reason: `${where}: the cd target ${shown} does not exist in the ${box ? 'container' : 'sandbox'} yet` }
+      }
 
       const stepLine = block.code.split('\n')[2]
       if (!noSubstitute && stepLine && /^# step: download /.test(stepLine)) {
         const dl = parseDownload(stepLine)
-        if (dl.gaia) {
-          const dest = path.resolve(cwd, expandHome(dl.gaia, sandbox))
-          await mkdir(path.dirname(dest), { recursive: true })
-          await copyFile(binary, dest)
-          await chmod(dest, 0o755)
-          log(`run-guide: download step replaced: ${path.basename(binary)} -> ${path.relative(sandbox, dest)}`)
-        }
-        if (dl['gaia-linux']) {
-          const dest = path.resolve(cwd, expandHome(dl['gaia-linux'], sandbox))
-          await mkdir(path.dirname(dest), { recursive: true })
-          await copyFile(linux, dest)
-          await chmod(dest, 0o755)
-          log(`run-guide: download step replaced: ${path.basename(linux)} -> ${path.relative(sandbox, dest)}`)
-        }
-        if (dl.ansible) {
-          const dest = path.resolve(cwd, expandHome(dl.ansible, sandbox))
-          await cp(path.join(REPO_ROOT, 'deploy', 'ansible'), dest, { recursive: true })
-          log(`run-guide: download step replaced: deploy/ansible -> ${path.relative(sandbox, dest)}`)
+        const items = []
+        if (dl.gaia) items.push({ rel: dl.gaia, src: systemdEnv ? linux : binary })
+        if (dl['gaia-linux']) items.push({ rel: dl['gaia-linux'], src: linux })
+        if (dl.ansible) items.push({ rel: dl.ansible, src: path.join(REPO_ROOT, 'deploy', 'ansible'), directory: true })
+        for (const { rel, src, directory = false } of items) {
+          const dest = P.resolve(cwd, expandHome(rel, home, P))
+          const what = directory ? 'deploy/ansible' : path.basename(src)
+          if (box) {
+            try {
+              await placeInBox(box, src, dest, { directory })
+            } catch (err) {
+              return { ok: false, reason: `${where}: ${err.message}` }
+            }
+            log(`run-guide: download step replaced: ${what} -> container:${dest}`)
+          } else {
+            if (directory) {
+              await cp(src, dest, { recursive: true })
+            } else {
+              await mkdir(path.dirname(dest), { recursive: true })
+              await copyFile(src, dest)
+              await chmod(dest, 0o755)
+            }
+            log(`run-guide: download step replaced: ${what} -> ${path.relative(sandbox, dest)}`)
+          }
         }
         log(`${label} ok`)
         continue
       }
 
-      const missing = await missingPrerequisites(block, cwd, sandbox, env)
+      const missing = await missingPrerequisites(block, cwd, home, env, box)
       if (missing.length > 0) {
         return { ok: false, reason: `${where}: missing prerequisite ${missing.join(', ')} (named by # Requires:)` }
       }
-      const result = await runBash(['-euo', 'pipefail', '-c', block.code], { cwd: sandbox, env, groups, deadline })
+      const result = box
+        ? await runProcess('docker', systemdExecArgs(box.name, block.code), { cwd: sandbox, env, groups, deadline })
+        : await runBash(['-euo', 'pipefail', '-c', block.code], { cwd: sandbox, env, groups, deadline })
       if (result.timedOut) {
         log(tail(result.output))
         return { ok: false, reason: `${where}: the run exceeded its ${budgetMs / 1000} s budget` }
