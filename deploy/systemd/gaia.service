@@ -1,3 +1,14 @@
+# Gaia Secrets Management Daemon - standalone systemd unit
+#
+# This unit mirrors deploy/ansible/roles/gaia/templates/gaia.service.j2. The two
+# files carry the same four lifecycle settings: the `start` command,
+# GAIA_PASSPHRASE_FILE, RestartPreventExitStatus=3 and TimeoutStopSec=10s.
+#
+# A missing /etc/gaia/gaia-config.yaml is fine: the daemon applies its defaults.
+# The passphrase file must be mode 0600 and owned by the service user (gaia).
+# Stop completes within about 5 s (the daemon's forced exit), under the 10 s
+# ceiling set by TimeoutStopSec.
+
 [Unit]
 Description="Gaia Secrets Management Daemon"
 Documentation=https://github.com/stain-win/gaia
@@ -11,11 +22,21 @@ User=gaia
 Group=gaia
 
 Type=simple
-ExecStart=/usr/local/bin/gaia daemon start --config /etc/gaia/gaia-config.yaml
+ExecStart=/usr/local/bin/gaia start --config /etc/gaia/gaia-config.yaml
+
+# Unattended unlock: the daemon reads the master passphrase from this file at
+# start. The value is a path, not a secret. Never put the passphrase itself in
+# this unit.
+Environment=GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase
 
 # Automatically restart the service on failure
 Restart=on-failure
 RestartSec=5s
+# Exit status 3 is an unlock failure (wrong passphrase or unreadable file).
+# Restarting cannot fix it, so do not crash-loop. See `journalctl -u gaia`.
+RestartPreventExitStatus=3
+# Longer than the daemon's 5 s forced exit after a stop signal.
+TimeoutStopSec=10s
 
 # The working directory for the daemon, where it can store its database file.
 WorkingDirectory=/var/lib/gaia
