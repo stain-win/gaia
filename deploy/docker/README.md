@@ -1,6 +1,6 @@
 # Gaia Docker Environment Setup
 
-This guide covers both the **production** Docker Compose setup and the **dev image** for local development.
+This directory holds the **reference stack** (`compose.yaml`) and the **dev image** for local development.
 
 ---
 
@@ -43,124 +43,97 @@ for settings (`DOCS_HOST`, `DOCS_VERSION`, `DOCS_COMMIT`, `DOCS_PORT`) and the C
 
 ---
 
-## Production setup
 
-This guide explains how to set up and run the Gaia ecosystem using Docker Compose. It assumes you have already created the local configuration directories as described in the main project `README.md`.
+## Reference stack (compose.yaml)
 
-> **Notes on the container setup:**
->
-> - The daemon expects its configuration at `/etc/gaia/gaia-config.yaml`, so name
->   your file `config/daemon/gaia-config.yaml` (the host directory is mounted at
->   `/etc/gaia`, **read-only**).
-> - The compose file publishes the gRPC port on the **host loopback only**
->   (`127.0.0.1:50051`). If remote clients must reach the daemon, change the
->   port mapping deliberately and firewall it.
-> - Inside the container the daemon should listen on all interfaces
->   (`listen_addr: "0.0.0.0:50051"` in the container's config) — the loopback
->   restriction is applied at the host port mapping, and other services on the
->   `gaia-net` Docker network connect directly to `daemon:50051`.
-> - The container runs as a non-root user with all Linux capabilities dropped
->   and `no-new-privileges` set, and has a TCP healthcheck on port 50051.
+`compose.yaml` runs a complete Gaia deployment: it initialises the database on the first start,
+starts the daemon unlocked, registers a sample client, and runs a sample Go service that reads one
+secret over mTLS. It is the only production stack in this directory. The step-by-step guide is on
+the docs site at `/deployment/docker-compose`.
 
-## 1. Generate and Place Certificates
+### Prerequisites
 
-Before you can run the services, you need to generate the necessary TLS certificates for secure communication between the daemon and clients.
+- Docker with Compose v2 (`docker compose version`).
+- A Linux `gaia` binary for the architecture Docker runs on.
 
-**A. Generate Initial Certificates**
+### Prepare
 
-From the **root of the Gaia project**, run the `certs generate` command. This creates the Certificate Authority (CA), the server certificate, and an initial administrative client certificate.
+Run these from this directory (`deploy/docker`).
+
+1. **State directories.** The stack keeps its certificates, database and client credentials on the
+   host, in directories you own:
+
+   ```sh
+   mkdir -p state/etc state/data state/creds
+   ```
+
+2. **Passphrase file.** The master passphrase is a Compose secret read from a file with mode 0600.
+   Keep the file outside this directory so it is never committed or copied into an image. Create it
+   empty with the right mode, then open it in an editor and write the passphrase on one line. The
+   passphrase must pass Gaia's strength check, because this stack does not run in unsafe mode.
+
+   ```sh
+   mkdir -p "$HOME/.gaia-secrets"
+   install -m 0600 /dev/null "$HOME/.gaia-secrets/passphrase"
+   ${EDITOR:-vi} "$HOME/.gaia-secrets/passphrase"
+   ```
+
+3. **`.env` file.** Create `.env` next to `compose.yaml` with the host user and group ids (so the
+   state directories stay owned by you) and the path of the passphrase file. The file names the
+   path only, never the passphrase itself.
+
+   ```sh
+   printf 'GAIA_UID=%s\nGAIA_GID=%s\nGAIA_PASSPHRASE_FILE=%s\n' \
+     "$(id -u)" "$(id -g)" "$HOME/.gaia-secrets/passphrase" > .env
+   ```
+
+4. **Linux binary in `bin/`.** `Dockerfile.gaia` copies a prebuilt binary from `bin/gaia`. Put the
+   Linux release binary there and make it executable. From a source checkout you can build it
+   instead (run from the repository root, then copy the result to `deploy/docker/bin/gaia`):
+
+   ```sh
+   make guide-binary GOOS=linux GOARCH=amd64 GUIDE_GOOS=linux GUIDE_GOARCH=amd64
+   mkdir -p deploy/docker/bin
+   cp bin/guide/gaia-linux-amd64 deploy/docker/bin/gaia
+   ```
+
+   Use `arm64` in all three places on an arm64 Docker host.
+
+### Run
 
 ```sh
-# Run from the project root
-go run ./apps/gaia certs generate
+docker compose up -d --build
 ```
 
-This will create a `certs` directory in your project root.
+One command takes the stack to an unlocked daemon: `init` generates the certificates and the
+database (a no-op when the database already exists), `daemon` starts and unlocks from the secret
+file, `register` creates the `sample-app` client and imports the seed, and `app` reads its secret.
+The gRPC port is not published on the host; only containers on the stack network reach the daemon.
 
-**B. Copy Certificates to Docker Config**
+```sh
+docker compose ps
+docker compose logs app
+```
 
-Next, copy the generated files into the correct `config` directories within `deploy/docker`.
+### Admin commands
 
-1.  **Copy Server and CA Certificates:**
+Administrative commands run in a throwaway container through the `admin` service (profile
+`tools`), which connects to the running daemon with the certificates under `state/`:
 
-    ```sh
-    # Make sure the target directory exists
-    mkdir -p config/daemon/certs
+```sh
+docker compose run --rm admin status
+docker compose run --rm admin clients list
+docker compose run --rm admin secrets list
+```
 
-    # Copy the files
-    cp ../../certs/ca.crt ../../certs/server.crt ../../certs/server.key config/daemon/certs/
-    ```
+### Stop and restart
 
-2.  **Copy Admin Client Certificates:**
+`docker compose stop` sends the daemon a signal and it exits within 5 seconds, because it forces
+an exit 5 seconds after a signal. `stop_grace_period: 10s` leaves it twice that, so Compose does
+not kill it first. A restart (`docker compose up -d`, or the daemon's `restart: on-failure:3`
+policy) unlocks the daemon again from the same secret file, so nothing needs to be typed after a
+restart. A wrong passphrase makes the daemon exit with code 3; the bounded restart count stops a
+crash loop.
 
-    The `docker-compose.yml` is configured to use a client certificate named `admin-client`. Let's rename the default `gaia-cli` certificate for clarity.
-
-    ```sh
-    # Make sure the target directory exists
-    mkdir -p config/client/certs
-
-    # Copy the files, renaming the client cert
-    cp ../../certs/ca.crt config/client/certs/
-    cp ../../certs/gaia-cli.crt config/client/certs/admin-client.crt
-    cp ../../certs/gaia-cli.key config/client/certs/admin-client.key
-    ```
-
-## 2. Build and Run the Services
-
-Now you are ready to build the Docker images and launch the services.
-
-1.  **Build the Images:**
-
-    From within the `deploy/docker` directory, run:
-    ```sh
-    docker-compose build
-    ```
-
-2.  **Initialize the Daemon:**
-
-    Run the `init` command using the `client` service. This will create the encrypted database inside the `gaia-data` Docker volume. You will be prompted to enter your master passphrase.
-
-    ```sh
-    docker-compose run --rm client init
-    ```
-
-3.  **Start the Daemon:**
-
-    Start the Gaia daemon in detached mode.
-    ```sh
-    docker-compose up -d daemon
-    ```
-
-Your Gaia daemon is now running in the background. You can view its logs with `docker-compose logs -f daemon`.
-
-## 3. Using the Client to Manage Gaia
-
-To run administrative commands, use `docker-compose run` with the `client` service. This creates a temporary container that connects to your running daemon, executes the command, and then exits.
-
-### Example Commands:
-
-*   **Check the daemon status:**
-    ```sh
-    docker-compose run --rm client status
-    ```
-
-*   **List registered clients:**
-    ```sh
-    docker-compose run --rm client clients list
-    ```
-
-*   **Register a new client named `my-app`:**
-    The generated certificates will be saved inside the `deploy/docker/config/client/certs` directory on your host machine.
-    ```sh
-    docker-compose run --rm client clients register my-app --output-dir /etc/gaia/certs
-    ```
-
-*   **Add a new secret:**
-    ```sh
-    docker-compose run --rm client secrets add my-app production DATABASE_URL "postgres://user:pass@host:port/db"
-    ```
-
-*   **Retrieve a secret:**
-    ```sh
-    docker-compose run --rm client secrets get my-app production DATABASE_URL
-    ```
+To remove the stack and its state, run `docker compose down` and delete `state/`. Deleting
+`state/` destroys the database and the certificates.
