@@ -75,7 +75,7 @@ export function runnableBlocks(markdown, file) {
  * `# Requires:` line -> what the block needs before it runs. Items are comma
  * separated and trimmed; an item that looks like a bare command name (no dot,
  * no slash) is a command, any other item is a path; the single item `none`
- * means nothing is required.
+ * means nothing is required; `none` next to another item throws.
  *
  * @param {string} line
  * @returns {{none: boolean, paths: string[], commands: string[]}}
@@ -87,6 +87,9 @@ export function parseRequires(line) {
     .map((s) => s.trim())
     .filter((s) => s !== '')
   if (items.length === 1 && items[0] === 'none') return { none: true, paths: [], commands: [] }
+  if (items.includes('none')) {
+    throw new Error('`# Requires: none` cannot be combined with other items; list the items or write none alone')
+  }
   const commands = []
   const paths = []
   for (const item of items) (COMMAND_NAME.test(item) ? commands : paths).push(item)
@@ -136,6 +139,13 @@ export function validateBlock(block) {
   if (!REQUIRES_LINE.test(lines[1] ?? '')) {
     errors.push(`${where}: the second line must be \`# Requires: <items>\` (every command restates its prerequisites)`)
   }
+  if (REQUIRES_LINE.test(lines[1] ?? '')) {
+    try {
+      parseRequires(lines[1])
+    } catch (err) {
+      errors.push(`${where}: ${err.message}`)
+    }
+  }
   if (STEP_LINE.test(lines[2] ?? '')) {
     try {
       parseDownload(lines[2])
@@ -144,6 +154,26 @@ export function validateBlock(block) {
     }
   }
   return errors
+}
+
+/**
+ * The chain-level rules for one page's blocks (the empty edge): the page must
+ * have at least one `sh` block, and the last block must be followed by a
+ * non-blank expected `text` block, so a guide always ends on something checked.
+ * Returns `"<file>[:<line>]: ..."` strings; an empty list means the chain is
+ * runnable.
+ *
+ * @param {{file: string, line: number, expected: string | undefined}[]} blocks
+ * @param {string} file  the page name used in errors
+ * @returns {string[]}
+ */
+export function chainProblems(blocks, file) {
+  if (blocks.length === 0) return [`${file}: the source has no sh block to run`]
+  const last = blocks[blocks.length - 1]
+  if (last.expected === undefined || last.expected.trim() === '') {
+    return [`${file}:${last.line}: the last sh block has no expected text block after it`]
+  }
+  return []
 }
 
 /**

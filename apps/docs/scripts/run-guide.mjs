@@ -25,6 +25,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import {
+  chainProblems,
   parseDownload,
   parseRequires,
   runnableBlocks,
@@ -57,6 +58,7 @@ export async function listSpecs(guidesDir = GUIDES_DIR) {
     .sort()
 }
 
+/** One validated spec by name; throws naming the spec when it is missing or invalid. */
 async function loadSpec(name, guidesDir) {
   let text
   try {
@@ -66,6 +68,20 @@ async function loadSpec(name, guidesDir) {
     throw err
   }
   return validateSpec(parseYaml(text), name)
+}
+
+/**
+ * Every spec of a directory, validated: `{ name, spec, sourcePath }` sorted by
+ * name, where `sourcePath` is the absolute path of the page the spec runs. A
+ * spec `source` is relative to apps/docs, or absolute (tests only).
+ */
+export async function loadSpecs(guidesDir = GUIDES_DIR) {
+  const specs = []
+  for (const name of await listSpecs(guidesDir)) {
+    const spec = await loadSpec(name, guidesDir)
+    specs.push({ name, spec, sourcePath: path.resolve(APP_DIR, spec.source) })
+  }
+  return specs
 }
 
 /** The specs to run, `after` specs first, the requested spec last. Cycles throw. */
@@ -230,12 +246,9 @@ export async function runGuide(specName, { binary, keep = false, noSubstitute = 
     } catch (err) {
       return { ok: false, reason: err.message }
     }
-    if (blocks.length === 0) return { ok: false, reason: `${file}: the source has no sh block to run` }
+    if (blocks.length === 0) return { ok: false, reason: chainProblems(blocks, file).join('; ') }
     for (const block of blocks) problems.push(...validateBlock(block))
-    const last = blocks[blocks.length - 1]
-    if (last.expected === undefined || last.expected.trim() === '') {
-      problems.push(`${file}:${last.line}: the last sh block has no expected text block after it`)
-    }
+    problems.push(...chainProblems(blocks, file))
     for (const block of blocks) plan.push({ spec: name, block })
   }
   if (problems.length > 0) return { ok: false, reason: problems.join('; ') }
@@ -337,11 +350,13 @@ export async function runGuide(specName, { binary, keep = false, noSubstitute = 
 }
 
 function parseArgs(argv) {
-  const opts = { spec: undefined, binary: undefined, keep: false, noSubstitute: false, list: false, json: false }
+  const opts = { spec: undefined, binary: undefined, specsDir: undefined, keep: false, noSubstitute: false, list: false, json: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--binary') opts.binary = argv[++i]
     else if (a.startsWith('--binary=')) opts.binary = a.slice('--binary='.length)
+    else if (a === '--specs-dir') opts.specsDir = argv[++i]
+    else if (a.startsWith('--specs-dir=')) opts.specsDir = a.slice('--specs-dir='.length)
     else if (a === '--keep') opts.keep = true
     else if (a === '--no-substitute') opts.noSubstitute = true
     else if (a === '--list') opts.list = true
@@ -353,7 +368,8 @@ function parseArgs(argv) {
   return opts
 }
 
-const USAGE = 'usage: run-guide.mjs <spec> --binary <path> [--keep] [--no-substitute]\n       run-guide.mjs --list --json'
+const USAGE =
+  'usage: run-guide.mjs <spec> --binary <path> [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       (--specs-dir <dir> reads specs from <dir>; tests only)'
 
 async function main() {
   let opts
@@ -363,12 +379,13 @@ async function main() {
     console.error(`${err.message}\n${USAGE}`)
     process.exit(2)
   }
+  const guidesDir = opts.specsDir ? path.resolve(opts.specsDir) : GUIDES_DIR
   if (opts.list) {
     if (!opts.json) {
       console.error(`--list needs --json\n${USAGE}`)
       process.exit(2)
     }
-    console.log(JSON.stringify(await listSpecs()))
+    console.log(JSON.stringify(await listSpecs(guidesDir)))
     return
   }
   if (!opts.spec) {
@@ -376,7 +393,7 @@ async function main() {
     process.exit(2)
   }
   const binary = opts.binary ? path.resolve(opts.binary) : undefined
-  const { ok, reason } = await runGuide(opts.spec, { binary, keep: opts.keep, noSubstitute: opts.noSubstitute })
+  const { ok, reason } = await runGuide(opts.spec, { binary, keep: opts.keep, noSubstitute: opts.noSubstitute, guidesDir })
   console.log(ok ? `PASS ${opts.spec}` : `FAIL ${opts.spec}: ${reason}`)
   process.exit(ok ? 0 : 1)
 }
