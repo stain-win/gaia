@@ -1,0 +1,13 @@
+# Run spec for the consuming-gaia-secrets skill (AGENT-04, D-19): scripts/run-guide.mjs
+# runs the Docker Compose guide first, then every sh block of the skill, in the same
+# sandbox, and passes only when the last block's output (the doctor result) contains
+# the text block that follows it. The skill is the page under test, so its commands
+# are executed in CI against a real Compose deployment.
+#
+# The Compose guide's teardown removes the run's own Compose project (the runner gives
+# every run a unique COMPOSE_PROJECT_NAME), so this spec needs none of its own.
+source: ../../.claude/skills/consuming-gaia-secrets/SKILL.md
+env: dir
+after: [deployment-docker-compose]
+teardown: ""
+timeout_seconds: 1200
