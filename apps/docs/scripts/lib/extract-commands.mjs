@@ -1,0 +1,184 @@
+// Command-block extraction for the guide runner (D-10, DOCS-02).
+//
+// A guide page is also its own test script: every fenced `sh` block is a
+// command a reader copies, and the runner (scripts/run-guide.mjs) executes the
+// same blocks in an empty sandbox. This module is the pure half: it finds the
+// blocks, pairs each with the `text` block that follows it, and checks the
+// block-level contract. It does no I/O; the runner owns files, processes and
+// the sandbox. Importing it runs nothing.
+//
+// The block contract (every runnable block is self-contained, so a reader and
+// a stateless coding agent get the same result):
+//   line 1   cd <dir>                         the working directory, stated
+//   line 2   # Requires: <items>              the prerequisites, restated
+//   line 3   # step: download key=path ...    optional; the block the runner
+//                                             replaces with a built binary
+import { unified } from 'unified'
+import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
+
+const CD_LINE = /^cd \S+$/
+const REQUIRES_LINE = /^# Requires: .+$/
+const STEP_LINE = /^# step: /
+const COMMAND_NAME = /^[a-z][a-z0-9-]*$/
+const SPEC_NAME = /^[a-z0-9-]+$/
+
+// Keys a `# step: download` line may carry. `gaia` is the binary the runner
+// copies in; `ansible` is the repository's deploy/ansible tree (Plan 12).
+// Plan 16 adds `gaia-linux`.
+const DOWNLOAD_KEYS = ['gaia', 'ansible']
+
+// Spec keys. Plan 11 adds `systemd` to ENV_VALUES; Plan 16 adds `assets`.
+const SPEC_KEYS = ['source', 'env', 'after', 'teardown', 'timeout_seconds']
+const ENV_VALUES = ['dir']
+
+/**
+ * Every fenced `sh` code block of a Markdown page, in source-line order,
+ * including blocks nested in list items. `expected` is the value of the
+ * `text` block that is the very next sibling of the `sh` block, else
+ * undefined. An `.mdx` source is rejected: MDX `Tabs` can hold alternatives
+ * that must not both run.
+ *
+ * @param {string} markdown page source
+ * @param {string} file     name used in errors and returned on every block
+ * @returns {{file: string, line: number, code: string, expected: string | undefined}[]}
+ */
+export function runnableBlocks(markdown, file) {
+  if (file.endsWith('.mdx')) {
+    throw new Error(
+      `${file}: an .mdx source cannot be executed; MDX Tabs can hold alternatives that must not both run. Use a .md page.`
+    )
+  }
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown)
+  const blocks = []
+  const walk = (node) => {
+    const children = node.children ?? []
+    children.forEach((child, i) => {
+      if (child.type === 'code' && child.lang === 'sh') {
+        const next = children[i + 1]
+        blocks.push({
+          file,
+          line: child.position.start.line,
+          code: child.value,
+          expected: next && next.type === 'code' && next.lang === 'text' ? next.value : undefined
+        })
+      }
+      walk(child)
+    })
+  }
+  walk(tree)
+  blocks.sort((a, b) => a.line - b.line)
+  return blocks
+}
+
+/**
+ * `# Requires:` line -> what the block needs before it runs. Items are comma
+ * separated and trimmed; an item that looks like a bare command name (no dot,
+ * no slash) is a command, any other item is a path; the single item `none`
+ * means nothing is required.
+ *
+ * @param {string} line
+ * @returns {{none: boolean, paths: string[], commands: string[]}}
+ */
+export function parseRequires(line) {
+  const body = line.replace(/^# Requires:\s*/, '')
+  const items = body
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s !== '')
+  if (items.length === 1 && items[0] === 'none') return { none: true, paths: [], commands: [] }
+  const commands = []
+  const paths = []
+  for (const item of items) (COMMAND_NAME.test(item) ? commands : paths).push(item)
+  return { none: false, paths, commands }
+}
+
+/**
+ * `# step: download key=path [key=path]` -> `{ gaia?, ansible? }`. Any other
+ * key, a missing `=`, or a line that is not a download step throws.
+ *
+ * @param {string} line
+ * @returns {{gaia?: string, ansible?: string}}
+ */
+export function parseDownload(line) {
+  const m = /^# step: download(?:\s+(.*))?$/.exec(line)
+  if (!m) throw new Error(`not a download step: ${JSON.stringify(line)}`)
+  const out = {}
+  const pairs = (m[1] ?? '').split(/\s+/).filter((s) => s !== '')
+  if (pairs.length === 0) throw new Error('download step names no key=path pair')
+  for (const pair of pairs) {
+    const eq = pair.indexOf('=')
+    const key = eq === -1 ? pair : pair.slice(0, eq)
+    const value = eq === -1 ? '' : pair.slice(eq + 1)
+    if (!DOWNLOAD_KEYS.includes(key)) {
+      throw new Error(`unknown download key ${JSON.stringify(key)} (allowed: ${DOWNLOAD_KEYS.join(', ')})`)
+    }
+    if (value === '') throw new Error(`download key ${JSON.stringify(key)} has no path`)
+    out[key] = value
+  }
+  return out
+}
+
+/**
+ * The block-level contract. Returns a list of `"<file>:<line>: ..."` error
+ * strings; an empty list means the block is well formed.
+ *
+ * @param {{file: string, line: number, code: string}} block
+ * @returns {string[]}
+ */
+export function validateBlock(block) {
+  const where = `${block.file}:${block.line}`
+  const errors = []
+  const lines = block.code.split('\n')
+  if (!CD_LINE.test(lines[0] ?? '')) {
+    errors.push(`${where}: the first line must be \`cd <dir>\` (every command states its working directory)`)
+  }
+  if (!REQUIRES_LINE.test(lines[1] ?? '')) {
+    errors.push(`${where}: the second line must be \`# Requires: <items>\` (every command restates its prerequisites)`)
+  }
+  if (STEP_LINE.test(lines[2] ?? '')) {
+    try {
+      parseDownload(lines[2])
+    } catch (err) {
+      errors.push(`${where}: ${err.message}`)
+    }
+  }
+  return errors
+}
+
+/**
+ * Check a parsed guide spec (apps/docs/data/guides/<name>.yaml). Returns the
+ * spec unchanged; throws naming the spec on the first problem. Unknown keys
+ * throw, so a later plan's key must be added here first.
+ *
+ * @param {unknown} obj  the parsed YAML document
+ * @param {string} name  the spec name (the file name without `.yaml`)
+ */
+export function validateSpec(obj, name) {
+  if (!SPEC_NAME.test(name)) throw new Error(`spec ${JSON.stringify(name)}: the name must match ^[a-z0-9-]+$`)
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(`spec ${name}: must be a mapping of keys to values`)
+  }
+  for (const key of Object.keys(obj)) {
+    if (!SPEC_KEYS.includes(key)) {
+      throw new Error(`spec ${name}: unknown key ${JSON.stringify(key)} (allowed: ${SPEC_KEYS.join(', ')})`)
+    }
+  }
+  for (const key of SPEC_KEYS) {
+    if (!(key in obj)) throw new Error(`spec ${name}: missing key ${JSON.stringify(key)}`)
+  }
+  if (typeof obj.source !== 'string' || obj.source === '') {
+    throw new Error(`spec ${name}: source must be a non-empty string (a path relative to apps/docs)`)
+  }
+  if (!ENV_VALUES.includes(obj.env)) {
+    throw new Error(`spec ${name}: env must be one of ${ENV_VALUES.join(', ')}`)
+  }
+  if (!Array.isArray(obj.after) || obj.after.some((n) => typeof n !== 'string' || !SPEC_NAME.test(n))) {
+    throw new Error(`spec ${name}: after must be a list of spec names matching ^[a-z0-9-]+$`)
+  }
+  if (typeof obj.teardown !== 'string') throw new Error(`spec ${name}: teardown must be a string`)
+  if (!Number.isInteger(obj.timeout_seconds) || obj.timeout_seconds <= 0) {
+    throw new Error(`spec ${name}: timeout_seconds must be a positive integer`)
+  }
+  return obj
+}

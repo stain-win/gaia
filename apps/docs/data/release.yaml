@@ -1,0 +1,7 @@
+# The release tag the guides under apps/docs/content are written for (D-08).
+# Every pinned version on a guide page must equal this tag (Plan 16's
+# release-pin test), and `make guide-binary` stamps the binary the runner
+# substitutes for the download step with it, so the page's `./gaia version`
+# check passes verbatim. Flipped at release time (Plan 14) together with
+# data/since.yaml.
+tag: v0.0.1-rc.17

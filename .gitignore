@@ -52,3 +52,6 @@ dist/
 
 # macOS Finder metadata
 .DS_Store
+
+# Binaries built by `make guide-binary` for the docs guide runner
+/bin/guide/

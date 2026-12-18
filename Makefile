@@ -67,7 +67,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify guide-binary help
 
 # Default command to run everything
 all: protoc build
@@ -97,6 +97,7 @@ help:
 	@echo "  make docs-up          - Build and start the docs container on 127.0.0.1:8080"
 	@echo "  make docs-verify      - Check the running docs container over HTTP"
 	@echo "  make docs-down        - Stop the docs container"
+	@echo "  make guide-binary     - Build bin/guide/gaia-<os>-<arch> stamped with the tag in apps/docs/data/release.yaml (the binary the guide runner substitutes for the download step)"
 	@echo ""
 	@echo "Other:"
 	@echo "  make debug_build      - Build with debug flags"
@@ -137,6 +138,23 @@ docs-down:
 # Fetch and check the running docs container (run docs-up first).
 docs-verify:
 	node apps/docs/scripts/verify-site.mjs http://127.0.0.1:$${DOCS_PORT:-8080}
+
+# The binary the guide runner (apps/docs/scripts/run-guide.mjs) substitutes for a
+# page's download step (D-11). Stamped with the release tag the guides are
+# written for (apps/docs/data/release.yaml, leading `v` removed) so the page's
+# `./gaia version` check passes verbatim. The tag reaches the shell through the
+# environment and is checked with the CHECK_BUILD_VERSION character rule; make
+# never pastes it into a recipe line.
+GUIDE_RELEASE_FILE := apps/docs/data/release.yaml
+GUIDE_GOOS := $(shell go env GOOS)
+GUIDE_GOARCH := $(shell go env GOARCH)
+guide-binary: export GAIA_BUILD_VERSION := $(shell sed -n 's/^tag:[[:space:]]*v\{0,1\}\([^[:space:]]*\)[[:space:]]*$$/\1/p' $(GUIDE_RELEASE_FILE))
+guide-binary: export GAIA_BUILD_COMMIT := guide
+guide-binary: export GAIA_BUILD_DATE := guide
+guide-binary:
+	@$(CHECK_BUILD_VERSION)
+	@mkdir -p $(GO_BIN_DIR)/guide
+	cd $(APP_DIR) && go build -ldflags="-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION'" -o ../../$(GO_BIN_DIR)/guide/$(GAIA_BIN_NAME)-$(GUIDE_GOOS)-$(GUIDE_GOARCH) ./main.go
 
 # Build the JavaScript/TypeScript client library
 build-js-client: protoc-client-js
