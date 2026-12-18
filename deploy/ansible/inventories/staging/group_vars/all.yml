@@ -3,13 +3,20 @@
 #
 # Less strict settings for development/testing
 
-gaia_version: "latest"
+# Gaia version to install, WITHOUT a leading "v". Required: there is no "latest".
+gaia_version: "0.0.1-rc.17"
+
+# Master passphrase. Never write the value here. Keep it in an Ansible Vault
+# file and reference it, for example:
+#   ansible-vault create group_vars/all/vault.yml   (defines vault_gaia_passphrase)
+# then uncomment:
+# gaia_passphrase: "{{ vault_gaia_passphrase }}"
+
+# DNS name other hosts use to reach Gaia (optional; added to the server certificate)
+# gaia_server_name: "gaia-staging.example.com"
+
 gaia_listen_addr: "0.0.0.0:50051"
 gaia_timeout: "30s"
-
-# Admin users - add your SSH user here
-gaia_admin_users:
-  - ubuntu          # Replace with your SSH username
 
 # More verbose logging for debugging
 gaia_log_level: "debug"
