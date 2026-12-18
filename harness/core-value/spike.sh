@@ -16,7 +16,10 @@
 # The spike spends model tokens and needs the caller's own API keys, so it is
 # run by hand and never from CI (D-13). Keys are read from the caller's
 # environment only; no key value is printed, and transcripts are scanned for
-# key-shaped strings and removed if one is found.
+# key-shaped strings and removed if one is found. The credential strings used by
+# that scan are assembled in shell memory only after the agent has exited and are
+# dropped before the next agent starts; no file in the working area ever holds
+# them while an agent can read it.
 #
 # --dry-run prints the exact wrapper invocations and environment variable
 # names (never values) and exits 0 without starting anything or spending
@@ -84,12 +87,15 @@ case "$WORK/" in
 esac
 
 DOCS_STARTED=0
-# Token strings used by the leak scan. It is key material, so it lives only in
-# the working area, is created mode 0600, and is deleted on exit.
-KEY_PATTERNS="$WORK/key-patterns.tmp"
+# Credential strings for the leak scan live ONLY in this shell variable, only
+# between an agent's exit and the end of that agent's scan. They are never written
+# to a file: a full-access agent can read anything under $WORK, including the
+# other agent's credential, so nothing credential-bearing may be on disk while an
+# agent runs.
+KEY_PATTERNS_DATA=""
 cleanup() {
   local rc=$?
-  rm -f "$KEY_PATTERNS"
+  KEY_PATTERNS_DATA=""
   if [ "$DOCS_STARTED" = "1" ]; then
     make -C "$REPO_ROOT" docs-down >/dev/null 2>&1 || echo "spike.sh: warning: make docs-down failed" >&2
   fi
@@ -187,22 +193,11 @@ fi
 # expected line appear escaped there.
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
-# build_key_patterns: collect every credential this run can expose into
-# $KEY_PATTERNS (one literal per line, mode 0600): the API keys and the
-# subscription token from the environment, and, on the ChatGPT-login path, every
-# string value of 20+ characters in the caller's Codex auth.json (its tokens).
-# Nothing is printed. It fails (so the run does not start) when the auth file
-# cannot be parsed, because an unscanned transcript is not acceptable.
-build_key_patterns() {
-  local v codex_auth
-  ( umask 077; : >"$KEY_PATTERNS" )
-  for v in "${ANTHROPIC_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${CODEX_API_KEY:-}" "${OPENAI_API_KEY:-}"; do
-    [ -n "$v" ] || continue
-    printf '%s\n' "$v" >>"$KEY_PATTERNS"
-  done
-  if [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ] && [ "$ONLY_AGENT" != "claude" ]; then
-    codex_auth="${CODEX_HOME:-$HOME/.codex}/auth.json"
-    python3 -I -c '
+# parse_codex_tokens <auth.json>: print every string value of 20+ characters in
+# the file (its tokens), one per line. Output goes to the caller's pipe or
+# variable, never to a file. Fails when the file cannot be read or parsed.
+parse_codex_tokens() {
+  python3 -I -c '
 import json, sys
 def walk(o):
     if isinstance(o, dict):
@@ -217,14 +212,45 @@ with open(sys.argv[1]) as fh:
     data = json.load(fh)
 for s in walk(data):
     print(s)
-' "$codex_auth" >>"$KEY_PATTERNS" 2>/dev/null || return 1
+' "$1" 2>/dev/null
+}
+
+CODEX_SCAN_AUTH="${CODEX_HOME:-$HOME/.codex}/auth.json"
+codex_scan_wanted() {
+  [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ] && [ "$ONLY_AGENT" != "claude" ]
+}
+
+# build_key_patterns: collect every credential this run can expose into the
+# shell variable KEY_PATTERNS_DATA (one literal per line): the API keys and the
+# subscription token from the environment, and, on the ChatGPT-login path, every
+# token string in the caller's Codex auth.json. Nothing is printed or written to
+# disk. It is called AFTER an agent has exited and followed by clear_key_patterns
+# as soon as that agent's transcript has been scanned. Both agents' credentials
+# are included, so each transcript is checked for the other agent's too. Fails
+# when the auth file cannot be parsed.
+build_key_patterns() {
+  local v tokens
+  KEY_PATTERNS_DATA=""
+  for v in "${ANTHROPIC_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${CODEX_API_KEY:-}" "${OPENAI_API_KEY:-}"; do
+    [ -n "$v" ] || continue
+    KEY_PATTERNS_DATA+="$v"$'\n'
+  done
+  if codex_scan_wanted; then
+    if ! tokens=$(parse_codex_tokens "$CODEX_SCAN_AUTH"); then
+      KEY_PATTERNS_DATA=""
+      return 1
+    fi
+    [ -z "$tokens" ] || KEY_PATTERNS_DATA+="$tokens"$'\n'
   fi
   return 0
 }
+clear_key_patterns() { KEY_PATTERNS_DATA=""; }
 
 # key_leak <file>: succeeds (and says nothing about what matched) when the file
 # holds a key-shaped string, a JWT-shaped string, or a literal copy of any
-# credential collected by build_key_patterns.
+# credential in KEY_PATTERNS_DATA. The literals reach grep through a pipe
+# (process substitution) and printf is a shell builtin, so they appear in no
+# file and in no command line.
 key_leak() {
   local f="$1"
   [ -f "$f" ] || return 1
@@ -234,15 +260,27 @@ key_leak() {
   if grep -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f"; then
     return 0
   fi
-  if [ -s "$KEY_PATTERNS" ] && grep -F -q -f "$KEY_PATTERNS" "$f"; then
+  if [ -n "$KEY_PATTERNS_DATA" ] && grep -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f"; then
     return 0
   fi
   return 1
 }
 
-if ! build_key_patterns; then
+# Fail closed BEFORE any agent starts: the Codex login must parse. Only a yes/no
+# comes back; the parsed strings are discarded here and re-read after the run.
+if codex_scan_wanted && ! parse_codex_tokens "$CODEX_SCAN_AUTH" >/dev/null; then
   echo "spike.sh: could not read the Codex login to build the leak scan (needs python3 and a readable auth.json); refusing to run unscanned" >&2
   exit 1
+fi
+
+# Both agents' credentials in one process: warn, because processes started by the
+# agents' ancestors (this script, the wrappers, your shell) keep their initial
+# environment, and a same-user agent can read it (ps eww on macOS, /proc on Linux).
+claude_cred=0; codex_cred=0
+{ [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; } && claude_cred=1
+{ [ -n "${CODEX_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ "${GAIA_HARNESS_CODEX_AUTH:-}" = "chatgpt" ]; } && codex_cred=1
+if [ "${#agents[@]}" -gt 1 ] && [ "$claude_cred" = 1 ] && [ "$codex_cred" = 1 ]; then
+  echo "spike.sh: note: credentials for BOTH agents are in this process's environment. The wrappers scrub each agent's own environment, but a same-user agent can still read its ancestors' initial environment. For a cleaner test run one agent per invocation with only its own credential exported (--agent claude, then --agent codex)." >&2
 fi
 
 declare -a rows=()
@@ -267,13 +305,27 @@ for a in "${agents[@]}"; do
   rc=0
   run_agent "$a" || rc=$?
 
+  # The agent has exited: only now are the credential strings assembled, in
+  # memory, scanned against, and dropped again before the next agent starts.
   leaked=0
-  for f in "$t" "$t.stderr"; do
-    if key_leak "$f"; then
-      leaked=1
-      rm -f "$f"
-    fi
-  done
+  scan_failed=0
+  if build_key_patterns; then
+    for f in "$t" "$t.stderr"; do
+      if key_leak "$f"; then
+        leaked=1
+        rm -f "$f"
+      fi
+    done
+  else
+    scan_failed=1
+    rm -f "$t" "$t.stderr"
+  fi
+  clear_key_patterns
+  if [ "$scan_failed" = "1" ]; then
+    rows+=("$a|$rc|-|-|-|REMOVED: the leak scan could not be built, so the transcript was not kept")
+    status=1
+    continue
+  fi
   if [ "$leaked" = "1" ]; then
     rows+=("$a|$rc|-|-|-|REMOVED: a key-shaped string was found in the transcript")
     status=1
