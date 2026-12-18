@@ -1,0 +1,10 @@
+{
+  "client_name": "sample-app",
+  "rules": [
+    {
+      "path": "sample-app/production/*",
+      "capabilities": ["read", "list"],
+      "description": "Read the sample app's own production secrets"
+    }
+  ]
+}

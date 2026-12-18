@@ -1,0 +1,138 @@
+# Gaia reference stack: one `docker compose up -d --build` reaches an unlocked
+# daemon, registers a client, and runs a sample service that reads a secret.
+#
+#   init      one-shot: generates certificates and initialises the database
+#             (a no-op once the database exists)
+#   daemon    gaia start, unlocked from the passphrase file at start-up
+#   register  one-shot: registers sample-app into ./state/creds and imports the seed
+#   app       sample Go service: mounts the bundle read-only, reads one secret over mTLS
+#   admin     profile "tools": docker compose run --rm admin <gaia command>
+#
+# Prepare three things before the first `up`:
+#   1. State directories: mkdir -p state/etc state/data state/creds
+#   2. A .env file next to this file holding GAIA_UID, GAIA_GID (the host user
+#      and group ids) and GAIA_PASSPHRASE_FILE (the path of a 0600 file that
+#      holds the passphrase, kept outside this directory).
+#   3. The Linux gaia binary at bin/gaia (see Dockerfile.gaia).
+#
+# Stopping is graceful: the daemon forces an exit 5 seconds after a signal, so
+# stop_grace_period leaves it twice that.
+
+name: gaia-hero
+
+x-user: &gaia-user "${GAIA_UID:?set GAIA_UID to the host user id}:${GAIA_GID:?set GAIA_GID to the host group id}"
+
+# No capability is needed and no process may gain privileges.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  init:
+    build:
+      context: .
+      dockerfile: Dockerfile.gaia
+    image: gaia-hero:local
+    user: *gaia-user
+    <<: *hardening
+    entrypoint: ["sh", "-ec"]
+    # `gaia init` fails on an existing database, so the guard keeps a second
+    # `up` a no-op. The server certificate is issued for the name other
+    # containers dial (daemon); init reuses the certificates generated here.
+    command:
+      - |
+        if [ -f /var/lib/gaia/gaia.db ]; then
+          echo "already initialised"
+          exit 0
+        fi
+        gaia certs generate --server-name daemon -o /etc/gaia/certs
+        gaia init --passphrase-file /run/secrets/gaia_passphrase --auto-certs
+    volumes:
+      - ./state/etc:/etc/gaia
+      - ./state/data:/var/lib/gaia
+    secrets:
+      - gaia_passphrase
+
+  daemon:
+    image: gaia-hero:local
+    user: *gaia-user
+    <<: *hardening
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      # The default 127.0.0.1:50051 is unreachable from other containers.
+      GAIA_LISTEN_ADDR: "0.0.0.0:50051"
+    volumes:
+      - ./state/etc:/etc/gaia:ro
+      - ./state/data:/var/lib/gaia
+    secrets:
+      - gaia_passphrase
+    stop_grace_period: 10s
+    # A failed unlock exits with code 3; a bounded restart count stops a crash loop.
+    restart: on-failure:3
+    healthcheck:
+      test: ["CMD-SHELL", "gaia status | grep -q unlocked"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # No host port is published: only containers on this network reach the daemon.
+
+  register:
+    image: gaia-hero:local
+    user: *gaia-user
+    <<: *hardening
+    entrypoint: ["sh", "-ec"]
+    # Registering the same client twice fails, so the guard keeps a second `up` a no-op.
+    command:
+      - |
+        if [ -f /creds/sample-app.key ]; then
+          echo "sample-app already registered"
+          exit 0
+        fi
+        gaia clients register sample-app -o /creds --policy /seed/policy.json --json
+        if [ -f /seed/secrets.json ]; then
+          gaia secrets import /seed/secrets.json
+        fi
+    depends_on:
+      daemon:
+        condition: service_healthy
+    environment:
+      GAIA_LISTEN_ADDR: "daemon:50051"
+    volumes:
+      - ./state/etc:/etc/gaia:ro
+      - ./state/creds:/creds
+      - ./seed:/seed:ro
+
+  app:
+    build: ./app
+    user: *gaia-user
+    <<: *hardening
+    depends_on:
+      register:
+        condition: service_completed_successfully
+    environment:
+      GAIA_ADDRESS: "daemon:50051"
+      GAIA_CA_CERT: /creds/ca.crt
+      GAIA_CLIENT_CERT: /creds/sample-app.crt
+      GAIA_CLIENT_KEY: /creds/sample-app.key
+    volumes:
+      - ./state/creds:/creds:ro
+    restart: "no"
+
+  admin:
+    profiles: [tools]
+    image: gaia-hero:local
+    user: *gaia-user
+    <<: *hardening
+    entrypoint: ["gaia"]
+    environment:
+      GAIA_LISTEN_ADDR: "daemon:50051"
+    volumes:
+      - ./state/etc:/etc/gaia:ro
+      - ./state/creds:/creds
+      - ./seed:/seed:ro
+
+secrets:
+  gaia_passphrase:
+    file: "${GAIA_PASSPHRASE_FILE:?set GAIA_PASSPHRASE_FILE to the passphrase file}"
