@@ -42,8 +42,28 @@ const WORD = /^[a-z][a-z0-9-]*$/
  * @returns {string[][]}
  */
 export function gaiaCommands(text) {
-  // RED stub: the scanner is written in the next commit.
-  return []
+  const found = []
+  for (const line of text.replace(/\\\r?\n/g, ' ').split('\n')) {
+    const starts = []
+    for (const m of line.matchAll(INVOCATION)) {
+      const before = line.slice(0, m.index).trimEnd()
+      const previous = before.slice(before.lastIndexOf(' ') + 1)
+      if (previous.startsWith('-')) continue
+      starts.push(m.index + m[0].length)
+    }
+    for (const m of line.matchAll(ADMIN_INVOCATION)) starts.push(m.index + m[0].length)
+    for (const start of starts.sort((a, b) => a - b)) {
+      const words = []
+      for (const token of line.slice(start).split(/[ \t]+/).filter(Boolean)) {
+        const trimmed = token.replace(/[.,;:)'"`!?&]+$/, '')
+        if (!WORD.test(trimmed)) break
+        words.push(trimmed)
+        if (trimmed !== token) break
+      }
+      if (words.length > 0) found.push(words)
+    }
+  }
+  return found
 }
 
 /**
@@ -52,9 +72,24 @@ export function gaiaCommands(text) {
  * subcommands is an unknown subcommand; after a leaf command it is an argument.
  */
 export function unresolved(words, known) {
-  // RED stub: the resolver is written in the next commit.
+  let depth = words.length
+  while (depth > 0 && !known.has(words.slice(0, depth).join(' '))) depth--
+  if (depth === 0) return `unknown command ${JSON.stringify(words[0])}`
+  const command = words.slice(0, depth).join(' ')
+  const leftover = words.slice(depth)
+  const hasSubcommands = [...known].some((k) => k.startsWith(`${command} `))
+  if (hasSubcommands && leftover.length > 0) return `unknown subcommand ${JSON.stringify(leftover[0])} of "gaia ${command}"`
   return undefined
 }
+
+// Prose in a comment that reads like a command: the word after the product name
+// is a noun. Key: the phrase exactly as gaiaCommands reports it, so an entry never
+// hides a real stale command elsewhere. Value: why it is prose. Mirrors
+// hintAllowlist in apps/gaia/cmd/hints_test.go.
+const PROSE = new Map([
+  ['gaia binary at', 'the Compose file and guide say where "the Linux gaia binary at bin/gaia" goes'],
+  ['gaia binary and nothing else', 'a guide comment that says the build context holds "the gaia binary and nothing else"']
+])
 
 const FORBIDDEN = [
   { pattern: /--unsafe/, name: '--unsafe' },
@@ -146,6 +181,7 @@ test('every gaia command a shipped surface names is a page of the generated CLI 
   let seen = 0
   for (const { name, text } of all) {
     for (const words of gaiaCommands(text)) {
+      if (PROSE.has(`gaia ${words.join(' ')}`)) continue
       seen++
       const why = unresolved(words, known)
       if (why) problems.push(`${name}: \`gaia ${words.join(' ')}\` is not a command (${why})`)
