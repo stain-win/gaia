@@ -3,6 +3,8 @@
 # its line here and gains a "<old> <new>" entry in redirects.txt.
 # Add a page with: npm run urls:update
 /
+/deployment
+/deployment/docker-compose
 /quickstart
 /reference
 /reference/cli
