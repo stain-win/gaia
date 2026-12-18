@@ -11,7 +11,7 @@
     {
       "number": "2",
       "name": "Docs Site & Drift-Proof Reference",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "3",
@@ -46,8 +46,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 2 of 8 · executing"
+    "label": "Advance to the next step (plan phase 3)",
+    "reason": "Phase 3 of 8 — needs a plan"
   },
-  "updated_at": "2026-12-15T22:52:57.345Z"
+  "updated_at": "2026-12-18T14:03:01.716Z"
 }
