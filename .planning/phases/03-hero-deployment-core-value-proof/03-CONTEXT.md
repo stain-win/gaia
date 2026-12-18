@@ -62,6 +62,11 @@ Requirements: DOCS-02, DOCS-03, DOCS-04, AGENT-04, INTEG-01, INTEG-02.
 
 - **D-23:** Every page this phase adds (quickstart, concepts, three deployment guides, the skill and its install page) is a published URL under Phase 2's contract: unversioned, entered in `apps/docs/urls.manifest`, never under a reserved prefix. — **Reversibility:** one-way — the manifest is append-only and CI fails on a removed URL; a later rename costs a permanent redirect per page.
 
+### Decisions taken after research (2026-12-18, during /gsd-plan-phase)
+
+- **D-24:** `GetSecret` namespace resolution is **fixed in the daemon**, not documented around (03-RESEARCH.md Pitfall 4, Open Question 1). The namespace is resolved against the caller's own namespaces first, so `GetSecret("production", id)` works for a client that owns a `production` namespace; a policy denial maps to `PermissionDenied` instead of `INTERNAL`. The generated reference, the `libs/` READMEs and the skill are updated in the same change. This is a shipped-RPC behaviour change, chosen by the user. — **Reversibility:** costly — clients may come to depend on the new resolution order and status code.
+- **D-25:** The Ansible role **drops the group-readable admin key model**: the admin key is written `0600` and the `gaia_admin_users` group handling is removed, so the role passes the `gaia doctor` `cert.permissions` check (03-RESEARCH.md Open Question 4). This changes documented role behaviour, chosen by the user.
+
 ### Claude's Discretion
 
 The user did not constrain these; research and planning decide them:
