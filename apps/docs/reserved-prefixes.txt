@@ -5,7 +5,6 @@
 #
 # One prefix per line, a single path segment.
 /concepts
-/deployment
 /integrations
 /mcp
 /skills
