@@ -1,0 +1,284 @@
+// Block rules, spec schema and the three DOCS-02 edges of the guide runner
+// (D-10, DOCS-02): ordering, empty and adjacency. The pure helpers of
+// scripts/lib/extract-commands.mjs are tested on good and bad input first; the
+// adjacency edge spawns the real runner on a fixture page.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import * as lib from '../scripts/lib/extract-commands.mjs'
+import * as runner from '../scripts/run-guide.mjs'
+
+const { parseDownload, parseRequires, runnableBlocks, validateBlock, validateSpec } = lib
+
+const RUN_GUIDE = fileURLToPath(new URL('../scripts/run-guide.mjs', import.meta.url))
+
+const fence = (lang, body) => '```' + lang + '\n' + body + '\n```\n'
+const block = (...lines) => fence('sh', ['cd ~', '# Requires: none', ...lines].join('\n'))
+
+// ordering edge
+
+test('runnableBlocks returns sh blocks in source order, including one nested in a list item', () => {
+  const md = [
+    '# Page',
+    '',
+    fence('sh', 'echo one'),
+    '1. A step:',
+    '',
+    '   ' + fence('sh', 'echo two').trimEnd().split('\n').join('\n   '),
+    '',
+    fence('sh', 'echo three')
+  ].join('\n')
+  const blocks = runnableBlocks(md, 'page.md')
+  assert.deepEqual(
+    blocks.map((b) => b.code),
+    ['echo one', 'echo two', 'echo three']
+  )
+  const lines = blocks.map((b) => b.line)
+  assert.deepEqual(lines, [...lines].sort((a, b) => a - b))
+  assert.ok(blocks.every((b) => b.file === 'page.md'))
+})
+
+test('runnableBlocks ignores code blocks in other languages', () => {
+  const md = [fence('js', 'console.log(1)'), fence('sh', 'echo kept'), fence('bash', 'echo no')].join('\n')
+  assert.deepEqual(
+    runnableBlocks(md, 'p.md').map((b) => b.code),
+    ['echo kept']
+  )
+})
+
+test('runnableBlocks binds a directly following text block as expected', () => {
+  const md = [fence('sh', 'echo hi'), fence('text', 'hi')].join('')
+  const [only] = runnableBlocks(md, 'p.md')
+  assert.equal(only.expected, 'hi')
+})
+
+test('a text block separated from its sh block by a paragraph is not bound', () => {
+  const md = [fence('sh', 'echo hi'), 'Some prose in between.\n', fence('text', 'hi')].join('\n')
+  const [only] = runnableBlocks(md, 'p.md')
+  assert.equal(only.expected, undefined)
+})
+
+test('an .mdx source is rejected, naming the file', () => {
+  assert.throws(() => runnableBlocks(fence('sh', 'echo hi'), 'content/page.mdx'), /content\/page\.mdx/)
+})
+
+// empty edge
+
+test('chainProblems: a source with no sh block yields an error naming the file', () => {
+  const problems = lib.chainProblems([], 'content/empty.md')
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /content\/empty\.md/)
+})
+
+test('chainProblems: a last block without expected output yields an error naming the file', () => {
+  const blocks = runnableBlocks(block('echo hi'), 'content/open.md')
+  const problems = lib.chainProblems(blocks, 'content/open.md')
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /content\/open\.md/)
+})
+
+test('chainProblems: a last block whose expected output is blank yields an error', () => {
+  const blocks = runnableBlocks(block('echo hi') + fence('text', '   '), 'content/blank.md')
+  assert.equal(lib.chainProblems(blocks, 'content/blank.md').length, 1)
+})
+
+test('chainProblems: a valid chain yields no problems', () => {
+  const md = block('echo one') + block('echo two') + fence('text', 'two')
+  assert.deepEqual(lib.chainProblems(runnableBlocks(md, 'ok.md'), 'ok.md'), [])
+})
+
+// block rules
+
+test('validateBlock accepts a block with the cd and Requires lines', () => {
+  assert.deepEqual(validateBlock({ file: 'p.md', line: 3, code: 'cd ~\n# Requires: none\necho hi' }), [])
+})
+
+test('validateBlock reports a missing cd first line as file:line', () => {
+  const errors = validateBlock({ file: 'p.md', line: 7, code: '# Requires: none\necho hi' })
+  assert.ok(errors.some((e) => e.startsWith('p.md:7:') && /cd/.test(e)))
+})
+
+test('validateBlock reports a missing Requires second line as file:line', () => {
+  const errors = validateBlock({ file: 'p.md', line: 9, code: 'cd ~\necho hi' })
+  assert.ok(errors.some((e) => e.startsWith('p.md:9:') && /Requires/.test(e)))
+})
+
+test('validateBlock reports a download marker with an unknown key as file:line', () => {
+  const errors = validateBlock({ file: 'p.md', line: 4, code: 'cd ~\n# Requires: none\n# step: download bogus=./x\ntrue' })
+  assert.ok(errors.some((e) => e.startsWith('p.md:4:') && /bogus/.test(e)))
+})
+
+test('validateBlock reports a contradictory Requires line as file:line', () => {
+  const errors = validateBlock({ file: 'p.md', line: 12, code: 'cd ~\n# Requires: none, curl\necho hi' })
+  assert.ok(errors.some((e) => e.startsWith('p.md:12:') && /none/.test(e)))
+})
+
+test('parseDownload accepts the gaia-linux key and still rejects other unknown keys', () => {
+  assert.deepEqual(parseDownload('# step: download gaia-linux=./gaia-linux'), { 'gaia-linux': './gaia-linux' })
+  assert.deepEqual(parseDownload('# step: download gaia=./gaia gaia-linux=./gaia-linux'), {
+    gaia: './gaia',
+    'gaia-linux': './gaia-linux'
+  })
+  assert.throws(() => parseDownload('# step: download gaia-darwin=./x'), /gaia-darwin/)
+})
+
+test('parseRequires splits paths from commands', () => {
+  assert.deepEqual(parseRequires('# Requires: ./gaia, passphrase.txt, curl, docker'), {
+    none: false,
+    paths: ['./gaia', 'passphrase.txt'],
+    commands: ['curl', 'docker']
+  })
+})
+
+test('parseRequires: none alone means nothing is required', () => {
+  assert.deepEqual(parseRequires('# Requires: none'), { none: true, paths: [], commands: [] })
+})
+
+test('parseRequires: none mixed with another item is an error', () => {
+  // `none, curl` is contradictory; reading it as "nothing required" would skip curl.
+  assert.throws(() => parseRequires('# Requires: none, curl'), /none/)
+})
+
+test('parseDownload parses key=path pairs and rejects unknown keys', () => {
+  assert.deepEqual(parseDownload('# step: download gaia=./gaia'), { gaia: './gaia' })
+  assert.throws(() => parseDownload('# step: download bogus=./x'), /bogus/)
+  assert.throws(() => parseDownload('# step: download gaia'), /no path/)
+})
+
+// spec schema
+
+const goodSpec = () => ({ source: 'content/x.md', env: 'dir', after: [], teardown: '', timeout_seconds: 60 })
+
+test('validateSpec accepts a complete spec', () => {
+  const spec = goodSpec()
+  assert.equal(validateSpec(spec, 'x'), spec)
+})
+
+test('validateSpec rejects an unknown key', () => {
+  assert.throws(() => validateSpec({ ...goodSpec(), colour: 'red' }, 'x'), /colour/)
+})
+
+test('validateSpec rejects an env other than dir', () => {
+  assert.throws(() => validateSpec({ ...goodSpec(), env: 'host' }, 'x'), /env/)
+})
+
+test('validateSpec rejects a non-array after', () => {
+  assert.throws(() => validateSpec({ ...goodSpec(), after: 'quickstart' }, 'x'), /after/)
+})
+
+test('validateSpec rejects a spec name with uppercase', () => {
+  assert.throws(() => validateSpec(goodSpec(), 'Quickstart'), /\^\[a-z0-9-\]\+\$/)
+})
+
+test('validateSpec accepts assets: a map from a sandbox target to a repository file', () => {
+  const spec = { ...goodSpec(), assets: { '~/gaia-hero/docker-compose.yml': 'deploy/docker/docker-compose.yml', '/etc/x': 'a/b' } }
+  assert.equal(validateSpec(spec, 'x'), spec)
+})
+
+test('validateSpec rejects assets of any other shape', () => {
+  const bad = [
+    ['an array', ['deploy/x']],
+    ['null', null],
+    ['a relative target key', { 'gaia/x.yml': 'deploy/x.yml' }],
+    ['a non-string value', { '~/x': 4 }],
+    ['an empty value', { '~/x': '' }],
+    ['an absolute repository path', { '~/x': '/etc/passwd' }],
+    ['a repository path with ..', { '~/x': 'deploy/../secret' }]
+  ]
+  for (const [what, assets] of bad) {
+    assert.throws(() => validateSpec({ ...goodSpec(), assets }, 'x'), /assets/, what)
+  }
+})
+
+// runner capabilities: Linux binary, per-run Compose project
+
+test('resolveLinuxBinary: the explicit Linux binary, else --binary on Linux, else nothing', () => {
+  assert.equal(runner.resolveLinuxBinary({ platform: 'darwin', binary: '/b/gaia', linuxBinary: '/b/gaia-linux' }), '/b/gaia-linux')
+  assert.equal(runner.resolveLinuxBinary({ platform: 'linux', binary: '/b/gaia', linuxBinary: '/b/gaia-linux' }), '/b/gaia-linux')
+  assert.equal(runner.resolveLinuxBinary({ platform: 'linux', binary: '/b/gaia' }), '/b/gaia')
+  assert.equal(runner.resolveLinuxBinary({ platform: 'darwin', binary: '/b/gaia' }), undefined)
+  assert.equal(runner.resolveLinuxBinary({ platform: 'linux' }), undefined)
+})
+
+test('guideEnv sets HOME, COMPOSE_PROJECT_NAME and DOCKER_CONFIG only when unset', () => {
+  const opts = { sandbox: '/tmp/sb', spec: 'compose', realHome: '/home/dev', suffix: 'ab12cd34' }
+  const env = runner.guideEnv({ PATH: '/bin', HOME: '/home/dev', COMPOSE_PROJECT_NAME: 'gaia-hero' }, opts)
+  assert.equal(env.HOME, '/tmp/sb')
+  assert.equal(env.PATH, '/bin')
+  assert.equal(env.COMPOSE_PROJECT_NAME, 'gaia-guide-compose-ab12cd34', 'a developer project name is overridden')
+  assert.equal(env.DOCKER_CONFIG, '/home/dev/.docker')
+  const kept = runner.guideEnv({ DOCKER_CONFIG: '/custom' }, opts)
+  assert.equal(kept.DOCKER_CONFIG, '/custom')
+})
+
+async function fixtureGuide(prefix, page) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
+  const pagePath = path.join(dir, 'page.md')
+  await writeFile(pagePath, page)
+  await writeFile(path.join(dir, 'fixture.yaml'), `source: ${pagePath}\nenv: dir\nafter: []\nteardown: ""\ntimeout_seconds: 60\n`)
+  return dir
+}
+
+test('a gaia-linux download key copies the Linux binary; without one the run fails naming --linux-binary', async () => {
+  const page =
+    block('# step: download gaia-linux=./gaia-linux') +
+    '\n' +
+    block('test -x ./gaia-linux', 'echo present') +
+    fence('text', 'present')
+  const dir = await fixtureGuide('gaia-linuxkey-', page)
+  try {
+    const base = { guidesDir: dir, platform: 'darwin', binary: process.execPath, log: () => {} }
+    const missing = await runner.runGuide('fixture', base)
+    assert.equal(missing.ok, false)
+    assert.match(missing.reason, /--linux-binary/)
+    const found = await runner.runGuide('fixture', { ...base, linuxBinary: process.execPath })
+    assert.deepEqual(found, { ok: true, reason: '' })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('every guide run sees its own COMPOSE_PROJECT_NAME, never the developer one', async () => {
+  const page = block('echo "project=$COMPOSE_PROJECT_NAME"') + fence('text', 'project=gaia-guide-fixture-')
+  const dir = await fixtureGuide('gaia-composename-', page)
+  const saved = process.env.COMPOSE_PROJECT_NAME
+  process.env.COMPOSE_PROJECT_NAME = 'gaia-hero'
+  try {
+    const result = await runner.runGuide('fixture', { guidesDir: dir, binary: process.execPath, log: () => {} })
+    assert.deepEqual(result, { ok: true, reason: '' })
+  } finally {
+    if (saved === undefined) delete process.env.COMPOSE_PROJECT_NAME
+    else process.env.COMPOSE_PROJECT_NAME = saved
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+// adjacency edge: the real runner, a fixture page, no shared shell state
+
+test('adjacency: a variable exported in one block is unset in the next', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gaia-adjacency-'))
+  try {
+    const page = path.join(dir, 'page.md')
+    await writeFile(page, block('export LEAK=1') + '\n' + block('echo "${LEAK:-unset}"') + fence('text', 'unset'))
+    await writeFile(
+      path.join(dir, 'adjacency-fixture.yaml'),
+      `source: ${page}\nenv: dir\nafter: []\nteardown: ""\ntimeout_seconds: 60\n`
+    )
+    const env = { ...process.env }
+    delete env.LEAK
+    const run = spawnSync(
+      process.execPath,
+      [RUN_GUIDE, 'adjacency-fixture', '--specs-dir', dir, '--binary', process.execPath],
+      { env, encoding: 'utf8' }
+    )
+    const lines = run.stdout.trim().split('\n')
+    assert.equal(lines[lines.length - 1], 'PASS adjacency-fixture', run.stdout + run.stderr)
+    assert.equal(run.status, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

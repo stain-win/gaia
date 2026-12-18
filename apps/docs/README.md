@@ -162,10 +162,81 @@ beyond `Callout`, `Tabs` and `Tabs.Tab` (plus the matching named import from
 `nextra/components`). In `.md`, write placeholders such as `<name>` inside code
 spans or escape them as `\<name\>`; otherwise they are parsed as HTML tags.
 
+## Runnable guides
+
+A guide page is also its own test: `scripts/run-guide.mjs` runs the page's commands
+in an empty sandbox, so a command that stops working fails CI instead of a reader.
+
+**What runs.** Every fenced `sh` block in a spec's source page, in document order
+(including blocks inside list items), each in a fresh `bash -euo pipefail` with
+`HOME` set to the sandbox. No shell state carries from one block to the next: a
+variable exported in one block is unset in the next.
+
+**Block rules.** Line 1 of every block is `cd <dir>` and line 2 is
+`# Requires: <items>`: comma-separated paths (`./gaia`, `passphrase.txt`) and
+commands (`curl`, `docker`), or `none` alone. The runner fails a block whose
+named path or command is missing. Line 3 may be `# step: download key=path`.
+A block that breaks these rules is reported as `file:line`.
+
+**Download markers.** The block holding a `# step: download` line is not run as
+written. The runner places a build from the commit under test at the named path:
+
+| Key | The runner places |
+| --- | --- |
+| `gaia` | the file given by `--binary` |
+| `gaia-linux` | the file given by `--linux-binary`, which defaults to `--binary` on a Linux host; a page that needs it with no Linux binary available fails and names `--linux-binary` |
+| `ansible` | the repository's `deploy/ansible` tree |
+
+**Expected output.** A `text` block that is the immediate next sibling of an `sh`
+block (no prose between them) is its expected output: every non-blank line must
+appear in the block's output. The last `sh` block of a page must have one, and a
+page needs at least one `sh` block. Use `.md` for runnable pages: an `.mdx` source
+is rejected, because `Tabs` can hold alternatives that must not both run.
+
+**Spec files.** `data/guides/<name>.yaml` (the name matches `^[a-z0-9-]+$`) has
+these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `source` | the page, relative to `apps/docs` |
+| `env` | `dir` (the only value so far) |
+| `after` | specs that run first, in the same sandbox |
+| `teardown` | a shell command that always runs at the end (may be empty) |
+| `timeout_seconds` | the budget for the whole run |
+| `assets` | optional: a map from a sandbox heredoc target (`~/...` or `/...`) to the repository file it must equal |
+
+**Heredoc byte-equality.** A page delivers a file with
+``cat > <target> <<'EOF'``. When the spec lists that target under `assets`,
+`test/heredoc-assets.test.mjs` fails unless exactly one heredoc on the page writes
+it and its payload equals the repository file, byte for byte (the final newline
+included). A file payload therefore cannot drift from `deploy/`.
+
+**Release pin.** `data/release.yaml` holds the release tag. `make guide-binary`
+stamps the binary with it, and `test/release-pin.test.mjs` fails when a page's
+`VERSION=` download assignment or `Gaia <version>` expected line differs from it.
+
+**Compose projects.** Every run sets `COMPOSE_PROJECT_NAME=gaia-guide-<spec>-<8 hex>`
+in the child environment. Compose prefers it to a file's top-level `name:`, so a
+spec's `teardown` (for example `docker compose down -v --remove-orphans`) can only
+reach that run's own project, never a developer's.
+
+```sh
+# Build the binary the runner substitutes for the download step.
+make guide-binary
+
+# Run one spec; add --linux-binary <path> when the host is not Linux and the page needs it.
+node apps/docs/scripts/run-guide.mjs quickstart --binary bin/guide/gaia-linux-amd64
+
+# List every spec (what CI reads).
+node apps/docs/scripts/run-guide.mjs --list --json
+```
+
+The last output line is exactly `PASS <spec>` or `FAIL <spec>: <reason>`.
+
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs on every push and pull request to `main`
-and `develop`. Both have read-only repository access and use no secrets.
+`.github/workflows/ci.yml` runs these docs jobs on every push and pull request to
+`main` and `develop`. All have read-only repository access and use no secrets.
 
 **Docs drift** runs `make docs-check-drift`: it regenerates the reference
 (`make docs-generate`) and fails when any file under `apps/docs` is modified,
@@ -195,6 +266,18 @@ the runner's loopback, and walks the served site with `scripts/verify-site.mjs`.
 - The container build stamps the version as `ci-<run number>`: the stamp only
   accepts letters, digits and `.` `_` `+` `-`, which excludes a branch name.
 - CI uses the compiled default docs host; it does not need `DOCS_HOST`.
+
+**Guide specs** and **Guide `<spec>`** run every runnable guide. `guides-list`
+reads `node apps/docs/scripts/run-guide.mjs --list --json` and the `guides` job
+fans that list out as a matrix, one job per spec, each building a Linux binary
+from the current commit with `make guide-binary` and running
+`run-guide.mjs "$GUIDE" --binary bin/guide/gaia-linux-amd64`. The spec name reaches
+the script only through the `GUIDE` environment variable, quoted. A spec added by a
+later change enters CI with no edit to the workflow.
+
+- Fix: read the `FAIL <spec>: <reason>` line and the last 40 output lines the
+  runner prints, then fix the page or the code it documents.
+- Reproduce locally with the commands in "Runnable guides".
 
 Nx wraps the same commands as the `docs` project: `nx run docs:generate`,
 `docs:build`, `docs:test`, `docs:check-drift` and `docs:verify`.
