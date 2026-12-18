@@ -275,6 +275,18 @@ writes the evidence; and finally removes only the containers, networks, volumes 
 and the sandbox. It never runs a prune. The shared image `gaia-docs:local` stays in
 the Docker cache.
 
+Everything that runs after the agent and reads the agent's files (`check.sh`, and
+the `docker compose config` that finds the project's secret files) runs under
+`env -i` with an allow-list, not in `run.sh`'s own environment: no credential
+variable, a fresh throwaway `HOME` (only the Docker CLI plugins directory is linked
+in), an explicit `DOCKER_HOST` and Compose's remote includes switched off
+(`COMPOSE_EXPERIMENTAL_GIT_REMOTE=false`, `COMPOSE_EXPERIMENTAL_OCI_REMOTE=false`,
+checked against Compose v5.3.1; on a Compose without them they do nothing). An
+agent-written `compose.yaml` or `.env` that interpolates `${CLAUDE_CODE_OAUTH_TOKEN}`
+therefore gets an empty string. The teardown does not parse the agent's files at all:
+it finds the project's resources by its unique Compose label. A proxy variable that
+carries credentials in its URL is passed on, as the wrappers do.
+
 The run ends with `HARNESS PASS <agent>` or `HARNESS FAIL <agent>: <reason>`. A run
 passes only when the agent exited 0, the checker printed `CHECK PASS`, and the
 transcript was kept after the credential scan and the scrub.

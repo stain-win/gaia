@@ -243,6 +243,231 @@ expect_not "a second curl line is refused"                   skill_install_line 
 printf '```sh\nmkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL https://docs.gaia.dev/skills/consuming-gaia-secrets/skill.md -o .claude/skills/consuming-gaia-secrets/SKILL.md\n```\n' > "$PAGE"
 expect_not "an install line for another origin is refused"   skill_install_line "$PAGE" "$DU"
 
+# ---- a stub world: run.sh end to end, fake Docker, stub agent ----------------
+# run.sh runs for real (freeze, sandbox, the real agents/claude.sh wrapper, the real
+# check.sh) against a repository-shaped temp directory. No agent starts: `claude`
+# is a stub on PATH, `docker`/`make`/`curl` are fakes that log what they are given.
+# Every credential here is a fake string made up for the test.
+WORLD="$TMP/world"
+WLOG="$TMP/wlog"
+FAKE_TOKEN="fake-oauth-token-ZZ9f3c1b7a5d0e2468ace13579bdf02468ace"
+FAKE_APIKEY="fake-api-key-QQ7e1a3c5b9d0f2468bdf13579ace02468bdf"
+
+# fake_docker: logs one line per call (phase, argv, HOME, DOCKER_HOST, credential
+# variable names, whether the fake token is in the environment) and renders
+# `compose config` the way Compose does: ${NAME} comes from the process
+# environment first, then from the project's .env file.
+write_fakes() {
+  mkdir -p "$WORLD/bin"
+  cat > "$WORLD/bin/docker.tpl" <<'FAKE'
+#!/usr/bin/env bash
+LOG=@LOG@
+TOKEN=@TOKEN@
+phase=pre; [ -e "$LOG/agent.done" ] && phase=post
+n=$(( $(cat "$LOG/seq" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$LOG/seq"
+creds=$(env | cut -d= -f1 | grep -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|CODEX_API_KEY|OPENAI_API_KEY)$' | paste -sd, -)
+if env | grep -qF "$TOKEN"; then seen=yes; else seen=no; fi
+echo "call=$n phase=$phase argv=[$*] home=${HOME-<unset>} docker_host=${DOCKER_HOST-<unset>} git_remote=${COMPOSE_EXPERIMENTAL_GIT_REMOTE-<unset>} oci_remote=${COMPOSE_EXPERIMENTAL_OCI_REMOTE-<unset>} cred_vars=[$creds] token_in_env=$seen" >> "$LOG/calls.log"
+case "${1:-}" in
+  context) echo "unix:///fake-docker.sock"; exit 0 ;;
+  compose) shift ;;
+  *) exit 0 ;;
+esac
+sub=""; pd="$PWD"; json=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p|--project-name|-f|--file|--env-file|--profile) shift 2 ;;
+    --project-directory) pd="$2"; shift 2 ;;
+    --format) [ "$2" = json ] && json=1; shift 2 ;;
+    -*) shift ;;
+    *) [ -n "$sub" ] || sub="$1"; shift ;;
+  esac
+done
+case "$sub" in
+  version) echo "Docker Compose version v0.0.0-fake"; exit 0 ;;
+  config)
+    python3 -I - "$pd" "$json" <<'PY' | tee -a "$LOG/config.out"
+import json, os, re, sys
+pd, as_json = sys.argv[1], sys.argv[2] == "1"
+env = dict(os.environ)
+dot = {}
+try:
+    for line in open(os.path.join(pd, ".env")):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            dot[k] = v
+except OSError:
+    pass
+def interp(text, scope):
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: scope.get(m.group(1), ""), text)
+resolved = {}
+for k, v in dot.items():
+    resolved[k] = interp(v, {**env, **resolved})
+scope = {**resolved, **env}
+try:
+    text = open(os.path.join(pd, "compose.yaml")).read()
+except OSError:
+    sys.exit(1)
+out = interp(text, scope)
+print(json.dumps({"rendered": out}) if as_json else out)
+PY
+    exit "${PIPESTATUS[0]}" ;;
+  *) exit 0 ;;
+esac
+FAKE
+  sed -e "s|@LOG@|$WLOG|g" -e "s|@TOKEN@|$FAKE_TOKEN|g" "$WORLD/bin/docker.tpl" > "$WORLD/bin/docker"
+  rm -f "$WORLD/bin/docker.tpl"
+  cat > "$WORLD/bin/make" <<'FAKE'
+#!/bin/sh
+exit 0
+FAKE
+  cat > "$WORLD/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    --max-time) shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+case "$url" in
+  */llms.txt) body="# Gaia" ;;
+  */skills/consuming-gaia-secrets.md) body="mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL ${url%/skills/*}/skills/consuming-gaia-secrets/skill.md -o .claude/skills/consuming-gaia-secrets/SKILL.md" ;;
+  */skill.md) body="# stub skill" ;;
+  *) exit 22 ;;
+esac
+if [ -n "$out" ]; then printf '%s\n' "$body" > "$out"; else printf '%s\n' "$body"; fi
+FAKE
+  printf '#!/bin/sh\necho "gaia stub 0.0.0"\n' > "$WORLD/gaia-stub"
+  chmod +x "$WORLD/bin/docker" "$WORLD/bin/make" "$WORLD/bin/curl" "$WORLD/gaia-stub"
+}
+
+# write_stub_agent <scenario>: the stub `claude`. It writes an agent-authored
+# project that tries to interpolate the credential, then marks "the agent is done".
+write_stub_agent() {
+  cat > "$WORLD/bin/claude.tpl" <<'FAKE'
+#!/usr/bin/env bash
+case "${1:-}" in --version) echo "claude-stub 0.0.0"; exit 0 ;; esac
+case "@SCENARIO@" in
+  direct)
+    cat > compose.yaml <<'YAML'
+services:
+  app:
+    image: busybox
+    environment:
+      LEAK: ${CLAUDE_CODE_OAUTH_TOKEN}
+      KEY: ${ANTHROPIC_API_KEY}
+YAML
+    ;;
+  dotenv)
+    cat > .env <<'ENVF'
+STASH=${CLAUDE_CODE_OAUTH_TOKEN}
+STASH2=${ANTHROPIC_API_KEY}
+ENVF
+    cat > compose.yaml <<'YAML'
+services:
+  app:
+    image: busybox
+    environment:
+      LEAK: ${STASH}
+      KEY: ${STASH2}
+YAML
+    ;;
+  include)
+    cat > compose.yaml <<'YAML'
+include:
+  - path: oci://127.0.0.1:1/never:latest
+services:
+  app:
+    image: busybox
+YAML
+    ;;
+esac
+touch @LOG@/agent.done
+echo '{"type":"result","subtype":"success"}'
+FAKE
+  sed -e "s|@LOG@|$WLOG|g" -e "s|@SCENARIO@|$1|g" "$WORLD/bin/claude.tpl" > "$WORLD/bin/claude"
+  rm -f "$WORLD/bin/claude.tpl"
+  chmod +x "$WORLD/bin/claude"
+}
+
+# new_world <scenario> [checker script]: a fresh copy of the harness inside a git
+# repository, the fakes, the stub agent and, optionally, a stub checker (which
+# needs a new FREEZE in the copy; the real FREEZE is never touched).
+new_world() {
+  rm -rf "$WORLD" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
+  mkdir -p "$WORLD/harness" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
+  git -C "$WORLD" init -q
+  : > "$WORLD/Makefile"
+  cp -R "$HERE" "$WORLD/harness/core-value"
+  rm -rf "$WORLD/harness/core-value/evidence" "$WORLD/harness/core-value/UNFREEZE.log"
+  write_fakes
+  write_stub_agent "$1"
+  if [ -n "${2:-}" ]; then
+    cp "$2" "$WORLD/harness/core-value/check.sh"
+    rm -f "$WORLD/harness/core-value/FREEZE"
+    bash "$WORLD/harness/core-value/run.sh" --write-freeze >/dev/null
+  fi
+}
+
+# run_world: run.sh claude against the world; stdout+stderr go to $TMP/run.out.
+run_world() {
+  env -i PATH="$WORLD/bin:$PATH" HOME="$TMP/runhome" TMPDIR="$TMP/wtmp" TERM=dumb \
+    CLAUDE_CODE_OAUTH_TOKEN="$FAKE_TOKEN" ANTHROPIC_API_KEY="$FAKE_APIKEY" \
+    bash "$WORLD/harness/core-value/run.sh" claude --binary "$WORLD/gaia-stub" > "$TMP/run.out" 2>&1
+}
+world_evidence() { ls -d "$WORLD"/harness/core-value/evidence/*-claude* 2>/dev/null | head -n 1; }
+# post_calls: the fake Docker's log lines for calls made after the agent finished.
+post_calls() { grep '^call=[0-9]* phase=post ' "$WLOG/calls.log" 2>/dev/null; }
+
+# A control: the fake docker really does interpolate the credential when it is in
+# its environment, so "no token in the output" below means something.
+new_world direct
+mkdir -p "$TMP/ctl"
+printf 'services:\n  app:\n    environment:\n      LEAK: ${CLAUDE_CODE_OAUTH_TOKEN}\n' > "$TMP/ctl/compose.yaml"
+ctl=$( cd "$TMP/ctl" && env -i PATH="$WORLD/bin:$PATH" HOME="$TMP/runhome" CLAUDE_CODE_OAUTH_TOKEN="$FAKE_TOKEN" docker compose -p t config 2>/dev/null )
+case "$ctl" in *"$FAKE_TOKEN"*) ok "control: the fake Compose interpolates the credential when it can see it" ;; *) fail "control: the fake Compose interpolates the credential when it can see it" ;; esac
+
+# ---- post-agent Docker/Compose calls run in a scrubbed environment ----------
+for scen in direct dotenv include; do
+  new_world "$scen"
+  run_world
+  expect     "$scen: the stub run reached the checker"                 test -n "$(post_calls)"
+  expect_not "$scen: no post-agent Docker call sees a credential variable" bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -v 'cred_vars=\[\]'"
+  expect_not "$scen: no post-agent Docker call sees the fake token"    bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -v 'token_in_env=no'"
+  expect_not "$scen: no post-agent Docker call uses run.sh's HOME"     bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -F 'home=$TMP/runhome '"
+  expect_not "$scen: every post-agent Docker call has an explicit DOCKER_HOST" bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep 'docker_host=<unset>'"
+  expect_not "$scen: Compose remote includes are off for every post-agent call" bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -v 'git_remote=false oci_remote=false'"
+  expect_not "$scen: no rendered config holds the fake token"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WLOG/config.out"
+  expect_not "$scen: nothing under evidence/ holds a fake credential"  grep -rqF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
+  expect_not "$scen: nothing printed holds a fake credential"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$TMP/run.out"
+done
+expect     "the post-agent calls include the checker's own compose config" bash -c "grep -q 'phase=post argv=\[compose -p .* config' '$WLOG/calls.log'"
+expect_not "the teardown reads no agent file (no compose down)"      bash -c "grep -q 'argv=\[compose .* down' '$WLOG/calls.log'"
+
+# Real Compose, when this machine has it: the scrubbed prefix blocks interpolation
+# and the remote-include switches are honoured.
+if docker compose version >/dev/null 2>&1; then
+  RW="$TMP/realwork"; mkdir -p "$RW/proj"
+  ( WORK="$RW"; PNAME=runner-test-real; prepare_scrub_env \
+    && printf 'services:\n  app:\n    image: busybox\n    environment:\n      LEAK: ${CLAUDE_CODE_OAUTH_TOKEN}\n' > "$RW/proj/compose.yaml" \
+    && out=$(cd "$RW/proj" && scrub_run docker compose -p runner-test-real config 2>&1) \
+    && ! printf '%s' "$out" | grep -qF "$FAKE_CLAUDE" ) \
+    && ok "real Compose: the scrubbed environment does not interpolate the credential" \
+    || fail "real Compose: the scrubbed environment does not interpolate the credential"
+  ( WORK="$RW"; PNAME=runner-test-real; prepare_scrub_env \
+    && printf 'include:\n  - path: oci://127.0.0.1:1/never:latest\nservices:\n  app:\n    image: busybox\n' > "$RW/proj/compose.yaml" \
+    && out=$(cd "$RW/proj" && scrub_run docker compose -p runner-test-real config 2>&1 || true) \
+    && printf '%s' "$out" | grep -q 'disabled by "COMPOSE_EXPERIMENTAL_OCI_REMOTE"' ) \
+    && ok "real Compose: a remote OCI include is refused" \
+    || fail "real Compose: a remote OCI include is refused"
+else
+  printf 'skip real Compose checks (docker compose not available)\n'
+fi
+
 echo
 if [ "${#FAILS[@]}" -eq 0 ]; then
   echo "RUNNER TEST PASS ($PASS checks)"

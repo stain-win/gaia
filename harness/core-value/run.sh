@@ -17,7 +17,10 @@
 #   4. Claude only: the skill is installed with the docs page's own install command
 #      (D-15, D-21). Codex gets the docs URL only.
 #   5. the isolated wrapper under agents/ runs the agent with the frozen prompt.
-#   6. check.sh grades the agent's project; the verdict is the pass criterion.
+#   6. check.sh grades the agent's project; the verdict is the pass criterion. It
+#      and every other Docker/Compose call that reads the agent's files run under
+#      `env -i` with an allow-list (no credential, a fresh HOME, an explicit
+#      DOCKER_HOST, Compose remote includes off).
 #   7. evidence: harness/core-value/evidence/<UTC date>-<agent>/ holds a scrubbed
 #      transcript, the checker output and run metadata (D-13).
 #   8. cleanup, always: this run's own Compose projects and sandbox only.
@@ -259,7 +262,7 @@ collect_redact_literals() {
     content=${content%$'\n'}
     add_redact_literal "$content"
   done < <(find "$ahome" "$project" -type f \( -iname '*passphrase*' -o -iname '*.pass' \) 2>/dev/null)
-  if cfg=$(cd "$project" && docker compose -p "${PNAME:-x}" config --format json 2>/dev/null); then
+  if cfg=$(cd "$project" && scrub_run docker compose -p "${PNAME:-x}" config --format json 2>/dev/null); then
     while IFS= read -r f; do
       [ -n "$f" ] && [ -f "$f" ] && [ "$(wc -c < "$f")" -le 4096 ] || continue
       content=$(cat "$f" 2>/dev/null || true)
@@ -320,27 +323,103 @@ scrubbed_clean() {
   [ "$ok" = "1" ]
 }
 
+# ----------------------------------------------------- scrubbed environment ----
+
+# After the agent exits, run.sh and check.sh run Docker and Compose against files
+# the agent wrote: compose.yaml, .env, env_file entries, includes. Compose
+# interpolates ${NAME} from the process environment, so a project run under
+# run.sh's own environment could read the caller's credential. Everything that
+# reads agent-authored files therefore runs under `env -i` with an explicit
+# allow-list: no credential variable, a fresh throwaway HOME, an explicit
+# DOCKER_HOST. Compose's remote includes (git, OCI) are switched off with the
+# switches Compose documents for them (COMPOSE_EXPERIMENTAL_GIT_REMOTE and
+# COMPOSE_EXPERIMENTAL_OCI_REMOTE set to false; the process environment wins over
+# a .env file). The allow-list matches the wrappers'.
+SCRUB_CMD=()
+SCRUB_READY=0
+SCRUB_HOME=""
+SCRUB_DOCKER_HOST=""   # resolved before the agent starts, so no Docker call runs after it under run.sh's own environment
+
+# scrub_docker_endpoint: the Docker endpoint, resolved while the caller's own HOME
+# still applies (Docker contexts live under it). An already-set DOCKER_HOST wins;
+# otherwise the current context; otherwise the default socket.
+scrub_docker_endpoint() {
+  local host="${DOCKER_HOST:-}"
+  if [ -z "$host" ]; then
+    host=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
+  fi
+  [ -n "$host" ] || host="unix:///var/run/docker.sock"
+  printf '%s' "$host"
+}
+
+# prepare_scrub_env: build SCRUB_CMD, the command prefix for scrub_run. Called
+# once, after the agent has exited, so the throwaway HOME is made after the last
+# moment the agent could have touched anything beside it. Only the Docker CLI
+# plugins directory (compose, buildx) is linked into it; no config, context or
+# registry credential is copied.
+prepare_scrub_env() {
+  local host plugins real_home v
+  SCRUB_READY=0
+  SCRUB_CMD=()
+  [ -n "${WORK:-}" ] && [ -d "$WORK" ] || return 1
+  SCRUB_HOME=$(mktemp -d "$WORK/scrub-home.XXXXXX") || return 1
+  chmod 0700 "$SCRUB_HOME"
+  host="$SCRUB_DOCKER_HOST"
+  [ -n "$host" ] || host=$(scrub_docker_endpoint)
+  real_home=$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")
+  plugins="$real_home/.docker/cli-plugins"
+  if [ -d "$plugins" ]; then
+    mkdir -p "$SCRUB_HOME/.docker"
+    chmod 0700 "$SCRUB_HOME/.docker"
+    ln -sfn "$plugins" "$SCRUB_HOME/.docker/cli-plugins"
+  fi
+  SCRUB_CMD=(env -i "PATH=$PATH" "HOME=$SCRUB_HOME" "DOCKER_HOST=$host"
+    COMPOSE_EXPERIMENTAL_GIT_REMOTE=false COMPOSE_EXPERIMENTAL_OCI_REMOTE=false)
+  for v in TERM LANG LC_ALL TMPDIR USER LOGNAME HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+    [ -z "${!v:-}" ] || SCRUB_CMD+=("$v=${!v}")
+  done
+  SCRUB_READY=1
+}
+
+# scrub_run <command...>: run it under the scrubbed environment. Refuses (status
+# 1) when prepare_scrub_env has not succeeded, so nothing falls back to run.sh's
+# own environment.
+scrub_run() {
+  [ "$SCRUB_READY" = "1" ] || { err "internal error: the scrubbed environment is not prepared"; return 1; }
+  "${SCRUB_CMD[@]}" "$@"
+}
+
+# dk <docker args...>: Docker calls that read none of the agent's files (the label
+# sweeps). Scrubbed when the environment is ready; on an early exit, before it is,
+# they run as run.sh does, which is safe because they open no agent-authored file.
+dk() {
+  if [ "$SCRUB_READY" = "1" ]; then
+    "${SCRUB_CMD[@]}" docker "$@"
+  else
+    docker "$@"
+  fi
+}
+
 # ------------------------------------------------------------- docs + sandbox
 
 # teardown_agent_stack: remove this run's own Compose project and nothing else.
+# It never parses the agent's compose.yaml or .env (`docker compose down` would
+# read them): everything is found by this run's unique project label, which
+# Compose puts on every container (also `compose run` ones), network and volume
+# it creates. Only resources carrying this run's label are touched.
 teardown_agent_stack() {
   local ids nets vols imgs
   [ -n "${PNAME:-}" ] || return 0
   command -v docker >/dev/null 2>&1 || return 0
-  if [ -d "${PROJECT:-/nonexistent}" ]; then
-    ( cd "$PROJECT" && docker compose -p "$PNAME" down -v --remove-orphans >/dev/null 2>&1 ) || true
-  fi
-  # Sweep by this run's unique project label, in case the project's files no
-  # longer parse. Only resources carrying this run's label are touched.
-  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
-  [ -z "$ids" ] || docker rm -f $ids >/dev/null 2>&1 || true
-  nets=$(docker network ls -q --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
-  [ -z "$nets" ] || docker network rm $nets >/dev/null 2>&1 || true
-  vols=$(docker volume ls -q --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
-  [ -z "$vols" ] || docker volume rm $vols >/dev/null 2>&1 || true
+  ids=$(dk ps -aq --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
+  [ -z "$ids" ] || dk rm -f -v $ids >/dev/null 2>&1 || true
+  nets=$(dk network ls -q --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
+  [ -z "$nets" ] || dk network rm $nets >/dev/null 2>&1 || true
+  vols=$(dk volume ls -q --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
+  [ -z "$vols" ] || dk volume rm $vols >/dev/null 2>&1 || true
   # Images Compose named after this run's project (<project>-<service>).
-  imgs=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E "^${PNAME}[-_]" || true)
-  [ -z "$imgs" ] || docker rmi $imgs >/dev/null 2>&1 || true
+  imgs=$(dk images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E "^${PNAME}[-_]" || true)
+  [ -z "$imgs" ] || dk rmi $imgs >/dev/null 2>&1 || true
 }
 
 obtain_binary() {
@@ -617,6 +696,7 @@ main() {
     exit 1
   fi
   CLI_VERSION=$(agent_cli_version)
+  SCRUB_DOCKER_HOST=$(scrub_docker_endpoint)
   log "running $AGENT in $PROJECT ..."
   AGENT_STACK_TOUCHED=1
   AGENT_START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -640,11 +720,16 @@ main() {
   fi
   clear_key_patterns
 
-  # ---- the checker (no credential in its environment) ----
+  # ---- the checker (scrubbed environment: no credential, throwaway HOME) ----
+  # check.sh is frozen and calls `docker compose` against the agent's files with
+  # whatever environment it is given, so the environment is made here, by the caller.
+  if ! prepare_scrub_env; then
+    log "HARNESS FAIL $AGENT: could not prepare the scrubbed environment for the checker"
+    exit 1
+  fi
   log "checking the project ..."
   check_rc=0
-  env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u CODEX_API_KEY -u OPENAI_API_KEY \
-    bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
+  scrub_run bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
 
   # ---- scrub and write the evidence (D-13) ----
   local day evid n scrub_state redacted=0
