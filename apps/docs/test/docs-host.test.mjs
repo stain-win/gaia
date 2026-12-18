@@ -73,6 +73,12 @@ test('remarkDocsHost rewrites links, definitions, code, inline code and text in 
   assert.equal(code.value, `curl -fsSL ${TO}/skills/consuming-gaia-secrets/skill.md`)
 })
 
+test('remarkDocsHost also rewrites the source text nextra embeds in the page (sourceCode)', () => {
+  const file = { value: `# T\n\ncurl ${FROM}/skills/x\n` }
+  remarkDocsHost({ from: FROM, to: TO })({ type: 'root', children: [] }, file)
+  assert.equal(file.value, `# T\n\ncurl ${TO}/skills/x\n`)
+})
+
 // A docs tree with one page that names the default host in a link and in a
 // code block, the skill file, and the built HTML buildAgentSurface checks for.
 async function fixture(t) {

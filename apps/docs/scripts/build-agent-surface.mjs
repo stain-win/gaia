@@ -2,11 +2,12 @@
 // sibling for every page, `llms.txt` and `llms-full.txt`, all from the one
 // page list. Importing this module runs nothing; the build runs only when the
 // file is the process entry point.
-import { access, copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { RAW_URLS } from './check-urls.mjs'
 import { unescapeProse } from './lib/agent-copy.mjs'
+import { rewriteDefaultHost } from './lib/docs-host-rewrite.mjs'
 import { flattenMdx } from './lib/flatten.mjs'
 import { rewriteMdLinks } from './lib/md-links.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
@@ -119,11 +120,25 @@ const SKILL_LINE_TITLE = 'consuming-gaia-secrets skill'
 const SKILL_LINE_DESCRIPTION =
   'Agent skill: install into .claude/skills/consuming-gaia-secrets/SKILL.md'
 
+// The default docs host the content and the skill are written against
+// (generated/site.json). A docs tree without that file has nothing to rewrite.
+async function defaultHostOf(docsDir) {
+  try {
+    return JSON.parse(await readFile(path.join(docsDir, 'generated', 'site.json'), 'utf8')).defaultDocsHost
+  } catch (err) {
+    if (err.code === 'ENOENT') return undefined
+    throw err
+  }
+}
+
 /**
  * Build `<outDir>/<url>.md` for every page, `llms.txt` and `llms-full.txt`, and
- * copy the skill file (`skillFile`, default the committed SKILL.md) to its raw
+ * write the skill file (`skillFile`, default the committed SKILL.md) to its raw
  * URL under `outDir`. `host`, `version` and `commit` are the validated build
- * inputs; nothing else from the environment reaches the output.
+ * inputs; nothing else from the environment reaches the output. Every
+ * occurrence of the default docs host (`defaultHost`, default
+ * generated/site.json's) in the `.md` siblings, llms-full.txt and the raw skill
+ * is replaced by `host` (D-22); when they are equal nothing changes.
  */
 export async function buildAgentSurface({
   docsDir,
@@ -131,7 +146,8 @@ export async function buildAgentSurface({
   host,
   version,
   commit,
-  skillFile = path.resolve(docsDir, '..', '..', ...SKILL_PATH)
+  skillFile = path.resolve(docsDir, '..', '..', ...SKILL_PATH),
+  defaultHost
 }) {
   checkStamp('DOCS_VERSION', version)
   checkStamp('DOCS_COMMIT', commit)
@@ -144,6 +160,9 @@ export async function buildAgentSurface({
   } catch {
     throw new Error(`the agent skill ${skillFile} does not exist; the site must ship it at ${rawUrl}`)
   }
+
+  const from = defaultHost ?? (await defaultHostOf(docsDir))
+  const rewrite = (text) => rewriteDefaultHost(text, { from, to: host })
 
   const pages = await listPages(docsDir)
   if (pages.length === 0) throw new Error('no content pages found under content/')
@@ -161,11 +180,12 @@ export async function buildAgentSurface({
   // Order of the final transforms on each page (see layoutPage for the first
   // two): layout, then page links to absolute `.md` URLs (R7, parsed from the
   // still-escaped source, which is what parses reliably), then prose escapes
-  // off, last, so the text an agent reads is exactly what is written to the
-  // page's `.md` and appended to llms-full.txt.
+  // off, then the default host replaced by the build host, last, so the text an
+  // agent reads is exactly what is written to the page's `.md` and appended to
+  // llms-full.txt.
   const pageUrls = new Set(pages.map((page) => page.url))
   const texts = pages.map((page) =>
-    unescapeProse(rewriteMdLinks(layoutPage(page, host), { host, pageUrls }))
+    rewrite(unescapeProse(rewriteMdLinks(layoutPage(page, host), { host, pageUrls })))
   )
 
   for (const [i, page] of pages.entries()) {
@@ -176,7 +196,11 @@ export async function buildAgentSurface({
 
   const rawTarget = path.join(outDir, rawUrl.slice(1))
   await mkdir(path.dirname(rawTarget), { recursive: true })
-  await copyFile(skillFile, rawTarget)
+  if (from && from !== host) {
+    await writeFile(rawTarget, rewrite(await readFile(skillFile, 'utf8')), 'utf8')
+  } else {
+    await copyFile(skillFile, rawTarget)
+  }
 
   const buildLine = `Docs build: ${version} (commit ${commit}). Every page is available as markdown at its URL + .md.`
 

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import nextra from 'nextra'
+import { remarkDocsHost } from './scripts/lib/docs-host-rewrite.mjs'
 import { docsHost } from './scripts/lib/pages.mjs'
 
 // The one docs-host value (D-03): resolved once per build from the app
@@ -7,11 +9,21 @@ import { docsHost } from './scripts/lib/pages.mjs'
 // app/layout.jsx as metadataBase. A bad DOCS_HOST or a missing
 // generated/site.json throws here and fails the build.
 const appDir = fileURLToPath(new URL('.', import.meta.url))
+const host = docsHost(appDir)
 
-const withNextra = nextra({})
+// The content names the default docs host (D-22); the plugin replaces it with
+// this build's host in the HTML pages. build-agent-surface.mjs does the same
+// for the `.md` siblings, llms-full.txt and the raw skill.
+const defaultHost = JSON.parse(
+  readFileSync(new URL('./generated/site.json', import.meta.url), 'utf8')
+).defaultDocsHost
+
+const withNextra = nextra({
+  mdxOptions: { remarkPlugins: [[remarkDocsHost, { from: defaultHost, to: host }]] }
+})
 
 export default withNextra({
   output: 'export',
   images: { unoptimized: true },
-  env: { DOCS_SITE_HOST: docsHost(appDir) }
+  env: { DOCS_SITE_HOST: host }
 })
