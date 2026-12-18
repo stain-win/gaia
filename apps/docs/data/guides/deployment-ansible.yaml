@@ -1,0 +1,22 @@
+# Run spec for the Ansible deployment guide (DOCS-04, INTEG-01, D-06): scripts/run-guide.mjs
+# boots a Debian 12 container with systemd (scripts/systemd-env/Dockerfile) and runs
+# every sh block of `source` in it as a non-root user with sudo. The guide installs
+# ansible-core in a virtual environment, runs the repository's role against that
+# container (`-i inventory.ini` with `ansible_connection=local`), runs it a second
+# time, restarts the service and ends with a client reading its secret.
+#
+# The download block is replaced, not run: the runner copies the repository's
+# deploy/ansible tree to ~/gaia-ansible and places the stamped Linux binary at
+# /usr/local/bin/gaia. The role finds the installed version equal to `gaia_version`
+# and skips its own download, the Ansible equivalent of the Compose guide's D-11.
+# The pip install of ansible-core is the one step that reaches the network, and it is
+# pinned to the exact version a person approved on pypi.org.
+#
+# The teardown stops the service inside the run's own container; the runner then
+# removes that container (named gaia-guide-<spec>-<hex>, label gaia-guide=1) and
+# nothing else.
+source: content/deployment/ansible.md
+env: systemd
+after: []
+teardown: sudo systemctl stop gaia || true
+timeout_seconds: 1500

@@ -37,6 +37,11 @@ Step-by-step guide: `/deployment/ansible` on the Gaia docs site.
 - Ubuntu, Debian, RHEL/CentOS 8+ or Amazon Linux 2
 - Python 3 (for Ansible modules)
 - `sudo` access
+- The `acl` package, which Ansible needs to run tasks as the `gaia` service
+  user. The role installs it on Debian and RHEL-family hosts, so the target
+  needs a working package manager and network access to its repositories. With
+  the default `gaia_backup_enabled: true` the role also installs `cron`
+  (`cronie` on RHEL-family hosts), which provides `crontab`.
 - systemd
 
 ## Quick start

@@ -1,0 +1,244 @@
+---
+title: "Deploy with Ansible"
+description: "Install, initialize and unlock Gaia on a Linux host with one Ansible play: a service user, a passphrase file from a protected variables file, certificates, a hardened unit, and a client that reads a secret after a restart."
+---
+
+# Deploy with Ansible
+
+One Ansible play installs, initializes and unlocks Gaia on a Linux host. It ends with a daemon that is running and unlocked, comes back unlocked after a restart with nobody typing a passphrase, and serves a secret to a registered client over mTLS.
+
+Choose this guide over [systemd](/deployment/systemd) when you manage several hosts, or when the hosts are already managed with Ansible: the same play applies the same deployment to every host in the inventory, and running it again is safe. The role is the same deployment the systemd guide builds by hand, so read that guide when you want to see each step as a plain command.
+
+The commands run the play against the machine you are on (`ansible_connection=local`), so the guide is self-contained. To deploy to other hosts, replace the inventory in step 4 with one that names them; everything else stays the same. The commands target a Debian or Ubuntu host and assume your account can run `sudo`.
+
+The passphrase and the audit key never appear in a command line. They live in one variables file that only you can read, and the role writes the passphrase to a file that only the `gaia` account can read.
+
+Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. Blocks share no shell state: a variable set in one block is not set in the next.
+
+## 1. Install Ansible
+
+The block creates a virtual environment in `~/ansible-venv` and installs `ansible-core` into it, pinned to an exact version, so nothing is installed system wide and the run does not depend on whatever Ansible the machine already has. The last line prints the installed version, and the line under the block is what it shows. The default play uses only modules that ship with `ansible-core`, so it needs no Ansible collections. The optional firewall and Docker access settings of the role need the collections listed in `requirements.yml` in the role directory; this guide does not use them.
+
+```sh
+cd ~
+# Requires: python3
+python3 -m venv ~/ansible-venv
+~/ansible-venv/bin/pip install --disable-pip-version-check --quiet ansible-core==2.19.15
+~/ansible-venv/bin/ansible-playbook --version
+```
+
+```text
+ansible-playbook [core 2.19.15]
+```
+
+## 2. Get the role
+
+The role lives in the `deploy/ansible` directory of the Gaia repository. The block downloads the source archive of the release you are installing from GitHub over HTTPS, by the tag that names that release, and extracts only that directory into `~/gaia-ansible`. The role downloads the Gaia binary itself, checks it against the release `checksums.txt` and installs it, so there is nothing else to fetch.
+
+```sh
+cd ~
+# Requires: curl, tar
+# step: download ansible=./gaia-ansible gaia=/usr/local/bin/gaia
+VERSION=0.0.1-rc.17
+curl -fsSLo gaia-source.tar.gz "https://github.com/stain-win/gaia/archive/refs/tags/v${VERSION}.tar.gz"
+mkdir -p gaia-ansible
+tar -xzf gaia-source.tar.gz --strip-components=3 -C gaia-ansible "gaia-${VERSION}/deploy/ansible"
+rm gaia-source.tar.gz
+```
+
+## 3. Write the variables file
+
+The play needs two secrets: the passphrase that unlocks the database and the key that signs the audit log. The block writes both to `~/.gaia/ansible-vars.yml`, each 32 random bytes, base64-encoded, under `umask 077` so the file and its directory are closed to every other account. The values are built inside the block and never echoed. The line under the block is the file mode.
+
+```sh
+cd ~
+# Requires: none
+umask 077
+mkdir -p ~/.gaia
+{
+  printf 'gaia_passphrase: "%s"\n' "$(head -c 32 /dev/urandom | base64 -w0)"
+  printf 'gaia_audit_hmac_key: "%s"\n' "$(head -c 32 /dev/urandom | base64 -w0)"
+} > ~/.gaia/ansible-vars.yml
+stat -c '%a' ~/.gaia/ansible-vars.yml
+```
+
+```text
+600
+```
+
+Back this file up somewhere that is not this host, for example in your password manager. The passphrase in it is the only way to open the database: if you lose it, you lose the data.
+
+Never write either value on the `ansible-playbook` command line, where it lands in the shell history and the process list. On a host that other people can reach, encrypt the file with Ansible Vault and pass the vault password when you run the play. The commands below need a vault password you type, so this guide does not run them.
+
+```text
+~/ansible-venv/bin/ansible-vault encrypt ~/.gaia/ansible-vars.yml
+~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml -e gaia_version=0.0.1-rc.17 -e "@$HOME/.gaia/ansible-vars.yml" --ask-vault-pass
+```
+
+## 4. Run the play
+
+The inventory names one host, this machine, in the group `gaia_servers` that the playbook targets. For other hosts, list them under that group with their `ansible_host` and `ansible_user`.
+
+`gaia_version` is the release to install, written without a leading `v`. The play refuses to run without it, because a `latest` lookup would not find a pre-release. `gaia_listen_addr` keeps the daemon on the loopback address, which is all a single host needs; the role's default is `0.0.0.0:50051`, for hosts that serve clients on other machines, and then you also set `gaia_server_name` to the DNS name those clients use.
+
+The play ends with one line per host. `failed=0` means every task passed.
+
+```sh
+cd ~/gaia-ansible
+# Requires: ./site.yml, ~/ansible-venv/bin/ansible-playbook, ~/.gaia/ansible-vars.yml, sudo
+cat > inventory.ini <<'EOF'
+[gaia_servers]
+localhost ansible_connection=local
+EOF
+~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml \
+  -e gaia_version=0.0.1-rc.17 \
+  -e gaia_listen_addr=127.0.0.1:50051 \
+  -e "@$HOME/.gaia/ansible-vars.yml"
+```
+
+```text
+failed=0
+```
+
+## 5. What the role did
+
+The play ran the `gaia` role from `~/gaia-ansible/roles/gaia`. In order, it:
+
+- installed the `acl` package, which Ansible needs to run tasks as the `gaia` account, and `cron`, for the daily backup job the role sets up by default (turn it off with `gaia_backup_enabled: false`);
+- created the `gaia` system user and group and the directories `/etc/gaia`, `/var/lib/gaia` and `/var/log/gaia`, owned by `gaia` and closed to every other account (mode `0750`);
+- installed the binary at `/usr/local/bin/gaia`, verified against the release checksums, and left an existing binary of the same version alone;
+- wrote `/etc/gaia/gaia-config.yaml` (mode `0600`, because it holds the audit key);
+- generated the certificate authority, the server certificate and the admin certificate in `/etc/gaia/certs`, with every private key readable by `gaia` only (mode `0600`);
+- wrote the passphrase to `/etc/gaia/passphrase`, owned by `gaia`, mode `0600`, from the variable, with `no_log` set on those tasks so the value is not printed even when a task fails;
+- ran `gaia init` once, and only because the database did not exist yet;
+- installed the unit with `GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase`, which is a path and not a secret, `RestartPreventExitStatus=3`, so a wrong passphrase file stops the service instead of looping, and `TimeoutStopSec=10s`;
+- started the service and polled `gaia status` until it reported `unlocked`.
+
+The unit starts with `Type=simple`, so systemd calls it active before the unlock has finished. That is why the last task of the play waits for `unlocked` and does not trust the service state. The line under the block is the same proof, from the service account.
+
+```sh
+cd ~
+# Requires: gaia, sudo
+sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+```
+
+```text
+Gaia daemon status: unlocked
+```
+
+## 6. Run it again
+
+The play is safe to run again. It reports what it changed, skips the download because the installed binary already has the version you asked for, and skips `gaia init` because the database exists, so it never replaces the passphrase of a database you already created. Re-running is how you apply a changed variable to every host. The second run must also end with `failed=0`, and the daemon must still be unlocked.
+
+```sh
+cd ~/gaia-ansible
+# Requires: ./inventory.ini, ~/ansible-venv/bin/ansible-playbook, ~/.gaia/ansible-vars.yml, sudo
+~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml \
+  -e gaia_version=0.0.1-rc.17 \
+  -e gaia_listen_addr=127.0.0.1:50051 \
+  -e "@$HOME/.gaia/ansible-vars.yml"
+sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+```
+
+```text
+failed=0
+Gaia daemon status: unlocked
+```
+
+## 7. Restart the service
+
+A restart unlocks again from the same passphrase file with no human involved, which is the property that lets a host reboot or an update leave Gaia running. If the passphrase file is wrong or unreadable, the daemon exits with status 3 and systemd leaves it stopped; `journalctl -u gaia` shows the reason.
+
+The block restarts the service and polls until the daemon is unlocked again. The line under the block is the proof.
+
+```sh
+cd ~
+# Requires: gaia, sudo
+sudo systemctl restart gaia
+for i in $(seq 1 30); do
+  if sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml 2> /dev/null | grep -q unlocked; then break; fi
+  sleep 1
+done
+sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+```
+
+```text
+Gaia daemon status: unlocked
+```
+
+## 8. Register a client with a policy
+
+A client is an identity for one application. Registering it issues a certificate whose common name is the client name, and registration alone grants no access, so the policy file names what the client may do: read and list the secrets under `my-app/production`. The block writes the policy and registers the client as `gaia`, with its certificate bundle going to `/var/lib/gaia/bundles/my-app`.
+
+```sh
+cd ~
+# Requires: gaia, sudo
+sudo tee /etc/gaia/my-app-policy.json > /dev/null <<'EOF'
+{
+  "client_name": "my-app",
+  "rules": [
+    {
+      "path": "my-app/production/*",
+      "capabilities": ["read", "list"],
+      "description": "Read the production secrets of my-app"
+    }
+  ]
+}
+EOF
+sudo -u gaia gaia clients register my-app -o /var/lib/gaia/bundles/my-app --policy /etc/gaia/my-app-policy.json --json --config /etc/gaia/gaia-config.yaml
+```
+
+The bundle (`ca.crt`, `my-app.crt` and `my-app.key`) is closed to every account except `gaia`. The next block hands a copy to the account that runs your application, here your own account, keeping the modes: the directory `0700`, the certificates `0644` and the key `0600`. Loosening them is never needed.
+
+```sh
+cd ~
+# Requires: sudo, /var/lib/gaia/bundles/my-app/my-app.key
+sudo cp -rp /var/lib/gaia/bundles/my-app ~/my-app-creds
+sudo chown -R "$(id -u):$(id -g)" ~/my-app-creds
+```
+
+## 9. Import a secret
+
+Import needs the client to exist, so it comes after registration. The file is written by `gaia` with mode `0600`, imported, and removed right after. Real secrets never stay on disk in plaintext; keep them in Gaia.
+
+```sh
+cd ~
+# Requires: gaia, sudo
+umask 077
+sudo -u gaia tee /var/lib/gaia/seed.json > /dev/null <<'EOF'
+{"my-app":{"production":{"database_url":"postgres://ansible:example@db:5432/app"}}}
+EOF
+sudo -u gaia gaia secrets import /var/lib/gaia/seed.json --config /etc/gaia/gaia-config.yaml
+sudo -u gaia rm /var/lib/gaia/seed.json
+```
+
+## 10. Fetch the secret as the client
+
+`gaia exec` connects as the client named in its configuration, reads the client's secrets and injects each one into the environment of a command. The configuration points it at the client's certificate bundle instead of the admin certificates.
+
+Secret names become environment variables as `GAIA_<NAMESPACE>_<ID>`, upper-cased, so `production/database_url` is `GAIA_PRODUCTION_DATABASE_URL`. The command prints the length of the value, not the value, and the output shown under the block is its last line. It proves that the client authenticated with its own certificate over mTLS and received its secret from a daemon that the play installed and that restarted unlocked.
+
+```sh
+cd ~
+# Requires: gaia, my-app-creds/my-app.key
+cat > client-config.yaml <<'EOF'
+daemon:
+  listen_addr: 127.0.0.1:50051
+tls:
+  certs_directory: ./my-app-creds
+gaia_client_cert_file: my-app.crt
+gaia_client_key_file: my-app.key
+EOF
+gaia -c client-config.yaml exec -- sh -c 'echo "database_url has ${#GAIA_PRODUCTION_DATABASE_URL} characters"'
+```
+
+```text
+database_url has 38 characters
+```
+
+To stop the service, run `sudo systemctl stop gaia`. The database, the certificates and the passphrase file stay where they are.
+
+## Next steps
+
+- [systemd](/deployment/systemd): what the unit and each file do, built by hand with plain commands.
+- [Concepts](/concepts): clients, namespaces, policies and how access is decided.
