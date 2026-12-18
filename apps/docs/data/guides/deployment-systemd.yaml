@@ -1,0 +1,19 @@
+# Run spec for the systemd deployment guide (DOCS-04, INTEG-01): scripts/run-guide.mjs
+# boots a Debian 12 container with systemd (scripts/systemd-env/Dockerfile) and runs
+# every sh block of `source` in it as a non-root user with sudo, so the unit is
+# installed and started the way a reader does it. The page passes only when the last
+# block's output contains the text block that follows it.
+#
+# The teardown stops the service inside the run's own container; the runner then
+# removes that container (named gaia-guide-<spec>-<hex>, label gaia-guide=1) and
+# nothing else.
+#
+# `assets` maps each file the page writes through a heredoc to the repository file
+# it must equal byte for byte (test/heredoc-assets.test.mjs).
+source: content/deployment/systemd.md
+env: systemd
+after: []
+teardown: sudo systemctl stop gaia || true
+timeout_seconds: 900
+assets:
+  /etc/systemd/system/gaia.service: deploy/systemd/gaia.service
