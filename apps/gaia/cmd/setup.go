@@ -594,7 +594,7 @@ func offerStartDaemon(cfg *config.Config) error {
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Start Gaia daemon now?").
-				Description("You can also start it later with 'gaia daemon start'").
+				Description("You can also start it later with 'gaia start'").
 				Value(&startNow).
 				Affirmative("Yes, start now").
 				Negative("No, I'll start it later"),
@@ -608,7 +608,7 @@ func offerStartDaemon(cfg *config.Config) error {
 	if startNow {
 		fmt.Println()
 		fmt.Println(wizardInfoStyle.Render("Starting daemon..."))
-		fmt.Println(wizardInfoStyle.Render("(Press Ctrl+C to stop, or run 'gaia daemon start &' for background)"))
+		fmt.Println(wizardInfoStyle.Render("(Press Ctrl+C to stop, or run 'gaia start --passphrase-file <file> &' for background)"))
 		fmt.Println()
 		// startCmd.RunE reads its config from the global gaiaDaemon and from
 		// its own --unsafe/--dir flag variables, none of which reflect what

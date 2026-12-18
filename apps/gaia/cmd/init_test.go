@@ -108,12 +108,12 @@ func TestHandleCertificateSetup_NonInteractiveGuard(t *testing.T) {
 			t.Fatalf("os.WriteFile: %v", err)
 		}
 
-		generated, err := handleCertificateSetup(cfg)
+		state, err := handleCertificateSetup(cfg)
 		if err != nil {
 			t.Fatalf("expected a clean return using existing certificates, got error: %v", err)
 		}
-		if generated {
-			t.Error("expected no new certificate generation when reusing existing certificates")
+		if state != certsStateReused {
+			t.Errorf("state = %v, want certsStateReused: existing certificates must be reported as reused, not generated", state)
 		}
 	})
 

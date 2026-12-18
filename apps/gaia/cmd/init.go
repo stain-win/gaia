@@ -151,10 +151,10 @@ func runInit(_ *cobra.Command, _ []string) error {
 	fmt.Println(stepStyle.Render("Step 2/3: mTLS Certificate Setup"))
 	fmt.Println()
 
-	certsGenerated := false
+	certState := certsStateNone
 	if !skipCerts {
 		var err error
-		certsGenerated, err = handleCertificateSetup(cfg)
+		certState, err = handleCertificateSetup(cfg)
 		if err != nil {
 			fmt.Println()
 			fmt.Println(errorStyle.Render("✗ Certificate setup failed"))
@@ -176,7 +176,7 @@ func runInit(_ *cobra.Command, _ []string) error {
 	}
 
 	// Success summary
-	printSuccessSummary(cfg, certsGenerated)
+	printSuccessSummary(cfg, certState)
 
 	return nil
 }
@@ -272,7 +272,10 @@ func promptForPassphraseInteractive(cfg *config.Config) ([]byte, error) {
 	return []byte(s), nil
 }
 
-func handleCertificateSetup(cfg *config.Config) (bool, error) {
+// handleCertificateSetup runs the certificate step of `gaia init` and reports
+// what it did: certsStateGenerated for a fresh generation, certsStateReused when
+// the existing certificates were kept, certsStateNone when none were made.
+func handleCertificateSetup(cfg *config.Config) (certsState, error) {
 	// Non-interactive guard, checked before anything else in this function:
 	// one guard at the entry point covers both form paths below (the
 	// reuse-existing confirm and the generation form), because every route
@@ -282,7 +285,7 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 	// generation and never behaves as though --skip-certs had been passed
 	// (D-12 principle: mTLS stays mandatory).
 	if !autoGenCerts && !stdinIsInteractive() {
-		return false, nonInteractiveError("certificate setup", "--auto-certs", "--skip-certs")
+		return certsStateNone, nonInteractiveError("certificate setup", "--auto-certs", "--skip-certs")
 	}
 
 	// Check if certificates already exist
@@ -301,7 +304,7 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 
 		if autoGenCerts {
 			fmt.Println(infoStyle.Render("Automated mode: relying on existing certs..."))
-			return false, nil
+			return certsStateReused, nil
 		}
 
 		var useCerts bool
@@ -315,12 +318,12 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 		)
 
 		if err := useForm.Run(); err != nil {
-			return false, err
+			return certsStateNone, err
 		}
 
 		if useCerts {
 			fmt.Println(successStyle.Render("✓ Using existing certificates"))
-			return false, nil
+			return certsStateReused, nil
 		}
 	}
 
@@ -351,14 +354,14 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 		)
 
 		if err := certForm.Run(); err != nil {
-			return false, err
+			return certsStateNone, err
 		}
 	}
 
 	if !generateCerts {
 		fmt.Println(warningStyle.Render("⚠ Certificates not generated"))
 		fmt.Println(infoStyle.Render("  You can generate them later with: gaia certs generate"))
-		return false, nil
+		return certsStateNone, nil
 	}
 
 	// Generate certificates
@@ -371,14 +374,14 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 	// ca.crt/ca.key filenames and mtimes even though the files themselves
 	// are 0600/0644.
 	if err := os.MkdirAll(cfg.TLS.CertsDirectory, 0700); err != nil {
-		return false, fmt.Errorf("failed to create certs directory: %w", err)
+		return certsStateNone, fmt.Errorf("failed to create certs directory: %w", err)
 	}
 
 	// Generate CA
 	fmt.Print(infoStyle.Render("  • Creating Certificate Authority... "))
 	if err := certs.GenerateCA(cfg, "Gaia Root CA"); err != nil {
 		fmt.Println(errorStyle.Render("✗"))
-		return false, fmt.Errorf("failed to generate CA: %w", err)
+		return certsStateNone, fmt.Errorf("failed to generate CA: %w", err)
 	}
 	fmt.Println(successStyle.Render("✓"))
 
@@ -386,7 +389,7 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 	fmt.Print(infoStyle.Render("  • Creating server certificate... "))
 	if err := certs.GenerateServerCertificate(cfg, "localhost"); err != nil {
 		fmt.Println(errorStyle.Render("✗"))
-		return false, fmt.Errorf("failed to generate server certificate: %w", err)
+		return certsStateNone, fmt.Errorf("failed to generate server certificate: %w", err)
 	}
 	fmt.Println(successStyle.Render("✓"))
 
@@ -394,14 +397,14 @@ func handleCertificateSetup(cfg *config.Config) (bool, error) {
 	fmt.Print(infoStyle.Render("  • Creating admin client certificate... "))
 	if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
 		fmt.Println(errorStyle.Render("✗"))
-		return false, fmt.Errorf("failed to generate client certificate: %w", err)
+		return certsStateNone, fmt.Errorf("failed to generate client certificate: %w", err)
 	}
 	fmt.Println(successStyle.Render("✓"))
 
 	fmt.Println()
 	fmt.Println(successStyle.Render("✓ Certificates generated successfully"))
 
-	return true, nil
+	return certsStateGenerated, nil
 }
 
 func initializeDatabase(cfg *config.Config, passphrase string) error {
@@ -424,7 +427,74 @@ func initializeDatabase(cfg *config.Config, passphrase string) error {
 	return nil
 }
 
-func printSuccessSummary(cfg *config.Config, certsGenerated bool) {
+// certsState records what the certificate step of `gaia init` did, so the
+// success summary can report it truthfully.
+type certsState int
+
+const (
+	// certsStateNone: no certificates were generated or reused (skipped, declined).
+	certsStateNone certsState = iota
+	// certsStateGenerated: a new CA, server and admin client certificate were generated.
+	certsStateGenerated
+	// certsStateReused: existing certificates were kept.
+	certsStateReused
+)
+
+// certsSummaryLines returns the plain-text lines of the certificate block of
+// the init success summary. The first line is the section heading. Reusing
+// existing certificates is reported as such, with where they are, instead of
+// "Not generated": that wording sent readers off to regenerate certificates
+// that were already in place.
+func certsSummaryLines(state certsState, dir string) []string {
+	switch state {
+	case certsStateGenerated:
+		return []string{
+			"Certificates",
+			"  Status:   Generated",
+			fmt.Sprintf("  Location: %s/", dir),
+			"  Files:",
+			"    • ca.crt, ca.key          (Certificate Authority)",
+			"    • server.crt, server.key  (Server certificate)",
+			"    • gaia_client.crt, .key    (Admin client)",
+			"",
+			"  ⚠  Keep ca.key and *.key files secure!",
+		}
+	case certsStateReused:
+		return []string{
+			"Certificates",
+			"  Status:   Reused existing certificates in " + dir,
+		}
+	default:
+		return []string{
+			"Certificates",
+			"  Status: Not generated",
+			"  Run:    gaia certs generate",
+		}
+	}
+}
+
+// initNextSteps returns the plain-text lines of the init next-steps block.
+// Every command line is indented by five spaces and starts with `gaia`, which
+// is how printSuccessSummary picks the lines to style as commands. Each
+// command is checked by TestHintsResolve, so none can go stale.
+func initNextSteps() []string {
+	return []string{
+		"  1. Start the daemon:",
+		"     gaia start",
+		"",
+		"  2. Unlock with your passphrase:",
+		"     gaia unlock",
+		"",
+		"  3. Register your first client and write its certificates to a directory:",
+		"     gaia clients register my-app -o ./my-app-creds --policy policy.json",
+		"",
+		"  4. Add your first secrets from a JSON file:",
+		"     gaia secrets import secrets.json",
+		"",
+	}
+}
+
+func printSuccessSummary(cfg *config.Config, certState certsState) {
 	fmt.Println()
 	fmt.Println(titleStyle.Render("🎉 Gaia Initialization Complete!"))
 	fmt.Println()
@@ -436,38 +506,32 @@ func printSuccessSummary(cfg *config.Config, certsGenerated bool) {
 	fmt.Println()
 
 	// Certificates info
-	if certsGenerated {
-		fmt.Println(successStyle.Render("Certificates"))
-		fmt.Printf("  Location: %s/\n", cfg.TLS.CertsDirectory)
-		fmt.Println("  Files:")
-		fmt.Println("    • ca.crt, ca.key          (Certificate Authority)")
-		fmt.Println("    • server.crt, server.key  (Server certificate)")
-		fmt.Println("    • gaia_client.crt, .key    (Admin client)")
-		fmt.Println()
-		fmt.Println(warningStyle.Render("  ⚠  Keep ca.key and *.key files secure!"))
-		fmt.Println()
-	} else {
-		fmt.Println(warningStyle.Render("Certificates"))
-		fmt.Println("  Status: Not generated")
-		fmt.Println("  Run:    gaia certs generate")
-		fmt.Println()
+	heading := successStyle
+	if certState == certsStateNone {
+		heading = warningStyle
 	}
+	for i, line := range certsSummaryLines(certState, cfg.TLS.CertsDirectory) {
+		switch {
+		case i == 0:
+			fmt.Println(heading.Render(line))
+		case strings.HasPrefix(line, "  ⚠"):
+			fmt.Println(warningStyle.Render(line))
+		default:
+			fmt.Println(line)
+		}
+	}
+	fmt.Println()
 
 	// Next steps
 	fmt.Println(stepStyle.Render("Next Steps"))
 	fmt.Println()
-	fmt.Println("  1. Start the daemon:")
-	fmt.Println(infoStyle.Render("     gaia start"))
-	fmt.Println()
-	fmt.Println("  2. Unlock with your passphrase:")
-	fmt.Println(infoStyle.Render("     gaia unlock"))
-	fmt.Println()
-	fmt.Println("  3. Register your first client:")
-	fmt.Println(infoStyle.Render("     gaia clients register my-app"))
-	fmt.Println()
-	fmt.Println("  4. Add your first secret:")
-	fmt.Println(infoStyle.Render("     gaia secrets add my-app production database-url"))
-	fmt.Println()
+	for _, line := range initNextSteps() {
+		if strings.HasPrefix(line, "     gaia") {
+			fmt.Println(infoStyle.Render(line))
+		} else {
+			fmt.Println(line)
+		}
+	}
 
 	// Optional: TUI
 	fmt.Println(infoStyle.Render("  Or use the interactive TUI:"))
