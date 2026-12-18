@@ -82,7 +82,13 @@ needs them and neither changes what an agent can do:
   out of the sandbox. `run.sh` sets it to a directory beside the project, so a
   passphrase file the agent keeps under `~` is outside the project, as
   `check.sh` requires. Without it the default (`<sandbox>/.harness/home`) is
-  unchanged, and the same overlap refusals apply to the path given.
+  unchanged. The path given is canonicalised before it is compared (trailing `/`
+  and `/.` dropped, symlinks resolved, any `..` segment refused), then refused when
+  it equals, contains or lies inside your home directory, the repository or your
+  agent configuration (`~/.claude`, `~/.codex`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
+  The one exception is the directory `run.sh` creates under its own
+  `gaia-harness-run.*` work directory (it passes `GAIA_HARNESS_WORK_DIR` for that).
+  The checks live in `agents/lib-paths.sh`, which both wrappers source.
 - `COMPOSE_PROJECT_NAME` joins the environment allow-list. `run.sh` gives each run
   a unique Compose project name, which also overrides the `name:` the reference
   stack declares, so the agent's stack cannot land on a project you already run.
@@ -269,6 +275,18 @@ writes the evidence; and finally removes only the containers, networks, volumes 
 and the sandbox. It never runs a prune. The shared image `gaia-docs:local` stays in
 the Docker cache.
 
+Everything that runs after the agent and reads the agent's files (`check.sh`, and
+the `docker compose config` that finds the project's secret files) runs under
+`env -i` with an allow-list, not in `run.sh`'s own environment: no credential
+variable, a fresh throwaway `HOME` (only the Docker CLI plugins directory is linked
+in), an explicit `DOCKER_HOST` and Compose's remote includes switched off
+(`COMPOSE_EXPERIMENTAL_GIT_REMOTE=false`, `COMPOSE_EXPERIMENTAL_OCI_REMOTE=false`,
+checked against Compose v5.3.1; on a Compose without them they do nothing). An
+agent-written `compose.yaml` or `.env` that interpolates `${CLAUDE_CODE_OAUTH_TOKEN}`
+therefore gets an empty string. The teardown does not parse the agent's files at all:
+it finds the project's resources by its unique Compose label. A proxy variable that
+carries credentials in its URL is passed on, as the wrappers do.
+
 The run ends with `HARNESS PASS <agent>` or `HARNESS FAIL <agent>: <reason>`. A run
 passes only when the agent exited 0, the checker printed `CHECK PASS`, and the
 transcript was kept after the credential scan and the scrub.
@@ -346,7 +364,7 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 |------|---------|
 | `transcript.jsonl` | The agent's event stream, scrubbed |
 | `transcript.stderr` | The agent CLI's stderr, scrubbed (absent when empty) |
-| `check.txt` | The checker's output |
+| `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
 | `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
 
 The scrub, in order:
@@ -363,6 +381,13 @@ The scrub, in order:
    are replaced by `[REDACTED]`, in raw and JSON-escaped form.
 3. The scrubbed file is scanned again for all of the above. If anything survives,
    the evidence transcript is removed and the run fails.
+
+The checker's output gets the same redaction and the same credential scan. It can
+carry text the agent produced, so when the scan finds a credential or cannot be
+built, `check.txt` becomes `[checker output withheld: ...]`, nothing of the original
+is printed, and the run fails. The failure reason in the terminal and in
+`meta.json` is quoted only from the scrubbed copy, and `meta.json` is scanned
+too (replaced by a minimal FAIL record when it holds a secret).
 
 The scrub finds a passphrase only when it sits in a file named like a passphrase,
 in a Compose secret, or under the agent's HOME. Read a transcript before you

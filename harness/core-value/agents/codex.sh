@@ -90,13 +90,9 @@ TRANSCRIPT_ARG="$3"
 TRANSCRIPT_DIR=$(cd "$(dirname "$TRANSCRIPT_ARG")" 2>/dev/null && pwd -P) || die "transcript directory does not exist: $(dirname "$TRANSCRIPT_ARG")"
 TRANSCRIPT="$TRANSCRIPT_DIR/$(basename "$TRANSCRIPT_ARG")"
 
-# path_inside <path> <dir>: true when <path> is <dir> or lies below it.
-path_inside() {
-  case "$1/" in
-    "$2"/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
+# Path checks (canonicalisation, overlap tests) shared with the other wrapper.
+# shellcheck source=lib-paths.sh
+. "$HERE/lib-paths.sh"
 
 # The sandbox must not be (or contain) the repository, and must not be the
 # user's own agent configuration. The agent runs with full access, so the
@@ -106,7 +102,11 @@ if path_inside "$SANDBOX" "$REPO_ROOT" || path_inside "$REPO_ROOT" "$SANDBOX"; t
   die "refusing sandbox $SANDBOX: it overlaps the repository"
 fi
 REAL_CODEX_HOME="${CODEX_HOME:-$HOME_REAL/.codex}"
-for protected in "$HOME_REAL/.claude" "$HOME_REAL/.codex" "$REAL_CODEX_HOME"; do
+# The user's own agent configuration, as written and as resolved (a symlinked
+# ~/.codex, or a CODEX_HOME with a trailing slash, still matches).
+PROTECTED_DIRS=()
+add_protected "$HOME_REAL/.claude" "$HOME_REAL/.codex" "$REAL_CODEX_HOME"
+for protected in "${PROTECTED_DIRS[@]}"; do
   if path_inside "$SANDBOX" "$protected"; then
     die "refusing sandbox $SANDBOX: it is inside the user's agent configuration"
   fi
@@ -119,24 +119,16 @@ AGENT_HOME="$SANDBOX/.harness/home"
 
 # Optional: put the throwaway HOME outside the sandbox (run.sh does, so that a
 # passphrase file under ~ is not "inside the project" for check.sh). It must be
-# an absolute path that does not touch the repository or the user's own agent
-# configuration; it is created at mode 0700 below.
+# an absolute path with no ".." segment. It is canonicalised (trailing "/" and
+# "/." dropped, symlinks resolved) before it is compared, and it is refused when
+# it equals, contains or lies inside the repository, the user's real HOME, the
+# user's agent configuration or the real Codex home. The one exception is a
+# directory run.sh created under its own throwaway work directory
+# (GAIA_HARNESS_WORK_DIR). It is created at mode 0700 below and checked again
+# once it exists.
 if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
-  case "$GAIA_HARNESS_AGENT_HOME" in
-    /*) ;;
-    *) die "GAIA_HARNESS_AGENT_HOME must be an absolute path" ;;
-  esac
-  AGENT_HOME_REQ="$GAIA_HARNESS_AGENT_HOME"
-  [ "$AGENT_HOME_REQ" != "/" ] && [ "$AGENT_HOME_REQ" != "$HOME_REAL" ] || die "refusing $AGENT_HOME_REQ as the agent HOME"
-  if path_inside "$AGENT_HOME_REQ" "$REPO_ROOT" || path_inside "$REPO_ROOT" "$AGENT_HOME_REQ"; then
-    die "refusing agent HOME $AGENT_HOME_REQ: it overlaps the repository"
-  fi
-  for protected in "$HOME_REAL/.claude" "$HOME_REAL/.codex"; do
-    if path_inside "$AGENT_HOME_REQ" "$protected" || path_inside "$protected" "$AGENT_HOME_REQ"; then
-      die "refusing agent HOME $AGENT_HOME_REQ: it overlaps the user's agent configuration"
-    fi
-  done
-  AGENT_HOME="$AGENT_HOME_REQ"
+  agent_home_check "$GAIA_HARNESS_AGENT_HOME"
+  AGENT_HOME="$AGENT_HOME_CANON"
 fi
 
 # resolve_docker_host: print the Docker endpoint the agent should use. It is
@@ -230,8 +222,13 @@ mkdir -p "$SANDBOX/.harness"
 chmod 0700 "$SANDBOX/.harness"
 mkdir -p "$CODEX_HOME_DIR"
 chmod 0700 "$CODEX_HOME_DIR"
-mkdir -p "$AGENT_HOME"
+mkdir -p "$AGENT_HOME" || die "cannot create the agent HOME $AGENT_HOME"
 chmod 0700 "$AGENT_HOME"
+if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
+  # Check what now exists, not what was asked for (a symlink created in between).
+  agent_home_check "$(cd "$AGENT_HOME" 2>/dev/null && pwd -P)"
+  AGENT_HOME="$AGENT_HOME_CANON"
+fi
 # Keep `docker compose` working under the throwaway HOME: link only the CLI
 # plugins directory. No config.json, contexts or registry credentials are copied.
 if [ -d "$REAL_DOCKER_PLUGINS" ]; then
