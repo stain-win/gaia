@@ -148,26 +148,43 @@ Plans:
 **Plans**: 20 plans
 
 Plans:
+**Wave 1**
 - [ ] 03-01-PLAN.md — Tracer: runnable-guide runner and release pin; user locks the phase URL set; /quickstart published
 - [ ] 03-02-PLAN.md — Fix GetSecret namespace resolution and PermissionDenied mapping in the daemon; READMEs and skill updated (D-24)
 - [ ] 03-03-PLAN.md — Every CLI hint names a real command; init prints a certs summary and next steps
 - [ ] 03-04-PLAN.md — Agent-harness spike: isolated headless Claude Code and Codex runs (user runs the spike)
 - [ ] 03-05-PLAN.md — Ansible role fixed: non-interactive init/unlock, admin key 0600 (D-25), pinned version
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 03-06-PLAN.md — Hero Compose reference stack with a sample app reading a secret over mTLS
-- [ ] 03-07-PLAN.md — Published Docker Compose guide and /deployment section, executed end to end
-- [ ] 03-08-PLAN.md — Core-value fixture, checker, golden solution and negative mutations
-- [ ] 03-09-PLAN.md — Published /concepts: hierarchy, lock lifecycle, mTLS identity, failed-fetch codes
-- [ ] 03-10-PLAN.md — consuming-gaia-secrets skill rewritten for the post-fix path, executed as a guide
-- [ ] 03-11-PLAN.md — Runner systemd environment and the published systemd guide, executed in a systemd container
-- [ ] 03-12-PLAN.md — ansible-core legitimacy gate and the published Ansible guide, executed end to end
-- [ ] 03-13-PLAN.md — Skill published at a raw URL with one-line install and llms.txt entry; shipped-surface gates
-- [ ] 03-14-PLAN.md — Release cut (user pushes the tag) and guides proven with the real download
-- [ ] 03-15-PLAN.md — Core-value harness runner with frozen inputs; both agent runs at end-of-phase verification
 - [ ] 03-16-PLAN.md — Runner tests, Linux-binary and heredoc-asset support, and every guide spec run in CI
 - [ ] 03-17-PLAN.md — GetSecret contract rewritten in both protos; Go code, proto copies and gRPC reference regenerated (D-24)
 - [ ] 03-18-PLAN.md — Standalone systemd unit fixed; Ansible config, playbook messages, inventories and README made truthful
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 03-07-PLAN.md — Published Docker Compose guide and /deployment section, executed end to end
+- [ ] 03-08-PLAN.md — Core-value fixture, checker, golden solution and negative mutations
 - [ ] 03-19-PLAN.md — Stale Compose files removed; deploy/docker README rewritten around the reference stack
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 03-09-PLAN.md — Published /concepts: hierarchy, lock lifecycle, mTLS identity, failed-fetch codes
+- [ ] 03-10-PLAN.md — consuming-gaia-secrets skill rewritten for the post-fix path, executed as a guide
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 03-11-PLAN.md — Runner systemd environment and the published systemd guide, executed in a systemd container
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 03-12-PLAN.md — ansible-core legitimacy gate and the published Ansible guide, executed end to end
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 03-13-PLAN.md — Skill published at a raw URL with one-line install and llms.txt entry; shipped-surface gates
+
+**Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 03-20-PLAN.md — One docs host in every build output; docs container ships the skill, proven by docs-verify
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 03-14-PLAN.md — Release cut (user pushes the tag) and guides proven with the real download
+- [ ] 03-15-PLAN.md — Core-value harness runner with frozen inputs; both agent runs at end-of-phase verification
 
 ### Phase 4: Language Reference Integrations
 
