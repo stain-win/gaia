@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { checkUrls, parseManifest, parseRedirects, writeManifest } from '../scripts/check-urls.mjs'
+import { RAW_URLS, checkUrls, parseManifest, parseRedirects, writeManifest } from '../scripts/check-urls.mjs'
 
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/check-urls.mjs')
 
@@ -26,8 +26,9 @@ const CONTENT = {
   'troubleshooting/index.md': front('Troubleshooting'),
   'troubleshooting/daemon.reachable.md': front('daemon.reachable')
 }
-const CLEAN_MANIFEST = ['/', '/reference/cli', '/reference/cli/start', '/reference/config', '/troubleshooting', '/troubleshooting/daemon.reachable']
-const RESERVED = '# reserved\n/quickstart\n/concepts\n/deployment\n/integrations\n/mcp\n/skills\n'
+// The published raw files (RAW_URLS) are part of every clean manifest, and no reserved prefix covers them.
+const CLEAN_MANIFEST = ['/', '/reference/cli', '/reference/cli/start', '/reference/config', '/troubleshooting', '/troubleshooting/daemon.reachable', ...RAW_URLS].sort()
+const RESERVED = '# reserved\n/quickstart\n/concepts\n/deployment\n/integrations\n/mcp\n'
 
 async function fixture(t, { content = CONTENT, manifest = CLEAN_MANIFEST, redirects = '', reserved = RESERVED } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'gaia-urls-'))
@@ -175,12 +176,12 @@ test('a dotted slug maps to its .html file', async (t) => {
 test('--write appends missing built pages in sorted position and never removes a line', async (t) => {
   const { docsDir, outDir } = await fixture(t, { manifest: ['/', '/reference/cli', '/reference/cli/gone', '/troubleshooting'] })
   const added = await writeManifest({ docsDir, outDir })
-  assert.deepEqual(added, ['/reference/cli/start', '/reference/config', '/troubleshooting/daemon.reachable'])
+  assert.deepEqual(added, ['/reference/cli/start', '/reference/config', '/troubleshooting/daemon.reachable', ...RAW_URLS])
   const text = await readFile(path.join(docsDir, 'urls.manifest'), 'utf8')
   assert.equal(text.split('\n')[0], '# header')
   assert.deepEqual(
     text.split('\n').filter((l) => l.startsWith('/')),
-    ['/', '/reference/cli', '/reference/cli/gone', '/reference/cli/start', '/reference/config', '/troubleshooting', '/troubleshooting/daemon.reachable']
+    ['/', '/reference/cli', '/reference/cli/gone', '/reference/cli/start', '/reference/config', '/troubleshooting', '/troubleshooting/daemon.reachable', ...RAW_URLS].sort()
   )
   assert.deepEqual(await writeManifest({ docsDir, outDir }), [], 'idempotent')
 })

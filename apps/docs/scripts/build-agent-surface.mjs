@@ -2,9 +2,10 @@
 // sibling for every page, `llms.txt` and `llms-full.txt`, all from the one
 // page list. Importing this module runs nothing; the build runs only when the
 // file is the process entry point.
-import { access, mkdir, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { RAW_URLS } from './check-urls.mjs'
 import { unescapeProse } from './lib/agent-copy.mjs'
 import { flattenMdx } from './lib/flatten.mjs'
 import { rewriteMdLinks } from './lib/md-links.mjs'
@@ -14,7 +15,7 @@ import { checkStamp } from './lib/stamp.mjs'
 // The one sentence that says what the docs cover. `app/layout.jsx` reuses it
 // as the site's default meta description (UI-SPEC R6), so it lives here only.
 export const SUMMARY =
-  'Reference documentation for Gaia, a self-hosted secrets management daemon: CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
+  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, the consuming-gaia-secrets agent skill, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
 
 // Page URL -> path relative to out/, without extension. The root is `index`.
 const outBase = (url) => (url === '/' ? 'index' : url.slice(1))
@@ -111,14 +112,38 @@ function sectionOf(url) {
   return first.charAt(0).toUpperCase() + first.slice(1)
 }
 
+// The skill the docs ship (D-21). It lives with the repository's other Claude
+// skills, two levels above the app directory.
+const SKILL_PATH = ['.claude', 'skills', 'consuming-gaia-secrets', 'SKILL.md']
+const SKILL_LINE_TITLE = 'consuming-gaia-secrets skill'
+const SKILL_LINE_DESCRIPTION =
+  'Agent skill: install into .claude/skills/consuming-gaia-secrets/SKILL.md'
+
 /**
- * Build `<outDir>/<url>.md` for every page, `llms.txt` and `llms-full.txt`.
- * `host`, `version` and `commit` are the validated build inputs; nothing else
- * from the environment reaches the output.
+ * Build `<outDir>/<url>.md` for every page, `llms.txt` and `llms-full.txt`, and
+ * copy the skill file (`skillFile`, default the committed SKILL.md) to its raw
+ * URL under `outDir`. `host`, `version` and `commit` are the validated build
+ * inputs; nothing else from the environment reaches the output.
  */
-export async function buildAgentSurface({ docsDir, outDir, host, version, commit }) {
+export async function buildAgentSurface({
+  docsDir,
+  outDir,
+  host,
+  version,
+  commit,
+  skillFile = path.resolve(docsDir, '..', '..', ...SKILL_PATH)
+}) {
   checkStamp('DOCS_VERSION', version)
   checkStamp('DOCS_COMMIT', commit)
+
+  // The raw file is the committed skill, byte for byte (T-03-35): a missing
+  // file fails the build rather than shipping a site that cannot install it.
+  const [rawUrl] = RAW_URLS
+  try {
+    await access(skillFile)
+  } catch {
+    throw new Error(`the agent skill ${skillFile} does not exist; the site must ship it at ${rawUrl}`)
+  }
 
   const pages = await listPages(docsDir)
   if (pages.length === 0) throw new Error('no content pages found under content/')
@@ -149,6 +174,10 @@ export async function buildAgentSurface({ docsDir, outDir, host, version, commit
     await writeFile(target, texts[i], 'utf8')
   }
 
+  const rawTarget = path.join(outDir, rawUrl.slice(1))
+  await mkdir(path.dirname(rawTarget), { recursive: true })
+  await copyFile(skillFile, rawTarget)
+
   const buildLine = `Docs build: ${version} (commit ${commit}). Every page is available as markdown at its URL + .md.`
 
   const sections = new Map()
@@ -158,6 +187,9 @@ export async function buildAgentSurface({ docsDir, outDir, host, version, commit
     sections.get(name).push(page)
   }
   // Sections appear in the order their first page does in the navigation order.
+  // The raw skill closes the Skills section, which exists even in a tree whose
+  // pages do not include one.
+  if (!sections.has('Skills')) sections.set('Skills', [])
   const names = [...sections.keys()]
   const lines = ['# Gaia', '', `> ${SUMMARY}`, '', buildLine]
   for (const name of names) {
@@ -166,6 +198,9 @@ export async function buildAgentSurface({ docsDir, outDir, host, version, commit
       lines.push(
         `- [${escapeLinkText(page.title)}](${host}/${outBase(page.url)}.md): ${page.description}`
       )
+    }
+    if (name === 'Skills') {
+      lines.push(`- [${SKILL_LINE_TITLE}](${host}${rawUrl}): ${SKILL_LINE_DESCRIPTION}`)
     }
   }
   lines.push(
