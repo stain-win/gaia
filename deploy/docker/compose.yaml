@@ -104,6 +104,22 @@ services:
       - ./state/creds:/creds
       - ./seed:/seed:ro
 
+  app:
+    build: ./app
+    user: *gaia-user
+    <<: *hardening
+    depends_on:
+      register:
+        condition: service_completed_successfully
+    environment:
+      GAIA_ADDRESS: "daemon:50051"
+      GAIA_CA_CERT: /creds/ca.crt
+      GAIA_CLIENT_CERT: /creds/sample-app.crt
+      GAIA_CLIENT_KEY: /creds/sample-app.key
+    volumes:
+      - ./state/creds:/creds:ro
+    restart: "no"
+
   admin:
     profiles: [tools]
     image: gaia-hero:local
