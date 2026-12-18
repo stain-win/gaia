@@ -1,136 +1,274 @@
 ---
 name: consuming-gaia-secrets
-description: Use when adding Gaia secret consumption to a Go, Node/TypeScript, or Rust application; registering a new Gaia client and distributing its mTLS certs; or debugging "permission denied", "no such file", or gRPC auth errors when a service tries to read its Gaia-issued certificate/key or fetch secrets.
+description: Use when adding Gaia secret consumption to a Go, Node/TypeScript, or Rust application; registering a new Gaia client and distributing its mTLS certs; wiring a service into an existing Gaia deployment; or debugging "permission denied", "no such file", or gRPC auth errors when a service tries to read its Gaia-issued certificate/key or fetch secrets.
 ---
 
 # Consuming Gaia Secrets
 
 ## Overview
 
-Gaia exposes a read-only `GaiaClient` gRPC service over mTLS. Every consuming
-app needs: (1) a registered client identity with its own CA-signed cert/key,
-(2) one of the three official client libraries, (3) the daemon address + three
-cert paths (CA, client cert, client key).
+This skill wires one service into a Gaia deployment that is already running. It
+does not deploy Gaia. A service needs three things: a registered client identity
+with its own CA-signed certificate bundle, a policy that grants it access to its
+own secrets, and one of the three official client libraries pointed at the
+bundle.
 
-## Step 1: Register the client and get certs
+The commands below run in the Docker Compose deployment from
+https://docs.gaia.dev/deployment/docker-compose, whose project directory is
+`~/gaia-compose`. If your deployment lives in another directory, change the
+`cd` line. On a systemd host, run the same `gaia` subcommands as the service
+user (`sudo -u gaia gaia ...`) in place of `docker compose run --rm admin`; see
+https://docs.gaia.dev/deployment/systemd.
 
-An admin (someone with an admin-marked cert, e.g. via the CLI) registers the
-new client and receives a fresh cert/key pair signed by Gaia's CA:
+Run every command yourself. None of them needs a person or a passphrase.
 
-```bash
-gaia clients register my-app --output-dir ./certs
-# writes ./certs/my-app.crt and ./certs/my-app.key
+## Before you start
+
+Check that a daemon is reachable and unlocked. Its last line must read
+`Gaia daemon status: unlocked`.
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose run --rm admin status
 ```
 
-You also need the CA certificate (`ca.crt`) from wherever the daemon's certs
-live (`tls.certs_directory` in the daemon's config) — the client verifies the
-server with it, and the server verifies the client with it.
+```text
+Gaia daemon status: unlocked
+```
 
-**Permission gotcha:** client keys are written owner-only (mode `0600`). If
-the consuming app runs as a different user/container than whatever registered
-it, that user needs read access — either run under the same user, or have an
-admin grant access via a named ACL entry (`setfacl -m u:appuser:r my-app.key`
-or `g:appgroup:r`) on the specific key file. Don't just chmod the key wide
-open. See `apps/gaia/certs/disk.go`'s `RelaxKeyACLMask` for how Gaia itself
-handles this when a directory has an operator-configured default ACL.
+If the directory does not exist, the command cannot reach the daemon, or the
+status is `locked`, stop here. This skill does not deploy or unlock Gaia.
+Follow https://docs.gaia.dev/deployment/docker-compose, then come back.
 
-## Step 2: Install the client library and connect
+## Register the service
 
-| Language | Package | Install |
-|---|---|---|
-| Go | `github.com/stain-win/gaia/libs/go/client` | `go get github.com/stain-win/gaia/libs/go/client` |
-| Node/TS | `@stain-win/gaia-client` | `npm install @stain-win/gaia-client` |
-| Rust | `gaia-client` | `cargo add gaia-client` |
+Write a policy that grants the service read and list on its own `production`
+namespace and nothing else, then register the client with it. One command issues
+the certificate, applies the policy and writes the bundle.
 
-All three need the same four things: daemon address, CA cert path, client
-cert path, client key path.
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env, ./seed
+cat > seed/my-service-policy.json <<'EOF'
+{
+  "client_name": "my-service",
+  "rules": [
+    {
+      "path": "my-service/production/*",
+      "capabilities": ["read", "list"],
+      "description": "Read my-service's own production secrets"
+    }
+  ]
+}
+EOF
+docker compose run --rm admin clients register my-service -o /creds/my-service --policy /seed/my-service-policy.json --json
+```
 
-**Go** (`libs/go/client`):
+```text
+  "client_name": "my-service",
+  "ca_path": "/creds/my-service/ca.crt",
+  "cert_path": "/creds/my-service/my-service.crt",
+  "key_path": "/creds/my-service/my-service.key"
+```
+
+The JSON on standard output holds four keys. The bundle is complete and ready
+to mount: there is nothing else to copy, locate or `chmod`.
+
+| Key | Meaning | Mode |
+|-----|---------|------|
+| `ca_path` | the CA certificate that signed both sides | 0644 |
+| `cert_path` | the client certificate | 0644 |
+| `key_path` | the client private key | 0600 |
+| `client_name` | the registered name; it is the first path segment in the policy | |
+
+The paths are inside the admin container, where `/creds` is the host directory
+`~/gaia-compose/state/creds`. On the host the bundle is
+`~/gaia-compose/state/creds/my-service/`, a directory with mode 0700 owned by
+your user. Registering a name twice fails; add `--force` only to replace a bundle
+on purpose.
+
+## Add the secret
+
+Write the secret to a file only the current user can read, import it, and remove
+the file in the same block. The value shown is a placeholder: take real values
+from your own secret source and never put them in a file you keep.
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env, ./seed
+umask 077
+cat > seed/my-service-secrets.json <<'EOF'
+{"my-service":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
+EOF
+docker compose run --rm admin secrets import /seed/my-service-secrets.json
+rm seed/my-service-secrets.json
+```
+
+```text
+Secrets Imported: 1
+```
+
+The shape is `{"<client>":{"<namespace>":{"<key>":"<value>"}}}`. The client name
+must match the registered client and the policy path.
+
+## Mount the bundle
+
+Give the service the bundle read-only and tell it where everything is through
+four environment variables. The service must run as the same user and group that
+registered it (the compose project's `.env` holds them as `GAIA_UID` and
+`GAIA_GID`): the bundle directory is mode 0700 and the key is mode 0600, so a
+different user cannot read it, and the right fix is to run as the right user, not
+to loosen the modes. The address is the daemon's Compose service name and port,
+which is also the name its server certificate carries.
+
+```yaml
+services:
+  my-service:
+    build: ./my-service
+    user: "${GAIA_UID}:${GAIA_GID}"
+    environment:
+      GAIA_ADDRESS: "daemon:50051"
+      GAIA_CA_CERT: /creds/ca.crt
+      GAIA_CLIENT_CERT: /creds/my-service.crt
+      GAIA_CLIENT_KEY: /creds/my-service.key
+    volumes:
+      - ./state/creds/my-service:/creds:ro
+    depends_on:
+      daemon:
+        condition: service_healthy
+```
+
+Add the service to `~/gaia-compose/compose.yaml`. Outside Compose, mount the
+same three files wherever the process can read them and point the same four
+variables at them.
+
+## Connect
+
+Install the client library for your language: `go get
+github.com/stain-win/gaia/libs/go/client`, `npm install @stain-win/gaia-client`
+or `cargo add gaia-client`. Read the four variables, create the client once per
+process, and fetch your secret by namespace and key.
+
+Go:
+
 ```go
 c, err := client.NewClient(client.Config{
-    Address:        "localhost:50051",
-    CACertFile:     "./certs/ca.crt",
-    ClientCertFile: "./certs/my-app.crt",
-    ClientKeyFile:  "./certs/my-app.key",
+    Address:        os.Getenv("GAIA_ADDRESS"),
+    CACertFile:     os.Getenv("GAIA_CA_CERT"),
+    ClientCertFile: os.Getenv("GAIA_CLIENT_CERT"),
+    ClientKeyFile:  os.Getenv("GAIA_CLIENT_KEY"),
+    Timeout:        5 * time.Second,
 })
-if err != nil { /* connection + first ListSecrets call happen inside NewClient */ }
+if err != nil { log.Fatal(err) }
 defer c.Close()
 
-secret, err := c.GetSecret(ctx, "production", "database_url")
-all, err := c.ListSecrets(ctx)                 // map[namespace]map[key]value
-err = c.LoadEnv(ctx, client.LoadEnvOptions{Prefix: "MYAPP", UseNamespace: true})
+value, err := c.GetSecret(ctx, "production", "database_url")
 ```
 
-**Node/TypeScript** (`@stain-win/gaia-client`) — pattern taken from the real,
-verified `playground/web/src/app/gaia-api.ts` (Next.js SSR, module-level
-singleton so the client is created once per process):
+TypeScript (server-side code only; a secret fetched in client-bundled code ships
+to the browser):
+
 ```ts
 import { createClient } from "@stain-win/gaia-client";
 
-let client: Awaited<ReturnType<typeof createClient>> | null = null;
-
-async function getGaiaClient() {
-  if (client) return client;
-  client = await createClient({
-    address: process.env.GAIA_ADDRESS || "localhost:50051",
-    caCertFile: process.env.GAIA_CA_CERT,
-    clientCertFile: process.env.GAIA_CLIENT_CERT,
-    clientKeyFile: process.env.GAIA_CLIENT_KEY,
-  });
-  return client;
-}
-
-const secret = await (await getGaiaClient()).getSecret("production", "database_url");
-const all = await (await getGaiaClient()).listSecrets();
-await (await getGaiaClient()).loadEnv({ prefix: "MYAPP", useNamespace: true });
+const client = await createClient({
+  address: process.env.GAIA_ADDRESS!,
+  caCertFile: process.env.GAIA_CA_CERT,
+  clientCertFile: process.env.GAIA_CLIENT_CERT,
+  clientKeyFile: process.env.GAIA_CLIENT_KEY,
+});
+const value = await client.getSecret("production", "database_url");
 ```
-Fetch secrets only in server-side code (Server Components, API routes, backend
-services) — never in client-bundled code, or the secret ships to the browser.
 
-**Rust** (`gaia-client` crate):
+Rust (pass the variables explicitly; `GaiaClientConfig::from_env` reads
+`GAIA_SERVER_ADDRESS`, not `GAIA_ADDRESS`):
+
 ```rust
 use gaia_client::{GaiaClient, GaiaClientConfig};
 
 let config = GaiaClientConfig::new(
-    "localhost:50051", "./certs/ca.crt", "./certs/my-app.crt", "./certs/my-app.key",
+    std::env::var("GAIA_ADDRESS")?,
+    std::env::var("GAIA_CA_CERT")?,
+    std::env::var("GAIA_CLIENT_CERT")?,
+    std::env::var("GAIA_CLIENT_KEY")?,
 );
 let mut client = GaiaClient::connect(config).await?;
-
 let secret = client.get_secret("production", "database_url").await?;
-let namespaces = client.list_secrets(None).await?;
+let value = secret.value;
 ```
 
-**Namespaces and errors.** A client reads its own namespaces by name:
-`GetSecret("production", "database_url")` for client `my-app` is checked
-against the policy path `my-app/production/database_url`, so the client's
-policy must grant `read` on `my-app/production/*` (the default policy grants
-`my-app/*`). The daemon resolves the namespace in this order: a namespace the
-caller owns, then the shared `common` namespace, then the legacy namespace named
-after another registered client; a name that resolves to none of these is
-checked against the caller's own path. Failures are gRPC codes:
-`PERMISSION_DENIED` (policy does not grant read on the resolved path),
-`NOT_FOUND` (permitted, but the secret does not exist) and
-`FAILED_PRECONDITION` (the daemon is locked); none of them is `INTERNAL`.
+Read your own namespace by its plain name: for client `my-service`,
+`GetSecret("production", "database_url")` is checked against the policy path
+`my-service/production/database_url`. The daemon resolves the namespace in this
+order: a namespace the caller owns, then the shared `common` namespace, then the
+legacy namespace named after another registered client; a name that matches none
+is checked against the caller's own path. Failures are gRPC status codes:
 
-## Reference implementation
+| Code | Meaning | Fix |
+|------|---------|-----|
+| `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path | grant `read` on `my-service/production/*` in the policy |
+| `NOT_FOUND` | the policy permits the read, but the secret does not exist | import the secret into that namespace and key |
+| `FAILED_PRECONDITION` | the daemon is locked | unlock the daemon; this is not a client bug |
 
-`playground/` in this repo is a full Docker Compose example (Gaia daemon +
-Next.js SSR frontend sharing a certs volume over mTLS) and is kept working
-against the current codebase — `playground/README.md` has the exact
-`docker compose up` / `gaia clients register` / `gaia secrets import` flow.
-Treat it as the canonical end-to-end reference; if you change the daemon's
-gRPC auth, cert generation, or client-registration code paths, re-verify the
-playground still builds and serves secrets (`docker compose up -d --build`
-from `playground/`, then check the page renders the imported test secrets).
+The concepts page explains clients, namespaces and policies:
+https://docs.gaia.dev/concepts.
+
+## Check it
+
+Run the doctor for the new client. It checks five things and prints each as
+`pass`, `fail` or `skipped`. It exits non-zero when any check fails.
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose run --rm admin doctor --client my-service --json
+```
+
+```text
+      "id": "policy.access",
+      "status": "pass",
+      "message": "my-service is permitted to list secrets"
+```
+
+The JSON is `{"results": [{"id", "status", "message", "remediation"}]}`. Branch
+on `results[].id`. For every result whose `status` is `fail`, run its
+`remediation.command` exactly as printed, replacing only a `<policy-file>`
+placeholder with your policy file (inside the admin container, `/seed/my-service-policy.json`),
+then run the doctor again until nothing fails. The `remediation.docs_url` field
+and the table link the page for each id.
+
+| Check id | What it proves | If it fails |
+|----------|----------------|-------------|
+| `daemon.reachable` | the daemon answers at the configured address | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/daemon.reachable |
+| `database.unlocked` | the daemon is unlocked | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/database.unlocked |
+| `cert.valid` | the certificate the command authenticates with exists and has not expired | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `cert.permissions` | that certificate's private key is owner-only | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/cert.permissions |
+| `policy.access` | the client's policy grants it access | run its `remediation.command` (replace only `<policy-file>`); https://docs.gaia.dev/troubleshooting/policy.access |
+
+When every check passes, the service can read its secret. Done.
 
 ## Common mistakes
 
-- Forgetting the client is **read-only** (`GaiaClient` service) — it can't
-  create/delete secrets or namespaces; that's `GaiaAdmin`, gated by an
-  admin-OU-marked cert (see `apps/gaia/daemon/admin_auth.go`).
-- Pointing `clientCertFile`/`ClientCertFile` at an *admin* cert instead of a
-  client-registered one — works today (admin certs aren't blocked from
-  `GaiaClient` calls) but conflates two identities; register a dedicated
-  client per app.
-- Hardcoding cert paths instead of reading them from env vars — makes the
-  same code portable across dev/staging/prod without rebuilding.
+- Putting a passphrase on a command line or in an environment variable. The
+  passphrase belongs in a file, which this skill never touches; if a command asks
+  for one, the deployment is not ready, so stop and return to the deployment
+  guide.
+- Running the daemon in a development or unsafe mode to make a failure go away.
+  That mode cannot be promoted to a real database. Fix the failing check instead.
+- Widening key permissions (a broader `chmod`, an access-control entry, a shared
+  group) so another user can read the key. Keys stay owner-only: run the service
+  as the user that owns the bundle.
+- Turning off server-certificate verification. Verification stays on, and the
+  server certificate must carry the name clients dial (the address host, here
+  `daemon`); a wrong name is fixed when the certificate is generated with
+  `--server-name`, never by skipping the check.
+- Reading another client's namespace, or a namespace that is not yours, and
+  expecting it to work. Read your own namespace by its plain name and grant it in
+  your policy.
+- Pointing a service at an admin certificate. Register one client per service so
+  each has its own identity and its own policy.
+- Keeping the seed file after the import. The block above removes it; real
+  secrets must live only in Gaia.
+- Forgetting that the client library is read-only. Writing or deleting secrets
+  is an admin operation done with `gaia secrets` commands, not from the service.
