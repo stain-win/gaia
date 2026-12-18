@@ -133,7 +133,7 @@ test('internal links are root-relative and carry no .md suffix', () => {
   const links = [...md.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1])
   assert.ok(links.length >= 5, 'the page links to the pages its table points at')
   for (const link of links) {
-    assert.match(link, /^\//, `root-relative: ${link}`)
+    assert.match(link, /^[/#]/, `root-relative or in-page: ${link}`)
     assert.doesNotMatch(link, /\.md(#|$)/, `no .md suffix: ${link}`)
   }
 })
