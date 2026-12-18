@@ -1,7 +1,9 @@
 # Used automatically by BuildKit for deploy/docker/Dockerfile.docs. The build
-# context is the repository root; only apps/docs is needed.
+# context is the repository root; only apps/docs and the one skill file the site
+# serves raw (D-21) are needed. Nothing else from .claude/ may enter the image.
 *
 !apps/docs
+!.claude/skills/consuming-gaia-secrets/SKILL.md
 **/node_modules
 apps/docs/.next
 apps/docs/out
