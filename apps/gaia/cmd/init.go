@@ -424,6 +424,30 @@ func initializeDatabase(cfg *config.Config, passphrase string) error {
 	return nil
 }
 
+// certsState records what the certificate step of `gaia init` did, so the
+// success summary can report it truthfully.
+type certsState int
+
+const (
+	// certsStateNone: no certificates were generated or reused (skipped, declined).
+	certsStateNone certsState = iota
+	// certsStateGenerated: a new CA, server and admin client certificate were generated.
+	certsStateGenerated
+	// certsStateReused: existing certificates were kept.
+	certsStateReused
+)
+
+// certsSummaryLines returns the plain-text lines of the certificate block of
+// the init success summary. The first line is the section heading.
+func certsSummaryLines(state certsState, dir string) []string {
+	return nil
+}
+
+// initNextSteps returns the plain-text lines of the init next-steps block.
+func initNextSteps() []string {
+	return nil
+}
+
 func printSuccessSummary(cfg *config.Config, certsGenerated bool) {
 	fmt.Println()
 	fmt.Println(titleStyle.Render("🎉 Gaia Initialization Complete!"))
