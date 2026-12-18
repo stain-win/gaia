@@ -145,7 +145,24 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: TBD
+**Plans**: 15 plans
+
+Plans:
+- [ ] 03-01-PLAN.md — Tracer: runnable-guide runner, release pin, and the published /quickstart executed in CI
+- [ ] 03-02-PLAN.md — Fix GetSecret namespace resolution and PermissionDenied mapping in the daemon (D-24)
+- [ ] 03-03-PLAN.md — Every CLI hint names a real command; init prints a certs summary and next steps
+- [ ] 03-04-PLAN.md — Agent-harness spike: isolated headless Claude Code and Codex runs (user runs the spike)
+- [ ] 03-05-PLAN.md — Ansible role fixed: non-interactive init/unlock, admin key 0600 (D-25), pinned version
+- [ ] 03-06-PLAN.md — Hero Compose reference stack with a sample app reading a secret over mTLS
+- [ ] 03-07-PLAN.md — URL-set decision, runner Compose support, and the published Docker Compose guide
+- [ ] 03-08-PLAN.md — Core-value fixture, checker, golden solution and negative mutations
+- [ ] 03-09-PLAN.md — Published /concepts: hierarchy, lock lifecycle, mTLS identity, failed-fetch codes
+- [ ] 03-10-PLAN.md — consuming-gaia-secrets skill rewritten for the post-fix path, executed as a guide
+- [ ] 03-11-PLAN.md — Fixed systemd unit and the published systemd guide, executed in a systemd container
+- [ ] 03-12-PLAN.md — ansible-core legitimacy gate and the published Ansible guide, executed end to end
+- [ ] 03-13-PLAN.md — Skill published at a raw URL with one-line install, one docs host everywhere, shipped-surface gates
+- [ ] 03-14-PLAN.md — Release cut (user pushes the tag) and guides proven with the real download
+- [ ] 03-15-PLAN.md — Core-value harness runner with frozen inputs; both agent runs at end-of-phase verification
 
 ### Phase 4: Language Reference Integrations
 
