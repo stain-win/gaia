@@ -198,8 +198,8 @@ func wrapError(err error) *GaiaError {
 	// Connection errors
 	case strings.Contains(lowerMsg, "connection refused"):
 		return NewGaiaError(ErrCodeDaemonOffline, "Cannot connect to Gaia daemon", err).
-			WithHint("Start the daemon: gaia daemon start").
-			WithHint("Check if daemon is running: gaia daemon status").
+			WithHint("Start the daemon: gaia start").
+			WithHint("Check if daemon is running: gaia status").
 			WithHint("Verify the address in config matches daemon's listen address")
 
 	case strings.Contains(lowerMsg, "dial"):
@@ -217,7 +217,7 @@ func wrapError(err error) *GaiaError {
 	// Database errors
 	case strings.Contains(lowerMsg, "database") && strings.Contains(lowerMsg, "locked"):
 		return NewGaiaError(ErrCodeDatabaseLocked, "Database is locked", err).
-			WithHint("Unlock the daemon: gaia daemon unlock").
+			WithHint("Unlock the daemon: gaia unlock").
 			WithHint("Or use the TUI to unlock: gaia")
 
 	case strings.Contains(lowerMsg, "database") && strings.Contains(lowerMsg, "not found"):
@@ -241,7 +241,7 @@ func wrapError(err error) *GaiaError {
 	case strings.Contains(lowerMsg, "access denied"):
 		return NewGaiaError(ErrCodePermission, "Access denied", err).
 			WithHint("Check that your client certificate is valid").
-			WithHint("Ensure the client is registered: gaia clients list")
+			WithHint("Check which clients have a policy: gaia policy list")
 
 	// Config errors
 	case strings.Contains(lowerMsg, "config") && strings.Contains(lowerMsg, "not found"):
@@ -259,25 +259,25 @@ func wrapError(err error) *GaiaError {
 	case strings.Contains(lowerMsg, "secret") && strings.Contains(lowerMsg, "not found"):
 		return NewGaiaError(ErrCodeSecretNotFound, "Secret not found", err).
 			WithHint("Check that the secret key exists").
-			WithHint("List secrets: gaia secrets list").
+			WithHint("Browse secrets in the TUI: gaia").
 			WithHint("Secret names are case-sensitive")
 
 	// Client errors
 	case strings.Contains(lowerMsg, "client") && strings.Contains(lowerMsg, "not found"):
 		return NewGaiaError(ErrCodeClientNotFound, "Client not found", err).
 			WithHint("Register the client: gaia clients register <name>").
-			WithHint("List clients: gaia clients list")
+			WithHint("Check which clients have a policy: gaia policy list")
 
 	// Daemon state errors
 	case strings.Contains(lowerMsg, "daemon") && strings.Contains(lowerMsg, "locked"):
 		return NewGaiaError(ErrCodeDaemonLocked, "Gaia daemon is locked", err).
-			WithHint("Unlock with: gaia daemon unlock").
+			WithHint("Unlock with: gaia unlock").
 			WithHint("Or use the TUI: gaia → Unlock Gaia")
 
 	default:
 		return NewGaiaError(ErrCodeUnknown, msg, err).
 			WithHint("Check the daemon logs for more details").
-			WithHint("Run 'gaia daemon status' to check daemon state").
+			WithHint("Run 'gaia status' to check daemon state").
 			WithHint("See documentation: https://github.com/stain-win/gaia")
 	}
 }
@@ -311,8 +311,8 @@ func ErrDaemonOffline() *GaiaError {
 		ErrCodeDaemonOffline,
 		"Cannot connect to Gaia daemon - it appears to be offline",
 		nil,
-	).WithHint("Start the daemon: gaia daemon start").
-		WithHint("Check status: gaia daemon status")
+	).WithHint("Start the daemon: gaia start").
+		WithHint("Check status: gaia status")
 }
 
 // ErrDaemonLocked creates a daemon locked error
@@ -321,7 +321,7 @@ func ErrDaemonLocked() *GaiaError {
 		ErrCodeDaemonLocked,
 		"Gaia daemon is locked - secrets are not accessible",
 		nil,
-	).WithHint("Unlock with: gaia daemon unlock").
+	).WithHint("Unlock with: gaia unlock").
 		WithHint("Or use the TUI: gaia → select 'Unlock Gaia'")
 }
 

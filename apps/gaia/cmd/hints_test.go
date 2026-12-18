@@ -27,7 +27,11 @@ var gaiaInvocationRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./-])gaia[ \t]+`)
 // one. Key: the extracted phrase exactly as the scanner reports it
 // (`gaia <words>`), so an entry never hides a real stale command elsewhere
 // in the same literal. Value: the one-line reason the phrase is prose.
-var hintAllowlist = map[string]string{}
+var hintAllowlist = map[string]string{
+	"gaia subcommand fits your situation": "prose in the root command's Long text (\"which gaia subcommand fits your situation\"); Long text is frozen by the generated CLI reference",
+	"gaia binary":                         "prose in the update instructions (\"replace your existing gaia binary\"); the word after the product name is a noun, not a command",
+	"gaia binary not found in":            "format string \"gaia binary not found in %s\"; the words after the product name are an error message, not a command",
+}
 
 // extractGaiaCommands returns, for each `gaia <word>[ <word>...]` occurrence
 // in literal, the command words. Scanning an occurrence stops at a flag

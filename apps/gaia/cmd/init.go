@@ -465,8 +465,8 @@ func printSuccessSummary(cfg *config.Config, certsGenerated bool) {
 	fmt.Println("  3. Register your first client:")
 	fmt.Println(infoStyle.Render("     gaia clients register my-app"))
 	fmt.Println()
-	fmt.Println("  4. Add your first secret:")
-	fmt.Println(infoStyle.Render("     gaia secrets add my-app production database-url"))
+	fmt.Println("  4. Add your first secrets from a JSON file:")
+	fmt.Println(infoStyle.Render("     gaia secrets import secrets.json"))
 	fmt.Println()
 
 	// Optional: TUI
