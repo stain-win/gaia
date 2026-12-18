@@ -46,15 +46,6 @@
     comment: "Gaia Secrets Management Daemon"
   tags: [install, configure]
 
-- name: Add admin users to gaia group
-  ansible.builtin.user:
-    name: "{{ item }}"
-    groups: "{{ gaia_group }}"
-    append: true
-  loop: "{{ gaia_admin_users }}"
-  when: gaia_admin_users | length > 0
-  tags: [install, configure]
-
 - name: Create required directories
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -64,7 +55,7 @@
     mode: "{{ item.mode | default('0755') }}"
   loop:
     - { path: "{{ gaia_config_dir }}", mode: "0750" }
-    - { path: "{{ gaia_certs_dir }}", mode: "01770" }  # Group rwx + sticky bit: admin users can create certs but cannot delete gaia-owned keys
+    - { path: "{{ gaia_certs_dir }}", mode: "0750" }  # Owner-only keys; admin commands run as the service user
     - { path: "{{ gaia_data_dir }}", mode: "0750" }
     - { path: "{{ gaia_log_dir }}", mode: "0750" }
     - { path: "{{ gaia_backup_dir }}", mode: "0750" }
@@ -85,8 +76,14 @@
   ansible.builtin.import_tasks: certificates.yml
   tags: [certificates]
 
+# The optional features below are included dynamically (include_tasks), not
+# imported. docker_acl.yml needs the ansible.posix collection; a static import
+# would make every play, even with the feature off, fail to parse without it.
 - name: Configure Docker ACLs for container access
-  ansible.builtin.import_tasks: docker_acl.yml
+  ansible.builtin.include_tasks:
+    file: docker_acl.yml
+    apply:
+      tags: [certificates, docker]
   when: gaia_docker_acl_enabled | bool
   tags: [certificates, docker]
 
@@ -95,11 +92,17 @@
   tags: [service]
 
 - name: Configure firewall
-  ansible.builtin.import_tasks: firewall.yml
+  ansible.builtin.include_tasks:
+    file: firewall.yml
+    apply:
+      tags: [firewall]
   when: gaia_configure_firewall | bool
   tags: [firewall]
 
 - name: Setup backup script
-  ansible.builtin.import_tasks: backup.yml
+  ansible.builtin.include_tasks:
+    file: backup.yml
+    apply:
+      tags: [backup]
   when: gaia_backup_enabled | bool
   tags: [backup]

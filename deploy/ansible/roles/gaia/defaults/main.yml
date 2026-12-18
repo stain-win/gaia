@@ -7,8 +7,12 @@
 # VERSION & INSTALLATION
 # =============================================================================
 
-# Gaia version to install ("latest" or specific version like "v1.0.0")
-gaia_version: "latest"
+# Gaia version to install. REQUIRED, with no default: set it in the inventory or
+# with -e gaia_version=<version>. Write it WITHOUT a leading "v" (for example
+# 0.0.1-rc.17). The role builds the release tag ("v" + version) and the archive
+# file name from it. There is no "latest" lookup: every release so far is a
+# pre-release, which the GitHub "latest" endpoint does not return.
+gaia_version: ""
 
 # GitHub repository for downloading releases
 gaia_github_repo: "stain-win/gaia"
@@ -24,11 +28,24 @@ gaia_install_dir: "/usr/local/bin"
 gaia_user: "gaia"
 gaia_group: "gaia"
 
-# Admin users - these users will be added to the gaia group
-# and will be able to run gaia CLI/TUI commands to manage the daemon.
-# They will have access to admin certificates for daemon communication.
-# Example: ["ubuntu", "admin", "deploy"]
-gaia_admin_users: []
+# Admin access: every key the role writes is owner-only (mode 0600), so there is
+# no admin group. Run gaia commands on the host as the service user, for example:
+#   sudo -u gaia /usr/local/bin/gaia status --config /etc/gaia/gaia-config.yaml
+
+# =============================================================================
+# MASTER PASSPHRASE
+# =============================================================================
+
+# gaia_passphrase has NO default and must never be committed. Supply it from
+# Ansible Vault or an extra-vars file that stays out of version control:
+#   ansible-playbook site.yml -e @/secure/path/gaia-secrets.yml
+# It is needed on the first run, when the database does not exist yet. The role
+# writes it to gaia_passphrase_file (mode 0600, owned by the service user), runs
+# "gaia init" once, and the unit unlocks the daemon from that file at every start.
+
+# Where the role writes the passphrase file. The unit passes this path to the
+# daemon in GAIA_PASSPHRASE_FILE. The path is not a secret.
+gaia_passphrase_file: "{{ gaia_config_dir }}/passphrase"
 
 # =============================================================================
 # DOCKER / ACL CONFIGURATION
@@ -84,6 +101,11 @@ gaia_log_file: "{{ gaia_log_dir }}/gaia.log"
 
 # Certificate expiry in days
 gaia_cert_expiry_days: 365
+
+# Extra name for the server certificate. Set it to the DNS name clients use when
+# they connect from other hosts (for example "gaia.example.com"). "localhost" is
+# always included. Leave empty when every client runs on the same host.
+gaia_server_name: ""
 
 # =============================================================================
 # AUDIT LOGGING
@@ -164,8 +186,9 @@ gaia_service_name: "gaia"
 # Enable service to start on boot
 gaia_service_enabled: true
 
-# Start service after installation (set to false for manual start)
-gaia_service_started: false
+# Start the service and wait for an unlocked daemon (set to false to only
+# install and configure; the daemon is then not started and not unlocked)
+gaia_service_started: true
 
 # =============================================================================
 # ARCHITECTURE MAPPING

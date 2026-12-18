@@ -1,5 +1,54 @@
 ---
-# Setup systemd service for Gaia
+# Setup the systemd service for Gaia and end with an unlocked daemon.
+#
+# Order matters:
+#   1. write the 0600 passphrase file (from gaia_passphrase, never logged)
+#   2. initialise the database once (gaia init, skipped when the database exists)
+#   3. install the unit, start it, and poll `gaia status` until it is unlocked
+#
+# The unit is Type=simple, so systemd reports it active before the unlock
+# finishes. Only `gaia status` reporting "unlocked" proves the daemon can serve
+# secrets, so the last task polls for it.
+
+- name: Check if database is initialized
+  ansible.builtin.stat:
+    path: "{{ gaia_db_file }}"
+  register: gaia_db_stat
+
+- name: Require gaia_passphrase (Ansible Vault or -e @file) on first run, when the database does not exist yet
+  ansible.builtin.assert:
+    that:
+      - gaia_passphrase is defined
+      - gaia_passphrase | length > 0
+    fail_msg: >-
+      gaia_passphrase is required on the first run. Supply it from Ansible Vault
+      or an extra-vars file (-e @/secure/path/gaia-secrets.yml); never commit it.
+  when: not gaia_db_stat.stat.exists
+  no_log: true
+
+- name: Write the master passphrase file (owner-only)
+  ansible.builtin.copy:
+    content: "{{ gaia_passphrase }}"
+    dest: "{{ gaia_passphrase_file }}"
+    owner: "{{ gaia_user }}"
+    group: "{{ gaia_group }}"
+    mode: "0600"
+  when:
+    - gaia_passphrase is defined
+    - gaia_passphrase | length > 0
+  no_log: true
+  notify: restart gaia
+
+- name: Initialise the Gaia database (first run only)
+  ansible.builtin.command:
+    cmd: >-
+      {{ gaia_binary_path }} init
+      --passphrase-file {{ gaia_passphrase_file }}
+      --auto-certs
+      --config {{ gaia_config_file }}
+    creates: "{{ gaia_db_file }}"
+  become: true
+  become_user: "{{ gaia_user }}"
 
 - name: Deploy systemd service file
   ansible.builtin.template:
@@ -16,6 +65,12 @@
   ansible.builtin.systemd:
     daemon_reload: true
 
+# Run every queued restart now, before the unlock poll. A restart queued for the
+# end of the play would otherwise bounce the daemon after it was confirmed
+# unlocked and leave the play ending mid-unlock.
+- name: Apply pending restarts before starting the daemon
+  ansible.builtin.meta: flush_handlers
+
 - name: Enable Gaia service
   ansible.builtin.systemd:
     name: "{{ gaia_service_name }}"
@@ -27,20 +82,14 @@
     state: started
   when: gaia_service_started | bool
 
-- name: Check if database is initialized
-  ansible.builtin.stat:
-    path: "{{ gaia_db_file }}"
-  register: gaia_db_stat
-
-- name: Display database initialization reminder
-  ansible.builtin.debug:
-    msg: |
-      ⚠️  Database not initialized!
-      
-      Run the following command to initialize:
-        sudo -u {{ gaia_user }} {{ gaia_binary_path }} init --config {{ gaia_config_file }}
-      
-      Then start and unlock the daemon:
-        sudo systemctl start {{ gaia_service_name }}
-        sudo -u {{ gaia_user }} {{ gaia_binary_path }} daemon unlock --config {{ gaia_config_file }}
-  when: not gaia_db_stat.stat.exists
+- name: Wait until the daemon reports unlocked
+  ansible.builtin.command:
+    cmd: "{{ gaia_binary_path }} status --config {{ gaia_config_file }}"
+  become: true
+  become_user: "{{ gaia_user }}"
+  register: gaia_status
+  until: "'unlocked' in (gaia_status.stdout | default(''))"
+  retries: 30
+  delay: 2
+  changed_when: false
+  when: gaia_service_started | bool
