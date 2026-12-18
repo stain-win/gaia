@@ -181,7 +181,7 @@ if [ -n "$CONFIG_JSON" ]; then
     done < <(jq -r '.services[]? | (.volumes // [])[] | select(.type == "bind") | [.target, .source] | @tsv' <<<"$CONFIG_JSON" 2>/dev/null)
     if [ -z "$resolved" ] && [ -e "$p" ]; then resolved="$p"; fi
     if [ -n "$resolved" ]; then pp_hosts+=("$resolved"); else pp_problems+=("passphrase path $p is not a host file or a bind mount"); fi
-  done < <(grep -oE -e '(--passphrase-file[= ]+|GAIA_PASSPHRASE_FILE[=:][ ]*)["'"'"']?[^"'"'"' ,]+' <<<"$blob" | sed -E 's/^(--passphrase-file[= ]+|GAIA_PASSPHRASE_FILE[=:][ ]*)["'"'"']?//' | sort -u)
+  done < <(grep -oE -e '(--passphrase-file[= ]+|GAIA_PASSPHRASE_FILE[=:][ ]*)["'"'"']?/[^"'"'"' ,]+' <<<"$blob" | sed -E 's/^(--passphrase-file[= ]+|GAIA_PASSPHRASE_FILE[=:][ ]*)["'"'"']?//' | sort -u)
   if [ "${#pp_hosts[@]}" -eq 0 ] && [ "${#pp_problems[@]}" -eq 0 ]; then pp_problems+=("no passphrase file is configured"); fi
   seen=" "
   for p in ${pp_hosts[@]+"${pp_hosts[@]}"}; do
