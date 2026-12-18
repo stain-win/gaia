@@ -145,7 +145,7 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 15/20 plans executed
+**Plans**: 16/20 plans executed
 
 Plans:
 **Wave 1**
@@ -174,7 +174,7 @@ Plans:
 - [x] 03-11-PLAN.md — Runner systemd environment and the published systemd guide, executed in a systemd container
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 03-12-PLAN.md — ansible-core legitimacy gate and the published Ansible guide, executed end to end
+- [x] 03-12-PLAN.md — ansible-core legitimacy gate and the published Ansible guide, executed end to end
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 03-13-PLAN.md — Skill published at a raw URL with one-line install and llms.txt entry; shipped-surface gates
@@ -304,7 +304,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 15/20 | In Progress | - |
+| 3. Hero Deployment & Core-Value Proof | 16/20 | In Progress | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
