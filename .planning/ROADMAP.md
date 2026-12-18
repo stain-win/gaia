@@ -145,15 +145,15 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 20 plans
+**Plans**: 5/20 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 03-01-PLAN.md — Tracer: runnable-guide runner and release pin; user locks the phase URL set; /quickstart published
-- [ ] 03-02-PLAN.md — Fix GetSecret namespace resolution and PermissionDenied mapping in the daemon; READMEs and skill updated (D-24)
-- [ ] 03-03-PLAN.md — Every CLI hint names a real command; init prints a certs summary and next steps
-- [ ] 03-04-PLAN.md — Agent-harness spike: isolated headless Claude Code and Codex runs (user runs the spike)
-- [ ] 03-05-PLAN.md — Ansible role fixed: non-interactive init/unlock, admin key 0600 (D-25), pinned version
+- [x] 03-01-PLAN.md — Tracer: runnable-guide runner and release pin; user locks the phase URL set; /quickstart published
+- [x] 03-02-PLAN.md — Fix GetSecret namespace resolution and PermissionDenied mapping in the daemon; READMEs and skill updated (D-24)
+- [x] 03-03-PLAN.md — Every CLI hint names a real command; init prints a certs summary and next steps
+- [x] 03-04-PLAN.md — Agent-harness spike: isolated headless Claude Code and Codex runs (user runs the spike)
+- [x] 03-05-PLAN.md — Ansible role fixed: non-interactive init/unlock, admin key 0600 (D-25), pinned version
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 03-06-PLAN.md — Hero Compose reference stack with a sample app reading a secret over mTLS
@@ -304,7 +304,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 0/TBD | Not started | - |
+| 3. Hero Deployment & Core-Value Proof | 5/20 | In Progress | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
