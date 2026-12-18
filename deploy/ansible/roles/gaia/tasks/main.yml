@@ -28,6 +28,27 @@
       skip: true
   tags: always
 
+# Several tasks below run as the unprivileged service user (become_user: gaia).
+# Ansible hands that user its temporary module files with setfacl, from the `acl`
+# package, which minimal Debian and RHEL images do not ship. Without it the first
+# such task fails with "Failed to set permissions on the temporary files Ansible
+# needs to create when becoming an unprivileged user".
+- name: Install the acl package (needed to become the unprivileged service user)
+  ansible.builtin.apt:
+    name: acl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_os_family == 'Debian'
+  tags: [install, configure]
+
+- name: Install the acl package on RHEL-family hosts
+  ansible.builtin.package:
+    name: acl
+    state: present
+  when: ansible_os_family == 'RedHat'
+  tags: [install, configure]
+
 - name: Create Gaia system group
   ansible.builtin.group:
     name: "{{ gaia_group }}"
