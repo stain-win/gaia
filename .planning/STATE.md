@@ -22,10 +22,10 @@ milestone_name: milestone
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-15)
+See: .planning/PROJECT.md (updated 2026-12-18)
 
 **Core value:** An AI coding agent can wire Gaia into a new project unattended, end to end — register the client, place the certs, add the code — with no human hand-holding.
-**Current focus:** Phase 02 — Docs Site & Drift-Proof Reference
+**Current focus:** Phase 3 — Hero Deployment & Core-Value Proof
 
 ## Current Position
 
@@ -72,7 +72,11 @@ Recent decisions affecting current work:
 - [Roadmap]: Phases 1∥2 and 5∥6 can run concurrently; all other ordering is a hard dependency
 - [Phase 1]: Onboarding friction fixed in the product — `--passphrase-file` self-unlock, one-command credential bundle, `gaia doctor`, `gaia config paths`, signposted help
 - [Phase 1]: Phase 1 UAT checklist is automated as a spawned-binary suite (`apps/gaia/e2e/uat_test.go`) that runs under `make test`
-- [Phase 1]: No SIGINT/SIGTERM handler in the daemon — accepted as-is by the user 2026-12-15 (UAT 11)
+- [Phase 1]: No SIGINT/SIGTERM handler in the daemon — accepted as-is by the user 2026-12-15 (UAT 11); superseded by Phase 2 (02-02), which added the graceful signal path
+- [Phase 2]: CLI, gRPC and config reference is generated from source, committed, and gated in CI (`make docs-check-drift`)
+- [Phase 2]: Docs site is a Nextra static export served by a hardened Caddy container; `next` is held at the exact pin 16.1.7
+- [Phase 2]: Every page has a `.md` sibling; `llms.txt` comes from the same page list; URLs are locked in `apps/docs/urls.manifest` with redirects
+- [Phase 2]: Docs host is provisionally `release-env-only` (default `https://docs.gaia.dev`); the user deferred the decision at UAT 2026-12-18
 
 ### Pending Todos
 
@@ -84,14 +88,12 @@ See `.planning/todos/pending/`:
 
 ### Blockers/Concerns
 
-- [Research] Nextra 4.6.x is confirmed only against Next.js 16.1.x — pin the docs site and do not drift to 16.2.x (affects Phase 2)
 - [Research] Pagefind + Nextra static-export edge case tracked at `shuding/nextra#3987` — verify status before Phase 5 search work
-- [Research] Generator output quality unverified — review `cobra/doc` and `protoc-gen-doc` markdown before wiring into site nav (affects Phase 2)
 - [Research] Cold-start verification scope undecided — is the quickstart smoke test a CI container job or a manual gate? Resolve during Phase 3 planning
 - [Research] Skills versioning mechanism undefined — decide the model during Phase 5 (AGENT-07)
 - ⚠️ [Phase 1] Pre-existing data race under `go test -race ./daemon/...` (`Status()` vs `Start()` in the doctor test helpers) — deferred, no owning plan (see `01-.../deferred-items.md`)
-- ⚠️ [Phase 1] `gaia clients register --json` stdout is not pure JSON — breaks `| jq` for an unattended caller; affects the Phase 3 core-value proof and any Phase 2 reference page documenting `--json`
-- ⚠️ [Phase 1] Daemon exits on SIGTERM without the graceful path (no key wipe, no DB close) — this is how systemd/Docker stop services; decide during Phase 3 planning
+- ⚠️ [Phase 2] `DOCS_HOST` repository variable is not set — `release.yml` fails a tag build at "Require a valid docs host" until it is; set it before the next release tag
+- ⚠️ [Phase 2] Open review findings awaiting a user decision (`02-REVIEW-DISPOSITION.md`): CR-01 (`make clean` deletes tracked `libs/js` and `libs/rust` source) and WR-04 (5 s forced exit after a signal versus the 30 s graceful stop — relevant to Phase 3 systemd/Docker stop behaviour)
 
 ### Quick Tasks Completed
 
@@ -118,6 +120,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-16T01:19:52.486Z
+Last session: 2026-12-18T14:10:00Z
 Stopped at: Phase 02 complete, ready to plan Phase 3
-Resume file: .planning/phases/02-docs-site-drift-proof-reference/02-UI-SPEC.md
+Resume file: None

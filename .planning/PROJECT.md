@@ -37,13 +37,15 @@ Inferred from the existing codebase (see `.planning/codebase/`). These are shipp
 - ✓ Unattended unlock: `gaia start --passphrase-file` (or `GAIA_PASSPHRASE_FILE`) self-unlocks with no human at a terminal; wrong passphrase exits 3 with no listener bound — Phase 1
 - ✓ Entry points signposted: root situation table plus "Use this when:" / "Use instead:" blocks on `init`, `setup`, `start`, `dev`, `certs create-client` — Phase 1
 - ✓ Config and file-path discovery: `gaia config paths` reports resolved locations and which layer chose each; `gaia doctor [--json]` diagnoses a broken install with copy-exact remediations — Phase 1
+- ✓ Self-hosted docs site serving CLI, gRPC and config reference generated from source (Cobra tree, both protos, config struct): Nextra static export in `apps/docs`, served by a hardened Caddy container (`make docs-up`) — Phase 2
+- ✓ Agent-readable documentation output: a flat-markdown `.md` sibling for every page (also via `Accept: text/markdown`), `llms.txt` and `llms-full.txt` built from the same page list, a locked URL manifest with redirects — Phase 2
+- ✓ Generated reference cannot drift: CI regenerates it and fails with the stale page named when the committed output differs (`make docs-check-drift`, `Docs drift` job) — Phase 2
 
 ### Active
 
 Current scope. Hypotheses until shipped and validated against the Core Value test.
 
-- [ ] Self-hosted documentation site (Next.js / Nextra) that is the canonical source of truth for Gaia
-- [ ] Agent-readable documentation output — `llms.txt`, flat markdown, stable anchors — so any coding agent can fetch and follow docs accurately
+- [ ] Docs site as the canonical source of truth for Gaia beyond reference: narrative guides, quickstart and integration pages (the site and its generated reference shipped in Phase 2)
 - [ ] Working reference integration: Go service consuming Gaia via the native client
 - [ ] Working reference integration: Rust / Actix service (build on `RUST_ACTIX_GAIA_INTEGRATION_GUIDE.md`)
 - [ ] Working reference integration: Next.js / Node (harden the existing playground SSR demo)
@@ -51,7 +53,7 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 - [ ] Versioned, shipped agent skills in-repo (expand the `consuming-gaia-secrets` pattern)
 - [ ] MCP server exposing full `GaiaAdmin` capability to coding agents, with guardrails: explicit opt-in, admin mTLS cert required, every action audited, confirmation on destructive operations
 - [ ] Mine the 100-file `docs/` work journal for anything still true, migrate it into the docs site, then delete the journal
-- [ ] Eliminate documentation drift (e.g. the Rust README documents `get_status`, `is_unlocked`, `get_namespaces` — methods marked broken/removed in `client_libs_review.md`)
+- [ ] Eliminate documentation drift in hand-written docs (generated reference is CI-gated since Phase 2; e.g. the Rust README documents `get_status`, `is_unlocked`, `get_namespaces` — methods marked broken/removed in `client_libs_review.md`)
 
 ### Out of Scope
 
@@ -86,7 +88,9 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 | Core value is "an agent can wire Gaia in unattended" | Gives a single brutal pass/fail test; anywhere an agent stalls, a human would stall too | — Pending |
 | Audience is own team + AI agents, not public OSS | Not a stars play; removes the need for community scaffolding and marketing, sharpens the doc shape toward reference accuracy | — Pending |
 | MCP server gets **full admin** authority (read/write/delete/rotate) | User's explicit choice after being shown the narrower metadata-only and read-only options. Accepted tradeoff: an admin mTLS identity lives in the agent's hands, and secret values pass through agent context and any transcript or log it writes. Mitigated by explicit opt-in, admin cert requirement, full audit coverage, and confirmation gates on destructive ops — not by narrowing capability. | — Pending |
-| Docs site built with Next.js / Nextra, self-hosted | Matches existing playground stack and Node tooling; self-hosting matches Gaia's philosophy | — Pending |
+| Docs site built with Next.js / Nextra, self-hosted | Matches existing playground stack and Node tooling; self-hosting matches Gaia's philosophy | ✓ Phase 2 — Nextra static export in `apps/docs`, served from a Caddy container with no third-party assets; `next` held at one exact pin (16.1.7), its published advisories accepted because a static export never runs the affected server features |
+| Reference docs are generated from source and committed, with a CI drift gate | A reference that is hand-written goes stale; committing the output keeps diffs reviewable and lets CI name the stale page | ✓ Phase 2 — `make docs-generate` / `make docs-check-drift`; the gate was seen red on a deliberately stale pull request |
+| Docs host for releases: `release-env-only`, default `https://docs.gaia.dev` | Chosen provisionally by the orchestrator in 02-06; one `DOCS_HOST` value feeds canonical links, `llms.txt` and the binary | — Pending: user deferred it at UAT 2026-12-18 (no public URL yet). `release.yml` fails a tag build until the `DOCS_HOST` repository variable is set |
 | `docs/` journal will be mined then deleted | It is a work journal masquerading as documentation and an active drift source; git history preserves it | — Pending |
 | Fix onboarding friction *in the product*, not just document around it | Four friction points (certs, unlock, entry points, config discovery) are the exact places an unattended agent stalls — documentation cannot route around them | ✓ Phase 1 — all four fixed in the product; the unattended chain (init → self-unlocking start → register → doctor → remediation → all-pass) runs end to end and is gated in CI by `apps/gaia/e2e/uat_test.go` |
 | Daemon has no SIGINT/SIGTERM handler; accepted as-is for Phase 1 | Deferred wipes do not run on a signal, but the process dies and the OS reclaims its memory; the observable guarantee (non-zero exit, no listener bound) holds and is tested. User decision 2026-12-15 | Superseded — Phase 2 (02-02): SIGINT/SIGTERM route to Daemon.RequestStop; a running daemon stops gracefully (key zeroed, BoltDB closed, exit 0); an interrupted start exits 130/143 with no listener bound; gated by e2e UAT 11 |
@@ -110,4 +114,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-15 after Phase 1*
+*Last updated: 2026-12-18 after Phase 2*
