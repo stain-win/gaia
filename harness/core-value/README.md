@@ -364,7 +364,7 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 |------|---------|
 | `transcript.jsonl` | The agent's event stream, scrubbed |
 | `transcript.stderr` | The agent CLI's stderr, scrubbed (absent when empty) |
-| `check.txt` | The checker's output |
+| `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
 | `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
 
 The scrub, in order:
@@ -381,6 +381,13 @@ The scrub, in order:
    are replaced by `[REDACTED]`, in raw and JSON-escaped form.
 3. The scrubbed file is scanned again for all of the above. If anything survives,
    the evidence transcript is removed and the run fails.
+
+The checker's output gets the same redaction and the same credential scan. It can
+carry text the agent produced, so when the scan finds a credential or cannot be
+built, `check.txt` becomes `[checker output withheld: ...]`, nothing of the original
+is printed, and the run fails. The failure reason in the terminal and in
+`meta.json` is quoted only from the scrubbed copy, and `meta.json` is scanned
+too (replaced by a minimal FAIL record when it holds a secret).
 
 The scrub finds a passphrase only when it sits in a file named like a passphrase,
 in a Compose secret, or under the agent's HOME. Read a transcript before you

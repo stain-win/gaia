@@ -22,7 +22,8 @@
 #      `env -i` with an allow-list (no credential, a fresh HOME, an explicit
 #      DOCKER_HOST, Compose remote includes off).
 #   7. evidence: harness/core-value/evidence/<UTC date>-<agent>/ holds a scrubbed
-#      transcript, the checker output and run metadata (D-13).
+#      transcript, the checker output and run metadata (D-13). Each is redacted and
+#      scanned for credentials; a file that fails the scan is replaced and the run fails.
 #   8. cleanup, always: this run's own Compose projects and sandbox only.
 #
 # The run spends model tokens and uses the caller's own sign-in, so it is started
@@ -321,6 +322,31 @@ scrubbed_clean() {
   fi
   clear_key_patterns
   [ "$ok" = "1" ]
+}
+
+# evidence_check_output <raw> <dest>: write the checker's output to <dest> for the
+# evidence and the terminal. The checker's text can carry what the agent produced
+# (file names, command output, anything it printed), so it gets the same treatment
+# as the transcript: redacted, then scanned in memory for credentials, and the
+# scan fails closed. Succeeds when <dest> holds the (redacted) output; when the
+# output cannot be shown it writes a placeholder instead, returns 1 and the run
+# fails. The raw text is never copied or printed.
+evidence_check_output() {
+  local raw="$1" dest="$2" why=""
+  if [ ! -s "$raw" ]; then
+    : > "$dest"
+    return 0
+  fi
+  if ! redact_file "$raw" "$dest" >/dev/null 2>&1; then
+    why="the scrub failed"
+  elif ! scrubbed_clean "$dest"; then
+    why="a secret was found in it, or the leak scan could not be built"
+  fi
+  if [ -n "$why" ]; then
+    printf '[checker output withheld: %s]\n' "$why" > "$dest"
+    return 1
+  fi
+  return 0
 }
 
 # ----------------------------------------------------- scrubbed environment ----
@@ -732,7 +758,7 @@ main() {
   scrub_run bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
 
   # ---- scrub and write the evidence (D-13) ----
-  local day evid n scrub_state redacted=0
+  local day evid n scrub_state check_state redacted=0
   day=$(date -u +%Y-%m-%d)
   evid="$EVIDENCE_ROOT/${day}-${AGENT}"
   n=2
@@ -760,19 +786,25 @@ main() {
       fi
     done
   fi
-  if [ -s "$CHECK_OUT" ]; then
-    redact_file "$CHECK_OUT" "$evid/check.txt" >/dev/null || cp /dev/null "$evid/check.txt"
-  else
-    : > "$evid/check.txt"
-  fi
+  check_state=kept
+  evidence_check_output "$CHECK_OUT" "$evid/check.txt" || check_state=withheld
   [ -s "$evid/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
   END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   # ---- verdict ----
   local verdict reason=""
   if [ "$agent_rc" != "0" ]; then reason="the agent exited with $agent_rc"; fi
+  # The checker's last line is quoted only from the scrubbed evidence copy, never
+  # from the raw output: it reaches the terminal and meta.json.
   if [ "$check_rc" != "0" ]; then
-    reason="${reason:+$reason; }$(tail -n 1 "$CHECK_OUT" 2>/dev/null || echo 'the checker did not pass')"
+    if [ "$check_state" = "kept" ]; then
+      reason="${reason:+$reason; }$(tail -n 1 "$evid/check.txt" 2>/dev/null || echo 'the checker did not pass')"
+    else
+      reason="${reason:+$reason; }the checker did not pass"
+    fi
+  fi
+  if [ "$check_state" != "kept" ]; then
+    reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built)"
   fi
   case "$scrub_state" in
     removed:*) reason="${reason:+$reason; }transcript $scrub_state" ;;
@@ -801,6 +833,13 @@ main() {
       agent_exit:$agent_exit, check_exit:$check_exit,
       transcript:$transcript, redactions:$redactions,
       verdict:$verdict, reason:$reason}' > "$evid/meta.json"
+  # meta.json is written from variables, some derived from the agent's project; it
+  # gets the same scan as every other evidence file, failing closed.
+  if ! scrubbed_clean "$evid/meta.json"; then
+    verdict=FAIL
+    reason="run metadata withheld (a secret was in it, or the leak scan could not be built)"
+    jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$evid/meta.json"
+  fi
 
   log "--- checker output ---"
   cat "$evid/check.txt"

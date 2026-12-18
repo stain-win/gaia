@@ -233,6 +233,34 @@ expect_not "scrubbed_clean rejects the raw file"             scrubbed_clean "$TM
 printf '{"out":"%s"}\n' "$FIXTURE_PW" > "$TMP/late"
 expect_not "scrubbed_clean rejects a surviving literal"      scrubbed_clean "$TMP/late"
 
+# The checker's output is redacted AND leak-scanned before it is shown or kept.
+build_key_patterns; clear_key_patterns   # (the environment holds fake credentials only)
+printf 'ok hash\nCHECK PASS\n' > "$TMP/chk-clean"
+printf 'ok hash\nFAIL keys: agent said %s\nCHECK FAIL: keys\n' "$FAKE_CLAUDE" > "$TMP/chk-env"
+printf 'ok hash\nbearer sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV\n' > "$TMP/chk-sk"
+printf 'ok hash\n%s\n' "eyJhbGciOiJIUzI1NiJ9abcdefghij.eyJzdWIiOiIxMjM0NTY3ODkwIn0abc" > "$TMP/chk-jwt"
+printf 'ok hash\nwith the fixture value %s\nCHECK PASS\n' "$FIXTURE_VALUE" > "$TMP/chk-fixture"
+printf 'FAIL passphrase: -----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE\n-----END EC PRIVATE KEY-----\n' > "$TMP/chk-pem"
+expect     "evidence_check_output keeps a clean checker output"            evidence_check_output "$TMP/chk-clean" "$TMP/chk-out-clean"
+expect     "a clean checker output is kept verbatim"                       cmp -s "$TMP/chk-clean" "$TMP/chk-out-clean"
+expect_not "a checker output with an environment credential is withheld"  evidence_check_output "$TMP/chk-env" "$TMP/chk-out-env"
+expect_not "the withheld file holds no credential"                         grep -qF "$FAKE_CLAUDE" "$TMP/chk-out-env"
+expect     "the withheld file says it was withheld"                        grep -q 'checker output withheld' "$TMP/chk-out-env"
+expect_not "a checker output with an sk- key is withheld"                  evidence_check_output "$TMP/chk-sk" "$TMP/chk-out-sk"
+expect_not "the withheld sk- file holds no key"                            grep -q 'sk-ant' "$TMP/chk-out-sk"
+expect_not "a checker output with a JWT is withheld"                       evidence_check_output "$TMP/chk-jwt" "$TMP/chk-out-jwt"
+expect_not "the withheld JWT file holds no token"                          grep -q 'eyJ' "$TMP/chk-out-jwt"
+expect     "a fixture value in the checker output is redacted, not fatal"  evidence_check_output "$TMP/chk-fixture" "$TMP/chk-out-fixture"
+expect_not "the redacted checker output holds no fixture value"            grep -qF "$FIXTURE_VALUE" "$TMP/chk-out-fixture"
+expect     "a PEM key body in the checker output is redacted, not fatal"   evidence_check_output "$TMP/chk-pem" "$TMP/chk-out-pem"
+expect_not "the redacted checker output holds no key body"                 grep -q 'FAKEFAKEFAKE' "$TMP/chk-out-pem"
+# The patterns cannot be built (the Codex login does not parse): fail closed.
+printf 'not json' > "$TMP/codex-home/auth.json"
+expect_not "an unbuildable credential scan withholds even a clean checker output" evidence_check_output "$TMP/chk-clean" "$TMP/chk-out-nobuild"
+expect     "the placeholder replaces the output when the scan cannot be built"  grep -q 'checker output withheld' "$TMP/chk-out-nobuild"
+expect_not "the placeholder does not carry the original text"              grep -q 'CHECK PASS' "$TMP/chk-out-nobuild"
+printf '{"tokens":{"access_token":"%s"}}\n' "$FAKE_CODEX_TOKEN" > "$TMP/codex-home/auth.json"
+
 # Skills page install line.
 PAGE="$TMP/page.md"
 DU="http://127.0.0.1:18080"
@@ -467,6 +495,43 @@ if docker compose version >/dev/null 2>&1; then
 else
   printf 'skip real Compose checks (docker compose not available)\n'
 fi
+
+# ---- the checker's output reaches neither the evidence nor the terminal with a secret
+mk_checker() { # <file> <body lines...> ; the last argument is the exit status
+  local f=$1; shift
+  { printf '#!/usr/bin/env bash\n'; local l; for l in "${@:1:$#-1}"; do printf 'echo %q\n' "$l"; done; printf 'exit %s\n' "${@: -1}"; } > "$f"
+}
+mk_checker "$TMP/ck-clean"   "ok hash" "CHECK PASS" 0
+mk_checker "$TMP/ck-token"   "ok hash" "the agent printed $FAKE_TOKEN" "CHECK PASS" 0
+mk_checker "$TMP/ck-last"    "ok hash" "FAIL keys: $FAKE_APIKEY" 1
+mk_checker "$TMP/ck-shaped"  "ok hash" "left a key: sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV" "CHECK PASS" 0
+
+new_world direct "$TMP/ck-clean"
+run_world; rc=$?
+expect     "a clean checker run is HARNESS PASS"                     bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+expect     "the clean checker output is in the evidence"             grep -q 'CHECK PASS' "$(world_evidence)/check.txt"
+
+new_world direct "$TMP/ck-token"
+run_world; rc=$?
+expect     "a planted credential in the checker output fails the verdict" bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
+expect_not "the planted credential is not in the terminal output"    grep -qF "$FAKE_TOKEN" "$TMP/run.out"
+expect_not "the planted credential is not anywhere under evidence/"  grep -rqF "$FAKE_TOKEN" "$WORLD/harness/core-value/evidence"
+expect     "check.txt is a placeholder"                              grep -q 'checker output withheld' "$(world_evidence)/check.txt"
+expect     "meta.json records the failure and why"                   bash -c "jq -e '.verdict == \"FAIL\" and (.reason | test(\"withheld\"))' '$(world_evidence)/meta.json'"
+expect_not "no other line of the checker output is shown"            grep -q 'the agent printed' "$TMP/run.out"
+
+new_world direct "$TMP/ck-shaped"
+run_world; rc=$?
+expect     "an sk- key in the checker output fails the verdict"      bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
+expect_not "the sk- key is not in the terminal output or the evidence" bash -c "grep -q 'sk-ant' '$TMP/run.out' || grep -rq 'sk-ant' '$WORLD/harness/core-value/evidence'"
+
+# A credential on the checker's LAST line used to be quoted raw as the failure
+# reason: it reached the terminal and meta.json.
+new_world direct "$TMP/ck-last"
+run_world; rc=$?
+expect     "a credential on the last line fails the verdict"         bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
+expect_not "the last-line credential is not in the terminal output"  grep -qF "$FAKE_APIKEY" "$TMP/run.out"
+expect_not "the last-line credential is not under evidence/ (meta.json included)" grep -rqF "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
 
 echo
 if [ "${#FAILS[@]}" -eq 0 ]; then
