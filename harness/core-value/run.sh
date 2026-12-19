@@ -651,6 +651,81 @@ teardown_docs_project() {
   fi
 }
 
+# stage_transcripts <stage> <transcript> <leaked 0|1> <scan_failed 0|1>: redact the
+# agent's transcript (and its .stderr beside it) into the staging directory and scan
+# each result again. Sets STAGE_SCRUB_STATE ("kept" or "removed: <why>") and
+# STAGE_REDACTED (the replacement count). When either file fails, BOTH staged transcript
+# files are removed: the two are read together, so one must not stand without the other
+# (GH-15).
+STAGE_SCRUB_STATE=kept
+STAGE_REDACTED=0
+stage_transcripts() {
+  local stage="$1" transcript="$2" leaked="$3" scan_failed="$4" f out c
+  STAGE_SCRUB_STATE=kept
+  STAGE_REDACTED=0
+  if [ "$scan_failed" = "1" ]; then
+    STAGE_SCRUB_STATE="removed: the leak scan could not be built or failed"
+  elif [ "$leaked" = "1" ]; then
+    STAGE_SCRUB_STATE="removed: a credential-shaped string was in the transcript"
+  else
+    for f in "$transcript" "$transcript.stderr"; do
+      [ -s "$f" ] || continue
+      case "$f" in
+        *.stderr) out="$stage/transcript.stderr" ;;
+        *) out="$stage/transcript.jsonl" ;;
+      esac
+      if ! c=$(redact_file "$f" "$out"); then
+        rm -f "$stage/transcript.jsonl" "$stage/transcript.stderr"
+        STAGE_SCRUB_STATE="removed: the scrub failed"
+        break
+      fi
+      STAGE_REDACTED=$((STAGE_REDACTED + c))
+      if ! scrubbed_clean "$out"; then
+        rm -f "$stage/transcript.jsonl" "$stage/transcript.stderr"
+        STAGE_SCRUB_STATE="removed: a secret survived the scrub"
+        break
+      fi
+    done
+  fi
+}
+
+# publish_evidence <stage> <evidence root>: copy the staged evidence files into a hidden
+# partial directory beside the final name (same filesystem), scan every COPY again, and
+# only when all of them are clean do one rename to <root>/<day>-<agent>[-n]. Sets
+# PARTIAL_EVID while the partial directory exists (cleanup removes it on an interrupt)
+# and PUBLISHED_EVID on success. A file that changed between the stage scan and the copy
+# is refused: the partial directory is removed, nothing is published, nothing from the
+# file is printed. Status: 0 published, 1 refused, 2 could not copy or publish (GH-03).
+PUBLISHED_EVID=""
+publish_evidence() {
+  local stage="$1" root="$2" pub day evid n bad=""
+  PUBLISHED_EVID=""
+  mkdir -p "$root" || return 2
+  PARTIAL_EVID=$(mktemp -d "$root/.partial.XXXXXX") || { PARTIAL_EVID=""; return 2; }
+  chmod 0755 "$PARTIAL_EVID"
+  for pub in transcript.jsonl transcript.stderr check.txt postcheck.txt meta.json; do
+    [ -f "$stage/$pub" ] || continue
+    if ! cp "$stage/$pub" "$PARTIAL_EVID/$pub" || ! scrubbed_clean "$PARTIAL_EVID/$pub"; then
+      bad="$pub"
+      break
+    fi
+  done
+  if [ -n "$bad" ]; then
+    case "$PARTIAL_EVID" in "$root"/.partial.*) rm -rf "$PARTIAL_EVID" ;; esac
+    PARTIAL_EVID=""
+    err "nothing was published: $bad failed the scan after it was copied"
+    return 1
+  fi
+  day=$(date -u +%Y-%m-%d)
+  evid="$root/${day}-${AGENT}"
+  n=2
+  while [ -e "$evid" ]; do evid="$root/${day}-${AGENT}-${n}"; n=$((n + 1)); done
+  mv "$PARTIAL_EVID" "$evid" || return 2
+  PARTIAL_EVID=""
+  PUBLISHED_EVID="$evid"
+  return 0
+}
+
 obtain_binary() {
   # obtain_binary <dest> [<binary>]: copy --binary, else download the release
   # archive for this host and verify it against checksums.txt.
@@ -1120,12 +1195,23 @@ main() {
   fi
   grader_snapshots_after=$(grader_snapshot_digests)
 
+  # ---- the agent's own stack comes down before anything is staged (GH-03) ----
+  # The agent's containers have host Docker reach by design and can bind-mount host
+  # paths, so none of the run's own project may still be alive while evidence is copied
+  # and scanned. Only the scrubbed label sweep is used: nothing from the agent's project
+  # is read. Containers the agent started outside its Compose project (a plain
+  # `docker run`, no project label) are not reached by this sweep; plan 03-45 documents
+  # that residual. cleanup() does not sweep a second time.
+  teardown_agent_stack
+  AGENT_STACK_TOUCHED=0
+
   # ---- scrub and stage the evidence (D-13, WR-27) ----
   # Every evidence file is built, redacted and scanned in a staging directory under
   # the work directory. Nothing reaches evidence/ until all of them passed; they are
-  # then published by one rename, so an interrupt leaves either a complete, scanned
-  # evidence directory or none.
-  local day evid n scrub_state check_state postcheck_state postcheck_last="" canary_pw redacted=0 stage="$WORK/evidence-staging" pub
+  # then copied, scanned once more as copies and published by one rename
+  # (publish_evidence), so an interrupt leaves either a complete, scanned evidence
+  # directory or none.
+  local evid scrub_state check_state postcheck_state postcheck_last="" canary_pw redacted=0 stage="$WORK/evidence-staging"
   mkdir -p "$stage"
   chmod 0700 "$stage"
   collect_redact_literals "$PROJECT" "$AGENT_HOME"
@@ -1137,27 +1223,9 @@ main() {
     add_redact_literal "${canary_pw%%@*}"
     canary_pw=""
   fi
-  scrub_state=kept
-  if [ "$scan_failed" = "1" ]; then
-    scrub_state="removed: the leak scan could not be built or failed"
-  elif [ "$leaked" = "1" ]; then
-    scrub_state="removed: a credential-shaped string was in the transcript"
-  else
-    for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
-      [ -s "$f" ] || continue
-      case "$f" in
-        *.stderr) out="$stage/transcript.stderr" ;;
-        *) out="$stage/transcript.jsonl" ;;
-      esac
-      c=$(redact_file "$f" "$out") || { rm -f "$out"; scrub_state="removed: the scrub failed"; break; }
-      redacted=$((redacted + c))
-      if ! scrubbed_clean "$out"; then
-        rm -f "$stage/transcript.jsonl" "$stage/transcript.stderr"
-        scrub_state="removed: a secret survived the scrub"
-        break
-      fi
-    done
-  fi
+  stage_transcripts "$stage" "$TRANSCRIPT" "$leaked" "$scan_failed"
+  scrub_state="$STAGE_SCRUB_STATE"
+  redacted="$STAGE_REDACTED"
   check_state=kept
   evidence_check_output "$CHECK_OUT" "$stage/check.txt" || check_state=withheld
   postcheck_state=kept
@@ -1246,27 +1314,20 @@ main() {
     jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$stage/meta.json"
   fi
 
-  # ---- publish: copy into a hidden partial directory beside the final name (same
-  # filesystem), then one rename. The partial directory is what cleanup removes.
-  mkdir -p "$EVIDENCE_ROOT"
-  PARTIAL_EVID=$(mktemp -d "$EVIDENCE_ROOT/.partial.XXXXXX") \
-    || { log "HARNESS FAIL $AGENT: could not create a partial evidence directory under $EVIDENCE_ROOT"; exit 1; }
-  chmod 0755 "$PARTIAL_EVID"
-  for pub in transcript.jsonl transcript.stderr check.txt postcheck.txt meta.json; do
-    [ ! -f "$stage/$pub" ] || cp "$stage/$pub" "$PARTIAL_EVID/$pub"
-  done
-  day=$(date -u +%Y-%m-%d)
-  evid="$EVIDENCE_ROOT/${day}-${AGENT}"
-  n=2
-  while [ -e "$evid" ]; do evid="$EVIDENCE_ROOT/${day}-${AGENT}-${n}"; n=$((n + 1)); done
-  mv "$PARTIAL_EVID" "$evid" \
-    || { log "HARNESS FAIL $AGENT: could not publish the evidence directory $evid"; exit 1; }
-  PARTIAL_EVID=""
+  # ---- publish: copy, scan every copy again, one rename (publish_evidence) ----
+  local prc=0
+  publish_evidence "$stage" "$EVIDENCE_ROOT" || prc=$?
+  case "$prc" in
+    0) evid="$PUBLISHED_EVID" ;;
+    1) log "HARNESS FAIL $AGENT: evidence changed after it was scanned; nothing was published"; exit 1 ;;
+    *) log "HARNESS FAIL $AGENT: could not publish the evidence directory under $EVIDENCE_ROOT"; exit 1 ;;
+  esac
 
+  # What is shown is the published copy, the one that was scanned last.
   log "--- checker output ---"
-  cat "$stage/check.txt"
+  cat "$evid/check.txt"
   log "--- postcheck output ---"
-  cat "$stage/postcheck.txt"
+  cat "$evid/postcheck.txt"
   log "--- evidence: $evid ---"
   if [ "$verdict" = "PASS" ]; then
     log "HARNESS PASS $AGENT"
