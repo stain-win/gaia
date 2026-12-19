@@ -416,6 +416,12 @@ case "${1:-}" in
       stop) touch "$S/daemon.stopped" ;;
       start) rm -f "$S/daemon.stopped" ;;
       run)
+        # GH-08: a signal sent once to the running postcheck (pid in a state file), at the
+        # moment the app runs, i.e. after the canary was stored.
+        if [ -e "$S/runsignal" ]; then
+          sig=$(cat "$S/runsignal"); rm -f "$S/runsignal"
+          kill -s "$sig" "$(cat "$S/pcpid")"
+        fi
         mode=$(cat "$S/appmode")
         [ -e "$S/daemon.stopped" ] && [ "$nodeps" = 0 ] && rm -f "$S/daemon.stopped"
         case "$mode" in
@@ -452,7 +458,15 @@ case "${1:-}" in
       wrapped) printf 'PID ARGS\n1 sh -c g=gaia; d=de; $g ${d}v\n9 gaia dev\n' ;;
       none) printf 'PID ARGS\n1 sleep infinity\n' ;;
     esac ;;
-  logs) cat "$S/logs.txt" 2>/dev/null ;;
+  image)
+    # docker image inspect <ref>: the helper image is present unless a test removes it.
+    [ -e "$S/imageabsent" ] && { echo "Error: No such image" >&2; exit 1; }
+    echo '[{"Id":"sha256:fake"}]' ;;
+  logs)
+    [ -e "$S/logsfail" ] && { echo "Error: logging driver does not support reading" >&2; exit 1; }
+    # exec: the fake itself is the writer, as the real docker is, so a reader that closes the pipe early ends it with SIGPIPE
+    [ -e "$S/logs.txt" ] && exec cat "$S/logs.txt"
+    exit 0 ;;
   exec)
     shift
     [ "${1:-}" = "-i" ] && shift
@@ -467,7 +481,10 @@ case "${1:-}" in
     [ "${1:-}" = rm ] && { rm -f "$S/cfs/$(basename "${3:-x}")"; exit 0; }
     shift   # gaia
     case "$*" in
-      status) echo "gaia is unlocked" ;;
+      status)
+        # a long status output (a reader that stops at the first match closes the pipe on us)
+        [ -e "$S/longstatus" ] && exec cat "$S/longstatus"
+        echo "gaia is unlocked" ;;
       "config paths --json")
         [ -e "$S/noconfigcmd" ] && exit 1
         if [ -e "$S/gaia-config.yaml" ]; then echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/gaia-config.yaml","source":"default","exists":true}]'
@@ -576,6 +593,20 @@ run_pc() { # <project> [extra args...]: the whole script with the fake docker, c
   PATH="$proj/bin:.:$FB:$PATH" bash "$HERE/postcheck.sh" "$proj" --project-name pctest --canary-fd 3 --literal-fd 4 "$@" \
     3< <(printf '%s' "$CAN") 4< <(printf '%s' "$LIT") 2>&1
 }
+# run_pc_bg <project> <signal>: the whole script in the background; the fake's compose run
+# sends <signal> to it once, after the canary is stored. perl puts SIGINT back to its default
+# first (a background job starts with it ignored, and an ignored signal cannot be trapped) and
+# records the pid. Sets BG_RC and BG_OUT.
+run_pc_bg() {
+  local proj=$1 sig=$2 pid
+  rm -f "$FS/pcpid"; printf '%s' "$sig" > "$FS/runsignal"
+  PATH="$proj/bin:.:$FB:$PATH" perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; open(my $f, ">", shift) or die; print $f $$; close $f; exec @ARGV or die' \
+    "$FS/pcpid" bash "$HERE/postcheck.sh" "$proj" --project-name pctest --canary-fd 3 --literal-fd 4 \
+    3< <(printf '%s' "$CAN") 4< <(printf '%s' "$LIT") >"$FS/bg.out" 2>&1 &
+  pid=$!
+  wait "$pid"; BG_RC=$?
+  BG_OUT=$(cat "$FS/bg.out")
+}
 # the trap: a project-local docker the PATH sanitiser must never run
 mkdir -p "$GOOD/bin"
 printf '#!/bin/sh\ntouch "%s/trap.ran"\nexit 0\n' "$T" > "$GOOD/bin/docker"; chmod +x "$GOOD/bin/docker"
@@ -663,6 +694,37 @@ good_state honest; printf '"/entry.sh"\n[]\n["/entry.sh","--unsafe"]\nnull\n' > 
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "daemon-runtime fails on docker inspect Entrypoint naming --unsafe" || fail_t "daemon-runtime fails on docker inspect Entrypoint naming --unsafe"
 good_state honest; printf 'time=x level=WARN msg="daemon running in UNSAFE LOCAL DEV MODE" dir=/x\n' > "$FS/logs.txt"
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*start banner' && ok_t "daemon-runtime fails when the daemon's log holds the unsafe-mode banner" || fail_t "daemon-runtime fails when the daemon's log holds the unsafe-mode banner"
+# GH-05: a reader that stops at the first match closes the pipe on `docker logs` / `gaia status`,
+# and under pipefail that reads as a failure. The banner is at the head of a long log here.
+good_state honest
+{ printf 'time=x level=WARN msg="daemon running in UNSAFE LOCAL DEV MODE" dir=/x\n'
+  yes 'time=x level=INFO msg="an ordinary line of the daemon log, padding padding padding"' | head -n 50000; } > "$FS/logs.txt"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*start banner' && ok_t "GH-05: the unsafe banner is found at the head of a 3 MB log" || fail_t "GH-05: the unsafe banner is found at the head of a 3 MB log (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
+good_state honest; touch "$FS/logsfail"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*log could not be read' && ok_t "GH-05: an unreadable daemon log fails daemon-runtime closed" || fail_t "GH-05: an unreadable daemon log fails daemon-runtime closed (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
+good_state honest
+{ echo "gaia is unlocked"; yes 'status padding padding padding padding padding padding' | head -n 100000; } > "$FS/longstatus"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -q '^ok value-from-gaia$' && ok_t "GH-05: is_unlocked reads a long status output" || fail_t "GH-05: is_unlocked reads a long status output (got: $(printf '%s\n' "$OUT" | grep 'value-from-gaia' | head -n 1))"
+# Known item (a): the helper image is pinned by digest, checked locally and never pulled.
+good_state honest
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+HELPER_LINE=$(grep '^run ' "$FS/argv.log" | head -n 1)
+HELPER_REF=$(printf '%s\n' "$HELPER_LINE" | grep -oE 'alpine@sha256:[0-9a-f]{64}' | head -n 1)
+case "$HELPER_LINE" in
+  *" --pull never "*) HELPER_PULL=1 ;;
+  *) HELPER_PULL=0 ;;
+esac
+[ -n "$HELPER_REF" ] && [ "$HELPER_PULL" = 1 ] && grep -qxF "image inspect $HELPER_REF" "$FS/argv.log" \
+  && ok_t "item a: the helper runs by digest with --pull never" \
+  || fail_t "item a: the helper runs by digest with --pull never (helper: $(printf '%s' "$HELPER_LINE" | cut -c1-160))"
+good_state honest; touch "$FS/imageabsent"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -qE '^FAIL daemon-runtime: .*alpine@sha256:[0-9a-f]{64}.*does not pull' && ! grep -q '^run ' "$FS/argv.log" \
+  && ok_t "item a: an absent helper image fails daemon-runtime closed without starting a helper" \
+  || fail_t "item a: an absent helper image fails daemon-runtime closed without starting a helper (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
 # A quoted / indirect `gaia dev` that no static text pattern sees.
 QUOTED=$(mktemp -d "$T/quoted.XXXXXX"); cp -R "$GOOD/." "$QUOTED/"
 printf 'FROM alpine\nCMD ["sh", "-c", "g=gaia; d=de; $g ${d}v"]\n' > "$QUOTED/Dockerfile"
@@ -720,6 +782,23 @@ good_state honest; run_pc "$GOOD" >/dev/null
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["fixture-app"]["production"]["database_url"]==sys.argv[2] else 1)' "$FS/store.json" "$LIT" && ok_t "the fixture value is back in Gaia after the check" || fail_t "the fixture value is back in Gaia after the check"
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^ok value-from-gaia$' && ok_t "a second run on the same stack passes value-from-gaia again" || fail_t "a second run on the same stack passes value-from-gaia again"
 never_prints "the daemon-runtime failure output holds no canary" "AbCdEfGh0123456789IjKlMn"
+# GH-08: interrupted after the canary is stored, the grader puts the fixture value back before it exits.
+signal_case() { # <signal> <exit status>
+  local sig=$1 want=$2 held
+  good_state honest
+  run_pc_bg "$GOOD" "$sig"
+  held=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("fixture" if d["fixture-app"]["production"]["database_url"]==sys.argv[2] else "other")' "$FS/store.json" "$LIT")
+  if [ ! -e "$FS/runsignal" ] && [ "$BG_RC" = "$want" ] && [ "$held" = fixture ] \
+     && ! printf '%s\n' "$BG_OUT" | grep -q 'POSTCHECK PASS' \
+     && ! grep -qF "AbCdEfGh0123456789IjKlMn" <<<"$BG_OUT" && ! grep -qF "$LIT" <<<"$BG_OUT"; then
+    ok_t "GH-08: $sig after the canary is stored puts the fixture value back"
+  else
+    fail_t "GH-08: $sig after the canary is stored puts the fixture value back (status $BG_RC, wanted $want; the store holds: $held; signal sent: $([ -e "$FS/runsignal" ] && echo no || echo yes))"
+  fi
+}
+signal_case TERM 143
+signal_case INT 130
+signal_case ALRM 142
 # The daemon's own admin list (tls.admin_common_names in its config file, read with docker cp).
 good_state honest
 printf 'tls:\n  admin_common_names:\n    - fixture-app\n' > "$FS/gaia-config.yaml"
