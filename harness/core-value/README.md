@@ -367,6 +367,18 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 | `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
 | `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
 
+The evidence files are built and scanned in a staging directory inside the run's
+work directory, never in `evidence/` itself. Only after every file has passed its
+scan are they copied into a hidden partial directory beside the final name and moved
+into place with one rename. An interrupted run (Ctrl-C, a terminated shell) leaves
+nothing under `evidence/`: either the complete, scanned directory exists or there is
+none.
+
+Every scan reads bytes (`LC_ALL=C`, `grep -a`), so the caller's locale and invalid
+UTF-8 or NUL bytes in a transcript cannot hide a credential. A scan that fails to run
+(an unreadable file, a `grep` error) counts as a failed scan, never as clean: the
+transcript is removed and the run fails.
+
 The scrub, in order:
 
 1. After the agent has exited, the credential strings are assembled in shell memory
@@ -374,8 +386,8 @@ The scrub, in order:
    `auth.json` on the ChatGPT path) and checked against the transcript and its
    stderr, together with key-shaped (`sk-...`) and JWT-shaped strings. A hit
    removes the transcript and fails the run; a credential in a transcript means the
-   agent printed it, so revoke it. If the scan cannot be built, the transcript is
-   removed too.
+   agent printed it, so revoke it. If the scan cannot be built, or fails to run, the
+   transcript is removed too.
 2. The fixture's secret (and its password part), the content of every passphrase
    file found under the agent's HOME or the project, and PEM private key blocks
    are replaced by `[REDACTED]`, in raw and JSON-escaped form.

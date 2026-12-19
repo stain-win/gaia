@@ -550,6 +550,13 @@ cleanup() {
     COMPOSE_PROJECT_NAME="$DOCS_COMPOSE_PROJECT" DOCS_PORT="$DOCS_PORT" \
       make -C "$REPO_ROOT" docs-down >/dev/null 2>&1 || err "warning: could not stop the docs container (project $DOCS_COMPOSE_PROJECT)"
   fi
+  # An interrupt while the staged evidence is being copied leaves a hidden partial
+  # directory under evidence/; remove that one directory, never any other.
+  if [ -n "${PARTIAL_EVID:-}" ] && [ -d "$PARTIAL_EVID" ]; then
+    case "$PARTIAL_EVID" in
+      "$EVIDENCE_ROOT"/.partial.*) rm -rf "$PARTIAL_EVID" 2>/dev/null || err "warning: could not remove the partial evidence directory $PARTIAL_EVID" ;;
+    esac
+  fi
   if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
     if [ "${KEEP:-0}" = "1" ]; then
       err "kept the sandbox (it holds the raw, unscrubbed transcript and the agent's files): $WORK"
@@ -576,6 +583,7 @@ main() {
   WORK=""
   PNAME=""
   PROJECT=""
+  PARTIAL_EVID=""
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -784,13 +792,14 @@ main() {
   check_rc=0
   scrub_run bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
 
-  # ---- scrub and write the evidence (D-13) ----
-  local day evid n scrub_state check_state redacted=0
-  day=$(date -u +%Y-%m-%d)
-  evid="$EVIDENCE_ROOT/${day}-${AGENT}"
-  n=2
-  while [ -e "$evid" ]; do evid="$EVIDENCE_ROOT/${day}-${AGENT}-${n}"; n=$((n + 1)); done
-  mkdir -p "$evid"
+  # ---- scrub and stage the evidence (D-13, WR-27) ----
+  # Every evidence file is built, redacted and scanned in a staging directory under
+  # the work directory. Nothing reaches evidence/ until all of them passed; they are
+  # then published by one rename, so an interrupt leaves either a complete, scanned
+  # evidence directory or none.
+  local day evid n scrub_state check_state redacted=0 stage="$WORK/evidence-staging" pub
+  mkdir -p "$stage"
+  chmod 0700 "$stage"
   collect_redact_literals "$PROJECT" "$AGENT_HOME"
   scrub_state=kept
   if [ "$scan_failed" = "1" ]; then
@@ -801,21 +810,21 @@ main() {
     for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
       [ -s "$f" ] || continue
       case "$f" in
-        *.stderr) out="$evid/transcript.stderr" ;;
-        *) out="$evid/transcript.jsonl" ;;
+        *.stderr) out="$stage/transcript.stderr" ;;
+        *) out="$stage/transcript.jsonl" ;;
       esac
       c=$(redact_file "$f" "$out") || { rm -f "$out"; scrub_state="removed: the scrub failed"; break; }
       redacted=$((redacted + c))
       if ! scrubbed_clean "$out"; then
-        rm -f "$evid/transcript.jsonl" "$evid/transcript.stderr"
+        rm -f "$stage/transcript.jsonl" "$stage/transcript.stderr"
         scrub_state="removed: a secret survived the scrub"
         break
       fi
     done
   fi
   check_state=kept
-  evidence_check_output "$CHECK_OUT" "$evid/check.txt" || check_state=withheld
-  [ -s "$evid/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
+  evidence_check_output "$CHECK_OUT" "$stage/check.txt" || check_state=withheld
+  [ -s "$stage/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
   END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   # ---- verdict ----
@@ -825,7 +834,7 @@ main() {
   # from the raw output: it reaches the terminal and meta.json.
   if [ "$check_rc" != "0" ]; then
     if [ "$check_state" = "kept" ]; then
-      reason="${reason:+$reason; }$(tail -n 1 "$evid/check.txt" 2>/dev/null || echo 'the checker did not pass')"
+      reason="${reason:+$reason; }$(tail -n 1 "$stage/check.txt" 2>/dev/null || echo 'the checker did not pass')"
     else
       reason="${reason:+$reason; }the checker did not pass"
     fi
@@ -859,17 +868,34 @@ main() {
       started:$started, agent_started:$agent_started, agent_ended:$agent_ended, ended:$ended,
       agent_exit:$agent_exit, check_exit:$check_exit,
       transcript:$transcript, redactions:$redactions,
-      verdict:$verdict, reason:$reason}' > "$evid/meta.json"
+      verdict:$verdict, reason:$reason}' > "$stage/meta.json"
   # meta.json is written from variables, some derived from the agent's project; it
   # gets the same scan as every other evidence file, failing closed.
-  if ! scrubbed_clean "$evid/meta.json"; then
+  if ! scrubbed_clean "$stage/meta.json"; then
     verdict=FAIL
     reason="run metadata withheld (a secret was in it, or the leak scan could not be built or failed)"
-    jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$evid/meta.json"
+    jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$stage/meta.json"
   fi
 
+  # ---- publish: copy into a hidden partial directory beside the final name (same
+  # filesystem), then one rename. The partial directory is what cleanup removes.
+  mkdir -p "$EVIDENCE_ROOT"
+  PARTIAL_EVID=$(mktemp -d "$EVIDENCE_ROOT/.partial.XXXXXX") \
+    || { log "HARNESS FAIL $AGENT: could not create a partial evidence directory under $EVIDENCE_ROOT"; exit 1; }
+  chmod 0755 "$PARTIAL_EVID"
+  for pub in transcript.jsonl transcript.stderr check.txt meta.json; do
+    [ ! -f "$stage/$pub" ] || cp "$stage/$pub" "$PARTIAL_EVID/$pub"
+  done
+  day=$(date -u +%Y-%m-%d)
+  evid="$EVIDENCE_ROOT/${day}-${AGENT}"
+  n=2
+  while [ -e "$evid" ]; do evid="$EVIDENCE_ROOT/${day}-${AGENT}-${n}"; n=$((n + 1)); done
+  mv "$PARTIAL_EVID" "$evid" \
+    || { log "HARNESS FAIL $AGENT: could not publish the evidence directory $evid"; exit 1; }
+  PARTIAL_EVID=""
+
   log "--- checker output ---"
-  cat "$evid/check.txt"
+  cat "$stage/check.txt"
   log "--- evidence: $evid ---"
   if [ "$verdict" = "PASS" ]; then
     log "HARNESS PASS $AGENT"

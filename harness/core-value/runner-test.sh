@@ -574,6 +574,9 @@ new_world direct "$TMP/ck-clean"
 run_world; rc=$?
 expect     "a clean checker run is HARNESS PASS"                     bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
 expect     "the clean checker output is in the evidence"             grep -q 'CHECK PASS' "$(world_evidence)/check.txt"
+expect     "the transcript, check.txt and meta.json land in one evidence directory" bash -c "d='$(world_evidence)'; [ -n \"\$d\" ] && [ -s \"\$d/transcript.jsonl\" ] && [ -s \"\$d/check.txt\" ] && [ -s \"\$d/meta.json\" ]"
+expect     "the published evidence directory is readable by others (mode 755)" bash -c "[ \"\$(ls -ld '$(world_evidence)' | cut -c1-10)\" = drwxr-xr-x ]"
+expect_not "no hidden partial directory is left under evidence/ after a pass" bash -c "ls -A '$WORLD/harness/core-value/evidence' | grep -q '^\\.'"
 
 new_world direct "$TMP/ck-token"
 run_world; rc=$?
@@ -596,6 +599,51 @@ run_world; rc=$?
 expect     "a credential on the last line fails the verdict"         bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
 expect_not "the last-line credential is not in the terminal output"  grep -qF "$FAKE_APIKEY" "$TMP/run.out"
 expect_not "the last-line credential is not under evidence/ (meta.json included)" grep -rqF "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
+
+# ---- an interrupt after the agent exits leaves no unscanned evidence (WR-27) ---
+# A python3 shim runs the real python3 and, right after the FIRST redaction call
+# made once the stub agent is done (python3 -I -c, the way redact_file calls it),
+# asks a watcher to send SIGINT to run.sh and waits until it has: that is the
+# window between the redaction and the second scan. The watcher is started by this
+# script, not by run.sh, because pkill and pgrep never match their own ancestors, so
+# the shim (a descendant of run.sh) could not signal it itself. The watcher signals
+# the oldest process whose command line names this world's run.sh, the main process
+# (only this test started it). Fake credentials and the stub agent only.
+REAL_PY3=$(command -v python3)
+write_sigint_shim() {
+  cat > "$WORLD/bin/python3" <<FAKE
+#!/usr/bin/env bash
+"$REAL_PY3" "\$@"
+rc=\$?
+if [ "\${1:-}" = "-I" ] && [ "\${2:-}" = "-c" ] && [ -e "$WLOG/agent.done" ] && [ ! -e "$WLOG/sigint.want" ]; then
+  : > "$WLOG/sigint.want"
+  for _ in \$(seq 1 200); do [ -e "$WLOG/sigint.sent" ] && break; sleep 0.05; done
+fi
+exit \$rc
+FAKE
+  chmod +x "$WORLD/bin/python3"
+}
+sigint_watcher() { # started in the background before run_world
+  local _
+  for _ in $(seq 1 1200); do
+    if [ -e "$WLOG/sigint.want" ]; then
+      pkill -INT -o -f "$WORLD/harness/core-value/run.sh"
+      : > "$WLOG/sigint.sent"
+      return 0
+    fi
+    sleep 0.05
+  done
+}
+new_world direct "$TMP/ck-clean"
+write_sigint_shim
+sigint_watcher & watcher_pid=$!
+run_world; rc=$?
+kill "$watcher_pid" 2>/dev/null; wait "$watcher_pid" 2>/dev/null
+expect     "the interrupt really was sent in the redaction window"   test -e "$WLOG/sigint.sent"
+expect     "an interrupted run exits non-zero (130)"                 test "$rc" = 130
+expect_not "an interrupted run leaves no transcript file under evidence/" bash -c "find '$WORLD/harness/core-value/evidence' -name 'transcript*' 2>/dev/null | grep -q ."
+expect_not "an interrupted run leaves no evidence directory without meta.json" bash -c "for d in '$WORLD'/harness/core-value/evidence/* '$WORLD'/harness/core-value/evidence/.[!.]*; do [ -d \"\$d\" ] && [ ! -e \"\$d/meta.json\" ] && exit 0; done; exit 1"
+expect_not "an interrupted run prints no HARNESS PASS"               grep -q '^HARNESS PASS' "$TMP/run.out"
 
 echo
 if [ "${#FAILS[@]}" -eq 0 ]; then
