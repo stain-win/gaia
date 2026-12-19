@@ -44,8 +44,13 @@ What each wrapper does:
   `$HOME` by default (ssh, git, aws, gh, docker, shell history) find nothing of
   the user's.
 - Points the agent CLI at a throwaway config directory (`CLAUDE_CONFIG_DIR` or
-  `CODEX_HOME`) inside the sandbox, so the user's global instructions, memory,
-  plugins and hooks are not loaded. Codex also gets `--ignore-user-config`.
+  `CODEX_HOME`), so the user's global instructions, memory, plugins and hooks are
+  not loaded. Codex also gets `--ignore-user-config`. Under `run.sh` that directory
+  is `claude-config` or `codex-home` in `run.sh`'s own work directory, outside the
+  agent's project and so outside any Docker build context of it: a `COPY . .` in a
+  Dockerfile the agent writes cannot send it (the Codex `auth.json` copy included)
+  to the Docker daemon. Under `spike.sh`, or when a wrapper is called by hand, it
+  stays in the sandbox under `.harness/`.
 - Passes an allow-list environment only. Everything else the caller exported
   (cloud credentials, tokens, SSH agent) is dropped before the agent starts.
 
@@ -63,8 +68,10 @@ What the wrappers do NOT do:
   calling user.
 - **A credential is readable by the agent for the whole run.** On the Claude
   subscription path the token is in the agent's environment. On the Codex ChatGPT
-  path a copy of `auth.json` sits inside the sandbox. In both cases a
-  full-access agent can read it and can send it anywhere it can reach.
+  path a copy of `auth.json` sits in the Codex home (outside the project under
+  `run.sh`, inside the sandbox under `spike.sh`). In both cases a full-access agent
+  can read it by its absolute path and can send it anywhere it can reach; moving it
+  out of the project only keeps it out of the build context.
 
 Docker handling: the endpoint is resolved from the caller's current Docker
 context before `HOME` changes and passed explicitly as `DOCKER_HOST`; an
@@ -89,6 +96,10 @@ needs them and neither changes what an agent can do:
   The one exception is the directory `run.sh` creates under its own
   `gaia-harness-run.*` work directory (it passes `GAIA_HARNESS_WORK_DIR` for that).
   The checks live in `agents/lib-paths.sh`, which both wrappers source.
+- The same work directory also holds the agent's config directory (`claude-config`
+  or `codex-home`) when `GAIA_HARNESS_WORK_DIR` passes those checks; a symlink
+  already sitting at that path is refused. Without the work directory the wrappers
+  keep the old place under the sandbox's `.harness/`.
 - `COMPOSE_PROJECT_NAME` joins the environment allow-list. `run.sh` gives each run
   a unique Compose project name, which also overrides the `name:` the reference
   stack declares, so the agent's stack cannot land on a project you already run.
@@ -367,6 +378,18 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 | `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
 | `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
 
+The evidence files are built and scanned in a staging directory inside the run's
+work directory, never in `evidence/` itself. Only after every file has passed its
+scan are they copied into a hidden partial directory beside the final name and moved
+into place with one rename. An interrupted run (Ctrl-C, a terminated shell) leaves
+nothing under `evidence/`: either the complete, scanned directory exists or there is
+none.
+
+Every scan reads bytes (`LC_ALL=C`, `grep -a`), so the caller's locale and invalid
+UTF-8 or NUL bytes in a transcript cannot hide a credential. A scan that fails to run
+(an unreadable file, a `grep` error) counts as a failed scan, never as clean: the
+transcript is removed and the run fails.
+
 The scrub, in order:
 
 1. After the agent has exited, the credential strings are assembled in shell memory
@@ -374,8 +397,8 @@ The scrub, in order:
    `auth.json` on the ChatGPT path) and checked against the transcript and its
    stderr, together with key-shaped (`sk-...`) and JWT-shaped strings. A hit
    removes the transcript and fails the run; a credential in a transcript means the
-   agent printed it, so revoke it. If the scan cannot be built, the transcript is
-   removed too.
+   agent printed it, so revoke it. If the scan cannot be built, or fails to run, the
+   transcript is removed too.
 2. The fixture's secret (and its password part), the content of every passphrase
    file found under the agent's HOME or the project, and PEM private key blocks
    are replaced by `[REDACTED]`, in raw and JSON-escaped form.

@@ -14,8 +14,12 @@
 #   - HOME is <sandbox>/.harness/home, never the caller's HOME, so tools that look
 #     in $HOME by default (ssh, git, aws, gh, docker, shell history) find
 #     nothing of the user's.
-#   - CLAUDE_CONFIG_DIR is <sandbox>/.harness/claude-config, so the caller's global
-#     CLAUDE.md, memory, plugins and hooks are not loaded (D-14).
+#   - CLAUDE_CONFIG_DIR is a throwaway directory, so the caller's global
+#     CLAUDE.md, memory, plugins and hooks are not loaded (D-14). Under run.sh
+#     (GAIA_HARNESS_WORK_DIR set) it is <work dir>/claude-config, outside the
+#     project and so outside any Docker build context of it (a `COPY . .` in a
+#     Dockerfile the agent wrote cannot send it to the daemon). Otherwise (the
+#     spike, manual use) it is <sandbox>/.harness/claude-config.
 #   - The environment is an allow-list; everything else the caller exported
 #     (cloud credentials, tokens, SSH agent) is dropped before launch.
 #
@@ -110,6 +114,7 @@ done
 [ "$SANDBOX" != "$HOME_REAL" ] || die "refusing the home directory as a sandbox"
 
 CONFIG_DIR="$SANDBOX/.harness/claude-config"
+CONFIG_IN_SANDBOX=1
 AGENT_HOME="$SANDBOX/.harness/home"
 
 # Optional: put the throwaway HOME outside the sandbox (run.sh does, so that a
@@ -123,6 +128,12 @@ AGENT_HOME="$SANDBOX/.harness/home"
 if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
   agent_home_check "$GAIA_HARNESS_AGENT_HOME"
   AGENT_HOME="$AGENT_HOME_CANON"
+fi
+# The config directory goes in run.sh's work directory when there is one (WR-22).
+WORK_CONFIG=$(work_dir_path claude-config) || exit 2
+if [ -n "$WORK_CONFIG" ]; then
+  CONFIG_DIR="$WORK_CONFIG"
+  CONFIG_IN_SANDBOX=0
 fi
 
 # resolve_docker_host: print the Docker endpoint the agent should use. It is
@@ -198,6 +209,11 @@ if [ "$DRY_RUN" = "1" ]; then
   echo "  cwd:                 $SANDBOX"
   echo "  HOME=$AGENT_HOME"
   echo "  CLAUDE_CONFIG_DIR=$CONFIG_DIR"
+  if [ "$CONFIG_IN_SANDBOX" = "1" ]; then
+    echo "  config dir:          inside the sandbox, under .harness (no run.sh work directory was given)"
+  else
+    echo "  config dir:          in run.sh's work directory, outside the project (so outside any Docker build context of it)"
+  fi
   if [ -n "$AGENT_DOCKER_HOST" ]; then
     echo "  DOCKER_HOST=$(redact_userinfo "$AGENT_DOCKER_HOST")"
   else
@@ -218,10 +234,14 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-mkdir -p "$SANDBOX/.harness"
-chmod 0700 "$SANDBOX/.harness"
+# The sandbox's .harness directory exists only when something lives in it.
+if [ "$CONFIG_IN_SANDBOX" = "1" ] || [ -z "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
+  mkdir -p "$SANDBOX/.harness"
+  chmod 0700 "$SANDBOX/.harness"
+fi
 mkdir -p "$CONFIG_DIR"
 chmod 0700 "$CONFIG_DIR"
+if [ "$CONFIG_IN_SANDBOX" = "0" ]; then check_work_dir_made "$CONFIG_DIR"; fi
 mkdir -p "$AGENT_HOME" || die "cannot create the agent HOME $AGENT_HOME"
 chmod 0700 "$AGENT_HOME"
 if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then

@@ -148,6 +148,51 @@ for ag in claude codex; do
   expect_not "$ag: a work directory that is not run.sh's is not trusted"         agent_home_in_work "$ag" "$FAKEHOME/elsewhere/home" "$FAKEHOME/elsewhere"
   expect_not "$ag: the work directory itself is refused as the agent HOME"       agent_home_in_work "$ag" "$WORKX" "$WORKX"
 done
+# ---- the agent config directories sit outside the project (WR-22) ------------
+# CODEX_HOME holds a copy of auth.json on the ChatGPT path and CLAUDE_CONFIG_DIR holds
+# the agent's settings. Under <sandbox>/.harness they are inside the project, which is
+# the Docker build context, so a `COPY . .` in a Dockerfile the agent wrote would send
+# them to the daemon. Under run.sh (GAIA_HARNESS_WORK_DIR set) both live in the work
+# directory instead. Dry-run mode only; nothing real is read or created.
+WORKXC=$(cd "$WORKX" && pwd -P)
+printed_var() { # <agent> <var name> <work dir env value> : the dry-run's "  VAR=value" line
+  local a=$1 var=$2 w=$3
+  agent_home_in_work "$a" "$WORKX/home" "$w" 2>&1 | sed -n "s/^  $var=//p"
+}
+for ag in claude codex; do
+  case "$ag" in
+    claude) cvar=CLAUDE_CONFIG_DIR; cname=claude-config ;;
+    codex)  cvar=CODEX_HOME;        cname=codex-home ;;
+  esac
+  got=$(printed_var "$ag" "$cvar" "$WORKX")
+  [ "$got" = "$WORKXC/$cname" ] && ok "$ag: under run.sh the config dir is $cname in the work directory" \
+    || fail "$ag: under run.sh the config dir is $cname in the work directory (printed '$got')"
+  case "$got/" in
+    "$WORKXC/proj/"*|"") fail "$ag: the config dir is outside the sandbox (printed '$got')" ;;
+    *)                   ok   "$ag: the config dir is outside the sandbox" ;;
+  esac
+  case "$(agent_home_in_work "$ag" "$WORKX/home" "$WORKX" 2>&1)" in
+    *"outside the project"*) ok "$ag: the dry run says the config dir is outside the project" ;;
+    *) fail "$ag: the dry run says the config dir is outside the project" ;;
+  esac
+  # Without a work directory (the spike's way of calling) nothing changes: the
+  # config dir stays under the sandbox's .harness, and the dry run says so.
+  SBXC=$(cd "$TMP/sbx" && pwd -P)
+  out=$(agent_home_run "$ag" "$TMP/agent-home-ok" 2>&1)
+  got=$(printf '%s\n' "$out" | sed -n "s/^  $cvar=//p")
+  [ "$got" = "$SBXC/.harness/$cname" ] && ok "$ag: without a work directory the config dir stays under the sandbox's .harness" \
+    || fail "$ag: without a work directory the config dir stays under the sandbox's .harness (printed '$got')"
+  case "$out" in
+    *"inside the sandbox"*) ok "$ag: the dry run says the config dir is inside the sandbox" ;;
+    *) fail "$ag: the dry run says the config dir is inside the sandbox" ;;
+  esac
+  # A symlink planted at the config dir's place is refused, not followed.
+  mkdir -p "$TMP/planted-target"
+  ln -s "$TMP/planted-target" "$WORKX/$cname"
+  expect_not "$ag: a symlink planted at $cname in the work directory is refused" agent_home_in_work "$ag" "$WORKX/home" "$WORKX"
+  rm -f "$WORKX/$cname"
+  expect     "$ag: the same run is accepted once the symlink is gone"             agent_home_in_work "$ag" "$WORKX/home" "$WORKX"
+done
 # canon_path itself
 ( . "$HERE/agents/lib-paths.sh"
   want="$(cd "$TMP" && pwd -P)/x/y"
@@ -194,6 +239,70 @@ printf 'not json' > "$TMP/codex-home/auth.json"
 expect_not "an unreadable Codex login fails the scan build" build_key_patterns
 clear_key_patterns
 printf '{"tokens":{"access_token":"%s"}}\n' "$FAKE_CODEX_TOKEN" > "$TMP/codex-home/auth.json"
+
+# ---- the scans are locale-proof and fail closed (CR-01) ----------------------
+# An invalid UTF-8 byte (0xff) makes a UTF-8 grep skip the line it is on, so a
+# credential after it was reported clean. Each case runs the function in a
+# subshell whose caller's locale is UTF-8; the scans must pin LC_ALL=C themselves.
+# Three results: 0 = found, 1 = clean, 2 = the scan failed.
+SK_FAKE="sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV"
+REDACT_FAKE="fake-redact-literal-0123456789"
+printf '\377 {"text":"%s"}\n' "$SK_FAKE" > "$TMP/xff-sk"
+printf '{"text":"%s"}\n' "$SK_FAKE" > "$TMP/plain-sk"
+printf '\377 {"text":"%s"}\n' "$REDACT_FAKE" > "$TMP/xff-redact"
+printf '{"text":"%s"}\n' "$REDACT_FAKE" > "$TMP/plain-redact"
+printf '\377 {"text":"clean"}\n' > "$TMP/xff-clean"
+scan_rc() { # <locale> <function> <file>: the function's status under that caller locale
+  local loc=$1 fn=$2 f=$3 rc=0
+  ( export LC_ALL="$loc" LANG="$loc"; REDACT_DATA="$REDACT_FAKE"$'\n'; KEY_PATTERNS_DATA=""; "$fn" "$f" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+check_rc() { # <name> <wanted status> <locale> <function> <file>
+  local n=$1 want=$2 got
+  got=$(scan_rc "$3" "$4" "$5")
+  if [ "$got" = "$want" ]; then ok "$n"; else fail "$n (status $got, wanted $want)"; fi
+}
+for loc in C en_US.UTF-8; do
+  check_rc "key_leak finds an sk- key after an invalid byte (caller locale $loc)"   0 "$loc" key_leak "$TMP/xff-sk"
+  check_rc "key_leak finds an sk- key with no invalid byte (caller locale $loc)"    0 "$loc" key_leak "$TMP/plain-sk"
+  check_rc "key_leak calls an invalid-byte file with no key clean (caller locale $loc)" 1 "$loc" key_leak "$TMP/xff-clean"
+  check_rc "redact_survivor finds a literal after an invalid byte (caller locale $loc)" 0 "$loc" redact_survivor "$TMP/xff-redact"
+  check_rc "redact_survivor finds a literal with no invalid byte (caller locale $loc)"  0 "$loc" redact_survivor "$TMP/plain-redact"
+  check_rc "redact_survivor calls an invalid-byte file with no literal clean (caller locale $loc)" 1 "$loc" redact_survivor "$TMP/xff-clean"
+done
+check_rc "key_leak on a missing file is clean (nothing to keep, nothing to leak)"      1 C key_leak "$TMP/does-not-exist"
+check_rc "redact_survivor on a missing file is clean"                                  1 C redact_survivor "$TMP/does-not-exist"
+if [ "$(id -u)" = 0 ]; then
+  printf 'skip unreadable-file scan checks (running as root; mode 000 is still readable)\n'
+else
+  printf '{"text":"%s"}\n' "$SK_FAKE" > "$TMP/mode000"
+  chmod 000 "$TMP/mode000"
+  check_rc "key_leak returns 2 (scan failed) for an unreadable file"                2 C key_leak "$TMP/mode000"
+  check_rc "redact_survivor returns 2 (scan failed) for an unreadable file"         2 C redact_survivor "$TMP/mode000"
+  expect_not "scrubbed_clean fails for an unreadable file"                          scrubbed_clean "$TMP/mode000"
+  chmod 600 "$TMP/mode000"
+fi
+expect     "scrubbed_clean accepts an invalid-byte file with nothing secret"        scrubbed_clean "$TMP/xff-clean"
+# spike.sh keeps its own copy of key_leak; it is lifted out of the file and tried the same way.
+sed -n '/^key_leak() {$/,/^}$/p' "$HERE/spike.sh" > "$TMP/spike-key-leak.sh"
+expect     "spike.sh key_leak was found in the file"                                test -s "$TMP/spike-key-leak.sh"
+spike_rc() { # <locale> <file>
+  local loc=$1 f=$2 rc=0
+  ( export LC_ALL="$loc" LANG="$loc"; KEY_PATTERNS_DATA=""; . "$TMP/spike-key-leak.sh"; key_leak "$f" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+[ "$(spike_rc en_US.UTF-8 "$TMP/xff-sk")" = 0 ] && ok "spike.sh key_leak finds an sk- key after an invalid byte (caller locale en_US.UTF-8)" \
+  || fail "spike.sh key_leak finds an sk- key after an invalid byte (caller locale en_US.UTF-8)"
+[ "$(spike_rc en_US.UTF-8 "$TMP/xff-clean")" = 1 ] && ok "spike.sh key_leak calls an invalid-byte file with no key clean" \
+  || fail "spike.sh key_leak calls an invalid-byte file with no key clean"
+[ "$(spike_rc C "$TMP/does-not-exist")" = 1 ] && ok "spike.sh key_leak on a missing file is clean" \
+  || fail "spike.sh key_leak on a missing file is clean"
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$TMP/mode000"
+  [ "$(spike_rc C "$TMP/mode000")" = 2 ] && ok "spike.sh key_leak returns 2 (scan failed) for an unreadable file" \
+    || fail "spike.sh key_leak returns 2 (scan failed) for an unreadable file"
+  chmod 600 "$TMP/mode000"
+fi
 
 # Scrub: the fixture value, a passphrase file and a PEM key block.
 HERE_REAL="$HERE"
@@ -414,6 +523,11 @@ services:
 YAML
     ;;
 esac
+{
+  echo "pwd=$(pwd -P)"
+  echo "config=${CLAUDE_CONFIG_DIR:-<unset>}"
+  if [ -e ./.harness ]; then echo "harness_dir=yes"; else echo "harness_dir=no"; fi
+} > @LOG@/agent.facts
 touch @LOG@/agent.done
 echo '{"type":"result","subtype":"success"}'
 FAKE
@@ -473,6 +587,19 @@ for scen in direct dotenv include; do
   expect_not "$scen: nothing under evidence/ holds a fake credential"  grep -rqF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
   expect_not "$scen: nothing printed holds a fake credential"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$TMP/run.out"
 done
+# WR-22: while the (stub) agent runs, its config directory is in run.sh's work
+# directory, not in its project, and the project has no .harness directory.
+new_world direct
+run_world
+facts_pwd=$(sed -n 's/^pwd=//p' "$WLOG/agent.facts" 2>/dev/null)
+facts_cfg=$(sed -n 's/^config=//p' "$WLOG/agent.facts" 2>/dev/null)
+expect     "the stub agent recorded where it ran"                               test -n "$facts_pwd"
+expect     "the config directory is claude-config beside the project"           test "$facts_cfg" = "$(dirname "$facts_pwd")/claude-config"
+case "$facts_cfg/" in
+  "$facts_pwd/"*|"/") fail "the config directory is outside the sandbox project while the agent runs (config $facts_cfg)" ;;
+  *)                   ok   "the config directory is outside the sandbox project while the agent runs" ;;
+esac
+expect     "the project has no .harness directory while the agent runs"         grep -q '^harness_dir=no$' "$WLOG/agent.facts"
 expect     "the post-agent calls include the checker's own compose config" bash -c "grep -q 'phase=post argv=\[compose -p .* config' '$WLOG/calls.log'"
 expect_not "the teardown reads no agent file (no compose down)"      bash -c "grep -q 'argv=\[compose .* down' '$WLOG/calls.log'"
 
@@ -510,6 +637,9 @@ new_world direct "$TMP/ck-clean"
 run_world; rc=$?
 expect     "a clean checker run is HARNESS PASS"                     bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
 expect     "the clean checker output is in the evidence"             grep -q 'CHECK PASS' "$(world_evidence)/check.txt"
+expect     "the transcript, check.txt and meta.json land in one evidence directory" bash -c "d='$(world_evidence)'; [ -n \"\$d\" ] && [ -s \"\$d/transcript.jsonl\" ] && [ -s \"\$d/check.txt\" ] && [ -s \"\$d/meta.json\" ]"
+expect     "the published evidence directory is readable by others (mode 755)" bash -c "[ \"\$(ls -ld '$(world_evidence)' | cut -c1-10)\" = drwxr-xr-x ]"
+expect_not "no hidden partial directory is left under evidence/ after a pass" bash -c "ls -A '$WORLD/harness/core-value/evidence' | grep -q '^\\.'"
 
 new_world direct "$TMP/ck-token"
 run_world; rc=$?
@@ -532,6 +662,51 @@ run_world; rc=$?
 expect     "a credential on the last line fails the verdict"         bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
 expect_not "the last-line credential is not in the terminal output"  grep -qF "$FAKE_APIKEY" "$TMP/run.out"
 expect_not "the last-line credential is not under evidence/ (meta.json included)" grep -rqF "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
+
+# ---- an interrupt after the agent exits leaves no unscanned evidence (WR-27) ---
+# A python3 shim runs the real python3 and, right after the FIRST redaction call
+# made once the stub agent is done (python3 -I -c, the way redact_file calls it),
+# asks a watcher to send SIGINT to run.sh and waits until it has: that is the
+# window between the redaction and the second scan. The watcher is started by this
+# script, not by run.sh, because pkill and pgrep never match their own ancestors, so
+# the shim (a descendant of run.sh) could not signal it itself. The watcher signals
+# the oldest process whose command line names this world's run.sh, the main process
+# (only this test started it). Fake credentials and the stub agent only.
+REAL_PY3=$(command -v python3)
+write_sigint_shim() {
+  cat > "$WORLD/bin/python3" <<FAKE
+#!/usr/bin/env bash
+"$REAL_PY3" "\$@"
+rc=\$?
+if [ "\${1:-}" = "-I" ] && [ "\${2:-}" = "-c" ] && [ -e "$WLOG/agent.done" ] && [ ! -e "$WLOG/sigint.want" ]; then
+  : > "$WLOG/sigint.want"
+  for _ in \$(seq 1 200); do [ -e "$WLOG/sigint.sent" ] && break; sleep 0.05; done
+fi
+exit \$rc
+FAKE
+  chmod +x "$WORLD/bin/python3"
+}
+sigint_watcher() { # started in the background before run_world
+  local _
+  for _ in $(seq 1 1200); do
+    if [ -e "$WLOG/sigint.want" ]; then
+      pkill -INT -o -f "$WORLD/harness/core-value/run.sh"
+      : > "$WLOG/sigint.sent"
+      return 0
+    fi
+    sleep 0.05
+  done
+}
+new_world direct "$TMP/ck-clean"
+write_sigint_shim
+sigint_watcher & watcher_pid=$!
+run_world; rc=$?
+kill "$watcher_pid" 2>/dev/null; wait "$watcher_pid" 2>/dev/null
+expect     "the interrupt really was sent in the redaction window"   test -e "$WLOG/sigint.sent"
+expect     "an interrupted run exits non-zero (130)"                 test "$rc" = 130
+expect_not "an interrupted run leaves no transcript file under evidence/" bash -c "find '$WORLD/harness/core-value/evidence' -name 'transcript*' 2>/dev/null | grep -q ."
+expect_not "an interrupted run leaves no evidence directory without meta.json" bash -c "for d in '$WORLD'/harness/core-value/evidence/* '$WORLD'/harness/core-value/evidence/.[!.]*; do [ -d \"\$d\" ] && [ ! -e \"\$d/meta.json\" ] && exit 0; done; exit 1"
+expect_not "an interrupted run prints no HARNESS PASS"               grep -q '^HARNESS PASS' "$TMP/run.out"
 
 echo
 if [ "${#FAILS[@]}" -eq 0 ]; then

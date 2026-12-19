@@ -121,3 +121,38 @@ agent_home_check() {
   done
   AGENT_HOME_CANON=$canon
 }
+
+# work_dir_path <name>: print the path of directory <name> directly under run.sh's
+# own work directory, for the agent configuration directories (CODEX_HOME,
+# CLAUDE_CONFIG_DIR). They must not sit inside the project: the project is the
+# Docker build context, and a `COPY . .` in a Dockerfile the agent wrote would send
+# a copy of auth.json or the agent's settings to the daemon. It prints a path only
+# when GAIA_HARNESS_WORK_DIR passes the rules agent_home_check applies for its
+# exemption (a canonical gaia-harness-run.* directory that holds the sandbox and
+# does not contain the user's HOME); otherwise it prints nothing and the caller
+# keeps its own location (the spike, manual use). It dies when the path already
+# exists as a symlink or as something other than a directory, or when it overlaps
+# the repository or a protected agent configuration directory. Needs the same
+# variables as agent_home_check (die, REPO_ROOT, HOME_REAL, SANDBOX, PROTECTED_DIRS).
+work_dir_path() {
+  local name="$1" work p q
+  [ -n "${GAIA_HARNESS_WORK_DIR:-}" ] || return 0
+  work=$(canon_path "$GAIA_HARNESS_WORK_DIR" 2>/dev/null) || return 0
+  case "${work##*/}" in gaia-harness-run.*) ;; *) return 0 ;; esac
+  path_inside "$SANDBOX" "$work" && ! path_inside "$HOME_REAL" "$work" || return 0
+  p="$work/$name"
+  if [ -L "$p" ]; then die "refusing $p: it is a symlink"; fi
+  if [ -e "$p" ] && [ ! -d "$p" ]; then die "refusing $p: it exists and is not a directory"; fi
+  if paths_overlap "$p" "$REPO_ROOT"; then die "refusing $p: it overlaps the repository"; fi
+  for q in ${PROTECTED_DIRS[@]+"${PROTECTED_DIRS[@]}"}; do
+    if paths_overlap "$p" "$q"; then die "refusing $p: it overlaps the user's agent configuration"; fi
+  done
+  printf '%s' "$p"
+}
+
+# check_work_dir_made <dir>: after mkdir, confirm <dir> is still a real directory
+# whose canonical path is itself (a symlink swapped in between is refused).
+check_work_dir_made() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$1" ] \
+    || die "refusing $1: it is not a plain directory in the work directory"
+}

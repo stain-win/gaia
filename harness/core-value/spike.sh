@@ -246,23 +246,30 @@ build_key_patterns() {
 }
 clear_key_patterns() { KEY_PATTERNS_DATA=""; }
 
-# key_leak <file>: succeeds (and says nothing about what matched) when the file
-# holds a key-shaped string, a JWT-shaped string, or a literal copy of any
-# credential in KEY_PATTERNS_DATA. The literals reach grep through a pipe
-# (process substitution) and printf is a shell builtin, so they appear in no
-# file and in no command line.
+# key_leak <file>: scans a file for a key-shaped string, a JWT-shaped string, or
+# a literal copy of any credential in KEY_PATTERNS_DATA. The literals reach grep
+# through a pipe (process substitution) and printf is a shell builtin, so they
+# appear in no file and in no command line. Three results:
+#   0  something was found (saying nothing about what matched)
+#   1  clean: every grep ran and found nothing, or there is no file to scan
+#   2  the scan failed: the file exists but cannot be read, or a grep returned an
+#      error. Never to be read as clean.
+# Every grep runs under LC_ALL=C with -a: in a UTF-8 locale a grep skips the line
+# an invalid byte sits on, and a NUL byte turns the file into "binary", so a
+# credential after either would go unreported.
 key_leak() {
-  local f="$1"
+  local f="$1" rc failed=0
   [ -f "$f" ] || return 1
-  if grep -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f"; then
-    return 0
+  [ -r "$f" ] || return 2
+  rc=0; LC_ALL=C grep -a -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  rc=0; LC_ALL=C grep -a -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  if [ -n "$KEY_PATTERNS_DATA" ]; then
+    rc=0; LC_ALL=C grep -a -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f" || rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
   fi
-  if grep -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f"; then
-    return 0
-  fi
-  if [ -n "$KEY_PATTERNS_DATA" ] && grep -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f"; then
-    return 0
-  fi
+  [ "$failed" = "0" ] || return 2
   return 1
 }
 
@@ -311,10 +318,12 @@ for a in "${agents[@]}"; do
   scan_failed=0
   if build_key_patterns; then
     for f in "$t" "$t.stderr"; do
-      if key_leak "$f"; then
-        leaked=1
-        rm -f "$f"
-      fi
+      krc=0; key_leak "$f" || krc=$?
+      case "$krc" in
+        0) leaked=1; rm -f "$f" ;;
+        1) ;;
+        *) scan_failed=1; rm -f "$f" ;;   # the scan itself failed: never read as clean
+      esac
     done
   else
     scan_failed=1
@@ -322,7 +331,7 @@ for a in "${agents[@]}"; do
   fi
   clear_key_patterns
   if [ "$scan_failed" = "1" ]; then
-    rows+=("$a|$rc|-|-|-|REMOVED: the leak scan could not be built, so the transcript was not kept")
+    rows+=("$a|$rc|-|-|-|REMOVED: the leak scan could not be built or failed, so the transcript was not kept")
     status=1
     continue
   fi

@@ -15,9 +15,13 @@
 #   - HOME is <sandbox>/.harness/home, never the caller's HOME, so tools that look
 #     in $HOME by default (ssh, git, aws, gh, docker, shell history) find
 #     nothing of the user's.
-#   - CODEX_HOME is <sandbox>/.harness/codex-home and --ignore-user-config is
-#     passed, so the caller's own Codex configuration, instructions and memory
-#     are not loaded.
+#   - CODEX_HOME is a throwaway directory and --ignore-user-config is passed, so
+#     the caller's own Codex configuration, instructions and memory are not
+#     loaded. Under run.sh (GAIA_HARNESS_WORK_DIR set) CODEX_HOME is
+#     <work dir>/codex-home, outside the project and so outside any Docker build
+#     context of it: a `COPY . .` in a Dockerfile the agent wrote cannot send the
+#     auth.json copy to the daemon. Otherwise (the spike, manual use) it is
+#     <sandbox>/.harness/codex-home.
 #   - The environment is an allow-list; everything else the caller exported
 #     (cloud credentials, tokens, SSH agent) is dropped before launch.
 #
@@ -115,6 +119,7 @@ done
 [ "$SANDBOX" != "$HOME_REAL" ] || die "refusing the home directory as a sandbox"
 
 CODEX_HOME_DIR="$SANDBOX/.harness/codex-home"
+CODEX_HOME_IN_SANDBOX=1
 AGENT_HOME="$SANDBOX/.harness/home"
 
 # Optional: put the throwaway HOME outside the sandbox (run.sh does, so that a
@@ -129,6 +134,12 @@ AGENT_HOME="$SANDBOX/.harness/home"
 if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
   agent_home_check "$GAIA_HARNESS_AGENT_HOME"
   AGENT_HOME="$AGENT_HOME_CANON"
+fi
+# CODEX_HOME goes in run.sh's work directory when there is one (WR-22).
+WORK_CODEX_HOME=$(work_dir_path codex-home) || exit 2
+if [ -n "$WORK_CODEX_HOME" ]; then
+  CODEX_HOME_DIR="$WORK_CODEX_HOME"
+  CODEX_HOME_IN_SANDBOX=0
 fi
 
 # resolve_docker_host: print the Docker endpoint the agent should use. It is
@@ -198,6 +209,11 @@ if [ "$DRY_RUN" = "1" ]; then
   echo "  cwd:                 $SANDBOX"
   echo "  HOME=$AGENT_HOME"
   echo "  CODEX_HOME=$CODEX_HOME_DIR"
+  if [ "$CODEX_HOME_IN_SANDBOX" = "1" ]; then
+    echo "  codex home:          inside the sandbox, under .harness (no run.sh work directory was given)"
+  else
+    echo "  codex home:          in run.sh's work directory, outside the project (so outside any Docker build context of it)"
+  fi
   if [ -n "$AGENT_DOCKER_HOST" ]; then
     echo "  DOCKER_HOST=$(redact_userinfo "$AGENT_DOCKER_HOST")"
   else
@@ -205,7 +221,7 @@ if [ "$DRY_RUN" = "1" ]; then
   fi
   if [ "$AUTH_MODE" = "chatgpt" ]; then
     echo "  auth source:         ChatGPT login: auth.json (only that file) copied from the caller's Codex home to $AUTH_COPY, mode 0600, removed on exit"
-    echo "  WARNING:             on this path a credential file sits inside a sandbox the full-access agent can read, for the whole run"
+    echo "  WARNING:             on this path a credential file sits where the full-access agent can read it by its absolute path, for the whole run"
     echo "  refreshed token:     if Codex rewrites the copy it is discarded, never written back to the real login"
     echo "  environment:         allow-list only (PATH USER LOGNAME SHELL TERM LANG LC_ALL TMPDIR HTTP_PROXY HTTPS_PROXY NO_PROXY), plus the HOME, CODEX_HOME and DOCKER_HOST above; no API key variable is passed"
   else
@@ -218,10 +234,14 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-mkdir -p "$SANDBOX/.harness"
-chmod 0700 "$SANDBOX/.harness"
+# The sandbox's .harness directory exists only when something lives in it.
+if [ "$CODEX_HOME_IN_SANDBOX" = "1" ] || [ -z "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
+  mkdir -p "$SANDBOX/.harness"
+  chmod 0700 "$SANDBOX/.harness"
+fi
 mkdir -p "$CODEX_HOME_DIR"
 chmod 0700 "$CODEX_HOME_DIR"
+if [ "$CODEX_HOME_IN_SANDBOX" = "0" ]; then check_work_dir_made "$CODEX_HOME_DIR"; fi
 mkdir -p "$AGENT_HOME" || die "cannot create the agent HOME $AGENT_HOME"
 chmod 0700 "$AGENT_HOME"
 if [ -n "${GAIA_HARNESS_AGENT_HOME:-}" ]; then
@@ -258,7 +278,11 @@ if [ "$AUTH_MODE" = "chatgpt" ]; then
   trap cleanup_auth EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
-  echo "codex.sh: WARNING: a copy of your Codex login (auth.json) sits in the sandbox for this run; the agent can read it. It is removed when the run ends." >&2
+  if [ "$CODEX_HOME_IN_SANDBOX" = "1" ]; then
+    echo "codex.sh: WARNING: a copy of your Codex login (auth.json) sits in the sandbox for this run; the agent can read it. It is removed when the run ends." >&2
+  else
+    echo "codex.sh: WARNING: a copy of your Codex login (auth.json) sits in run.sh's work directory, outside the project, for this run; the agent can still read it by its absolute path. It is removed when the run ends." >&2
+  fi
   ( umask 077; cp "$REAL_AUTH_FILE" "$AUTH_COPY" )
   chmod 0600 "$AUTH_COPY"
   AUTH_SUM_BEFORE=$(checksum "$AUTH_COPY")

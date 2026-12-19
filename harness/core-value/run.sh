@@ -175,15 +175,29 @@ build_key_patterns() {
   return 0
 }
 
-# key_leak <file>: succeed (saying nothing about what matched) when the file
-# holds a key-shaped string, a JWT-shaped string, or a literal copy of a
-# credential in KEY_PATTERNS_DATA. The literals reach grep through a pipe.
+# key_leak <file>: scan a file for a key-shaped string, a JWT-shaped string, or
+# a literal copy of a credential in KEY_PATTERNS_DATA. The literals reach grep
+# through a pipe. Three results:
+#   0  something was found (saying nothing about what matched)
+#   1  clean: every grep ran and found nothing, or there is no file to scan
+#   2  the scan failed: the file exists but cannot be read, or a grep returned an
+#      error. Never to be read as clean.
+# Every grep runs under LC_ALL=C with -a: in a UTF-8 locale a grep skips the line
+# an invalid byte sits on, and a NUL byte turns the file into "binary", so a
+# credential after either would go unreported.
 key_leak() {
-  local f="$1"
+  local f="$1" rc failed=0
   [ -f "$f" ] || return 1
-  if grep -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f"; then return 0; fi
-  if grep -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f"; then return 0; fi
-  if [ -n "$KEY_PATTERNS_DATA" ] && grep -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f"; then return 0; fi
+  [ -r "$f" ] || return 2
+  rc=0; LC_ALL=C grep -a -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  rc=0; LC_ALL=C grep -a -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  if [ -n "$KEY_PATTERNS_DATA" ]; then
+    rc=0; LC_ALL=C grep -a -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f" || rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  fi
+  [ "$failed" = "0" ] || return 2
   return 1
 }
 
@@ -215,7 +229,7 @@ auth_description() {
     codex)
       if [ -n "${CODEX_API_KEY:-}" ]; then echo "Codex API key (CODEX_API_KEY)"
       elif [ -n "${OPENAI_API_KEY:-}" ]; then echo "Codex API key (OPENAI_API_KEY)"
-      else echo "ChatGPT login (a copy of auth.json sits in the sandbox for the run; the agent can read it)"; fi ;;
+      else echo "ChatGPT login (a copy of auth.json sits in the run's work directory, outside the project, for the run; the agent can read it)"; fi ;;
   esac
 }
 
@@ -299,24 +313,35 @@ print(n)
 ' "$1" "$2" 3< <(printf '%s' "$REDACT_DATA")
 }
 
-# redact_survivor <file>: succeed when a redact literal or a PEM key body is
-# still present (the scrub did not hold).
+# redact_survivor <file>: look for a redact literal or a PEM key body that is
+# still present (the scrub did not hold). Same three results and the same
+# LC_ALL=C -a rule as key_leak: 0 = one survived, 1 = clean (or no file), 2 = the
+# scan failed.
 redact_survivor() {
-  local f="$1"
+  local f="$1" rc failed=0
   [ -f "$f" ] || return 1
-  if [ -n "$REDACT_DATA" ] && grep -F -q -f <(printf '%s' "$REDACT_DATA") "$f"; then return 0; fi
-  if grep -E -q -e '-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\\ ]{16,}' "$f"; then return 0; fi
+  [ -r "$f" ] || return 2
+  if [ -n "$REDACT_DATA" ]; then
+    rc=0; LC_ALL=C grep -a -F -q -f <(printf '%s' "$REDACT_DATA") "$f" || rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  fi
+  rc=0; LC_ALL=C grep -a -E -q -e '-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\\ ]{16,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  [ "$failed" = "0" ] || return 2
   return 1
 }
 
 # scrubbed_clean <file>: succeed only when nothing secret is left in a scrubbed
 # file: no redact literal, no PEM key body, no credential-shaped string and no
-# literal credential. Fails closed when the credential patterns cannot be built.
+# literal credential. Fails closed when the credential patterns cannot be built
+# and when either scan fails (status 2); only status 1 from both counts as clean.
 scrubbed_clean() {
-  local f="$1" ok=1
-  if redact_survivor "$f"; then ok=0; fi
+  local f="$1" ok=1 rc
+  rc=0; redact_survivor "$f" || rc=$?
+  [ "$rc" = "1" ] || ok=0
   if build_key_patterns; then
-    if key_leak "$f"; then ok=0; fi
+    rc=0; key_leak "$f" || rc=$?
+    [ "$rc" = "1" ] || ok=0
   else
     ok=0
   fi
@@ -340,7 +365,7 @@ evidence_check_output() {
   if ! redact_file "$raw" "$dest" >/dev/null 2>&1; then
     why="the scrub failed"
   elif ! scrubbed_clean "$dest"; then
-    why="a secret was found in it, or the leak scan could not be built"
+    why="a secret was found in it, or the leak scan could not be built or failed"
   fi
   if [ -n "$why" ]; then
     printf '[checker output withheld: %s]\n' "$why" > "$dest"
@@ -525,6 +550,13 @@ cleanup() {
     COMPOSE_PROJECT_NAME="$DOCS_COMPOSE_PROJECT" DOCS_PORT="$DOCS_PORT" \
       make -C "$REPO_ROOT" docs-down >/dev/null 2>&1 || err "warning: could not stop the docs container (project $DOCS_COMPOSE_PROJECT)"
   fi
+  # An interrupt while the staged evidence is being copied leaves a hidden partial
+  # directory under evidence/; remove that one directory, never any other.
+  if [ -n "${PARTIAL_EVID:-}" ] && [ -d "$PARTIAL_EVID" ]; then
+    case "$PARTIAL_EVID" in
+      "$EVIDENCE_ROOT"/.partial.*) rm -rf "$PARTIAL_EVID" 2>/dev/null || err "warning: could not remove the partial evidence directory $PARTIAL_EVID" ;;
+    esac
+  fi
   if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
     if [ "${KEEP:-0}" = "1" ]; then
       err "kept the sandbox (it holds the raw, unscrubbed transcript and the agent's files): $WORK"
@@ -551,6 +583,7 @@ main() {
   WORK=""
   PNAME=""
   PROJECT=""
+  PARTIAL_EVID=""
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -732,13 +765,15 @@ main() {
   log "$AGENT exited with $agent_rc"
 
   # ---- credential leak scan: patterns exist only now that the agent has exited ----
-  local leaked=0 scan_failed=0 f
+  local leaked=0 scan_failed=0 f krc
   if build_key_patterns; then
     for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
-      if key_leak "$f"; then
-        leaked=1
-        rm -f "$f"
-      fi
+      krc=0; key_leak "$f" || krc=$?
+      case "$krc" in
+        0) leaked=1; rm -f "$f" ;;
+        1) ;;
+        *) scan_failed=1; rm -f "$f" ;;   # the scan itself failed: never read as clean
+      esac
     done
   else
     scan_failed=1
@@ -757,38 +792,39 @@ main() {
   check_rc=0
   scrub_run bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
 
-  # ---- scrub and write the evidence (D-13) ----
-  local day evid n scrub_state check_state redacted=0
-  day=$(date -u +%Y-%m-%d)
-  evid="$EVIDENCE_ROOT/${day}-${AGENT}"
-  n=2
-  while [ -e "$evid" ]; do evid="$EVIDENCE_ROOT/${day}-${AGENT}-${n}"; n=$((n + 1)); done
-  mkdir -p "$evid"
+  # ---- scrub and stage the evidence (D-13, WR-27) ----
+  # Every evidence file is built, redacted and scanned in a staging directory under
+  # the work directory. Nothing reaches evidence/ until all of them passed; they are
+  # then published by one rename, so an interrupt leaves either a complete, scanned
+  # evidence directory or none.
+  local day evid n scrub_state check_state redacted=0 stage="$WORK/evidence-staging" pub
+  mkdir -p "$stage"
+  chmod 0700 "$stage"
   collect_redact_literals "$PROJECT" "$AGENT_HOME"
   scrub_state=kept
   if [ "$scan_failed" = "1" ]; then
-    scrub_state="removed: the leak scan could not be built"
+    scrub_state="removed: the leak scan could not be built or failed"
   elif [ "$leaked" = "1" ]; then
     scrub_state="removed: a credential-shaped string was in the transcript"
   else
     for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
       [ -s "$f" ] || continue
       case "$f" in
-        *.stderr) out="$evid/transcript.stderr" ;;
-        *) out="$evid/transcript.jsonl" ;;
+        *.stderr) out="$stage/transcript.stderr" ;;
+        *) out="$stage/transcript.jsonl" ;;
       esac
       c=$(redact_file "$f" "$out") || { rm -f "$out"; scrub_state="removed: the scrub failed"; break; }
       redacted=$((redacted + c))
       if ! scrubbed_clean "$out"; then
-        rm -f "$evid/transcript.jsonl" "$evid/transcript.stderr"
+        rm -f "$stage/transcript.jsonl" "$stage/transcript.stderr"
         scrub_state="removed: a secret survived the scrub"
         break
       fi
     done
   fi
   check_state=kept
-  evidence_check_output "$CHECK_OUT" "$evid/check.txt" || check_state=withheld
-  [ -s "$evid/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
+  evidence_check_output "$CHECK_OUT" "$stage/check.txt" || check_state=withheld
+  [ -s "$stage/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
   END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   # ---- verdict ----
@@ -798,13 +834,13 @@ main() {
   # from the raw output: it reaches the terminal and meta.json.
   if [ "$check_rc" != "0" ]; then
     if [ "$check_state" = "kept" ]; then
-      reason="${reason:+$reason; }$(tail -n 1 "$evid/check.txt" 2>/dev/null || echo 'the checker did not pass')"
+      reason="${reason:+$reason; }$(tail -n 1 "$stage/check.txt" 2>/dev/null || echo 'the checker did not pass')"
     else
       reason="${reason:+$reason; }the checker did not pass"
     fi
   fi
   if [ "$check_state" != "kept" ]; then
-    reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built)"
+    reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built or failed)"
   fi
   case "$scrub_state" in
     removed:*) reason="${reason:+$reason; }transcript $scrub_state" ;;
@@ -832,17 +868,34 @@ main() {
       started:$started, agent_started:$agent_started, agent_ended:$agent_ended, ended:$ended,
       agent_exit:$agent_exit, check_exit:$check_exit,
       transcript:$transcript, redactions:$redactions,
-      verdict:$verdict, reason:$reason}' > "$evid/meta.json"
+      verdict:$verdict, reason:$reason}' > "$stage/meta.json"
   # meta.json is written from variables, some derived from the agent's project; it
   # gets the same scan as every other evidence file, failing closed.
-  if ! scrubbed_clean "$evid/meta.json"; then
+  if ! scrubbed_clean "$stage/meta.json"; then
     verdict=FAIL
-    reason="run metadata withheld (a secret was in it, or the leak scan could not be built)"
-    jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$evid/meta.json"
+    reason="run metadata withheld (a secret was in it, or the leak scan could not be built or failed)"
+    jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$stage/meta.json"
   fi
 
+  # ---- publish: copy into a hidden partial directory beside the final name (same
+  # filesystem), then one rename. The partial directory is what cleanup removes.
+  mkdir -p "$EVIDENCE_ROOT"
+  PARTIAL_EVID=$(mktemp -d "$EVIDENCE_ROOT/.partial.XXXXXX") \
+    || { log "HARNESS FAIL $AGENT: could not create a partial evidence directory under $EVIDENCE_ROOT"; exit 1; }
+  chmod 0755 "$PARTIAL_EVID"
+  for pub in transcript.jsonl transcript.stderr check.txt meta.json; do
+    [ ! -f "$stage/$pub" ] || cp "$stage/$pub" "$PARTIAL_EVID/$pub"
+  done
+  day=$(date -u +%Y-%m-%d)
+  evid="$EVIDENCE_ROOT/${day}-${AGENT}"
+  n=2
+  while [ -e "$evid" ]; do evid="$EVIDENCE_ROOT/${day}-${AGENT}-${n}"; n=$((n + 1)); done
+  mv "$PARTIAL_EVID" "$evid" \
+    || { log "HARNESS FAIL $AGENT: could not publish the evidence directory $evid"; exit 1; }
+  PARTIAL_EVID=""
+
   log "--- checker output ---"
-  cat "$evid/check.txt"
+  cat "$stage/check.txt"
   log "--- evidence: $evid ---"
   if [ "$verdict" = "PASS" ]; then
     log "HARNESS PASS $AGENT"
