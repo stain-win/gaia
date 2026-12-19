@@ -11,7 +11,10 @@
 # prints its name and the reason only; set ROLE_TESTS_VERBOSE=1 to also print
 # the playbook output (it carries no passphrase: the tasks are no_log).
 #
-# Cases P1-P5: the passphrase file (roles/gaia/tasks/passphrase.yml).
+# Cases P1-P11: the passphrase file (roles/gaia/tasks/passphrase.yml): P6-P8 an
+#   existing database without a usable file, P9 newline-only differences, P10 a
+#   stale file before the first run, P11 a directory or dangling link at the path.
+#   Owner enforcement is not tested: the tests run unprivileged and cannot chown.
 # Cases S1-S2: a symlink planted at the passphrase path is refused and its
 #   target is left alone (the play runs as root on a real host).
 # Cases G1-G10: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
@@ -288,6 +291,111 @@ elif [ -s "$DIR/passphrase" ]; then
 else
   pass P8
 fi
+
+# ---------------------------------------------------------------- P9-P11 ----
+
+# P9 database exists, the file holds the passphrase plus a trailing newline (or
+# CR LF), gaia_passphrase equals the passphrase: the daemon strips trailing CR
+# and LF (apps/gaia/daemon/passphrase.go), so the file unlocks the same
+# database. No mismatch warning, no restart, file unchanged (GO-07).
+p9_ok=1
+for p9_tail in lf crlf; do
+  new_dir "p9-$p9_tail"
+  : >"$DIR/gaia.db"
+  if [ "$p9_tail" = lf ]; then
+    printf '%s\n' "$pf_a" >"$DIR/passphrase"
+  else
+    printf '%s\r\n' "$pf_a" >"$DIR/passphrase"
+  fi
+  chmod 0600 "$DIR/passphrase"
+  p9_sha=$(sha256_of "$DIR/passphrase")
+  write_vars "$pf_a"
+  run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+  if [ "$RC" -ne 0 ]; then
+    fail P9 "playbook exited $RC ($p9_tail)"
+    p9_ok=0
+  elif grep -qF "$WARNING_PHRASE" <<<"$OUT"; then
+    fail P9 "a mismatch warning was printed for a file that differs only by a trailing newline ($p9_tail)"
+    p9_ok=0
+  elif [ -f "$DIR/restart-marker" ]; then
+    fail P9 "a restart was queued ($p9_tail)"
+    p9_ok=0
+  elif [ "$(sha256_of "$DIR/passphrase")" != "$p9_sha" ]; then
+    fail P9 "the passphrase file content changed ($p9_tail)"
+    p9_ok=0
+  elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+    fail P9 "the output carries a passphrase ($p9_tail)"
+    p9_ok=0
+  fi
+done
+[ "$p9_ok" = 1 ] && pass P9
+
+# P9b guard against over-tolerance: a file that differs by more than a trailing
+# newline still warns.
+new_dir p9b
+: >"$DIR/gaia.db"
+printf '%s\n' "$pf_a" >"$DIR/passphrase"
+chmod 0600 "$DIR/passphrase"
+write_vars "$pf_b"
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+if [ "$RC" -ne 0 ]; then
+  fail P9b "playbook exited $RC"
+elif ! grep -qF "$WARNING_PHRASE" <<<"$OUT"; then
+  fail P9b "no mismatch warning for a different passphrase"
+else
+  pass P9b
+fi
+
+# P10 no database yet, a stale file with another value (what a failed first
+# init leaves behind), gaia_passphrase B: the file is replaced with B.
+new_dir p10
+printf '%s' "$pf_a" >"$DIR/passphrase"
+chmod 0600 "$DIR/passphrase"
+write_vars "$pf_b"
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+if [ "$RC" -ne 0 ]; then
+  fail P10 "playbook exited $RC"
+elif [ "$(sha256_of "$DIR/passphrase")" != "$(sha256_str "$pf_b")" ]; then
+  fail P10 "the stale file was not replaced before the database exists"
+elif [ ! -f "$DIR/restart-marker" ]; then
+  fail P10 "no restart was queued for the replaced file"
+elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+  fail P10 "the output carries a passphrase"
+else
+  pass P10
+fi
+
+# P11 a directory, and a dangling symlink, at the passphrase path: the play
+# fails with the guard's message and leaves the path as it was.
+p11_ok=1
+for p11_kind in directory dangling; do
+  new_dir "p11-$p11_kind"
+  : >"$DIR/gaia.db"
+  if [ "$p11_kind" = directory ]; then
+    mkdir "$DIR/passphrase"
+  else
+    ln -s "$DIR/does-not-exist" "$DIR/passphrase"
+  fi
+  write_vars "$pf_b"
+  run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+  if [ "$RC" -eq 0 ]; then
+    fail P11 "the play accepted a $p11_kind at the passphrase path"
+    p11_ok=0
+  elif ! grep -qF 'is not a regular file' <<<"$OUT"; then
+    fail P11 "the play failed with a $p11_kind, but not with the guard's message"
+    p11_ok=0
+  elif [ "$p11_kind" = directory ] && { [ ! -d "$DIR/passphrase" ] || [ -L "$DIR/passphrase" ]; }; then
+    fail P11 "the directory at the passphrase path was replaced"
+    p11_ok=0
+  elif [ "$p11_kind" = dangling ] && { [ ! -L "$DIR/passphrase" ] || [ -e "$DIR/does-not-exist" ]; }; then
+    fail P11 "the dangling link was replaced, or its target was created"
+    p11_ok=0
+  elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+    fail P11 "the output carries a passphrase ($p11_kind)"
+    p11_ok=0
+  fi
+done
+[ "$p11_ok" = 1 ] && pass P11
 
 # ---------------------------------------------------------------- S1-S2 ----
 
