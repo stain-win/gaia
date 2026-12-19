@@ -162,6 +162,10 @@ func runInit(_ *cobra.Command, _ []string) error {
 		}
 	} else {
 		fmt.Println(infoStyle.Render("Certificate generation skipped (--skip-certs flag)"))
+		// --skip-certs says init must not generate, not that nothing is there:
+		// report what the certs directory actually holds so the summary never
+		// recommends regenerating a CA that already exists (WR-17).
+		certState = certsOnDisk(cfg, true)
 	}
 
 	// Step 3: Initialize database
@@ -360,8 +364,9 @@ func handleCertificateSetup(cfg *config.Config) (certsState, error) {
 
 	if !generateCerts {
 		fmt.Println(warningStyle.Render("⚠ Certificates not generated"))
-		fmt.Println(infoStyle.Render("  You can generate them later with: gaia certs generate"))
-		return certsStateNone, nil
+		state := certsOnDisk(cfg, false)
+		fmt.Println(infoStyle.Render("  " + certsDeclineHint(state)))
+		return state, nil
 	}
 
 	// Generate certificates
@@ -432,13 +437,60 @@ func initializeDatabase(cfg *config.Config, passphrase string) error {
 type certsState int
 
 const (
-	// certsStateNone: no certificates were generated or reused (skipped, declined).
+	// certsStateNone: no certificates were generated or reused and no CA is on
+	// disk (the operator declined generation).
 	certsStateNone certsState = iota
 	// certsStateGenerated: a new CA, server and admin client certificate were generated.
 	certsStateGenerated
 	// certsStateReused: existing certificates were kept.
 	certsStateReused
+	// certsStateSkipped: --skip-certs was used and the certs directory holds no
+	// CA. Recommending `gaia certs generate` is safe in this state only.
+	certsStateSkipped
+	// certsStateCAOnly: a CA certificate or CA key is on disk but there is no
+	// server certificate. `gaia certs generate` would replace that CA and
+	// invalidate every client bundle issued from it, so the advice is
+	// `gaia certs create-server`.
+	certsStateCAOnly
 )
+
+// certsOnDisk reads the certs directory and returns the state init should
+// report. A CA certificate (cfg.TLS.CACert) or a CA key (ca.key, the name
+// certs.GenerateCA writes) counts as a CA; a CA plus a server certificate is
+// certsStateReused, a CA alone is certsStateCAOnly. With no CA on disk the
+// result is certsStateSkipped when init was run with --skip-certs, else
+// certsStateNone. It only stats the files and never reads their contents.
+func certsOnDisk(cfg *config.Config, skipped bool) certsState {
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(cfg.TLS.CertsDirectory, name))
+		return err == nil
+	}
+	hasCA := exists(cfg.TLS.CACert) || exists("ca.key")
+	switch {
+	case hasCA && exists(cfg.TLS.ServerCert) && exists(cfg.TLS.CACert):
+		return certsStateReused
+	case hasCA:
+		return certsStateCAOnly
+	case skipped:
+		return certsStateSkipped
+	default:
+		return certsStateNone
+	}
+}
+
+// certsDeclineHint is the follow-up line printed when certificate generation
+// was declined interactively. With a CA already on disk it never names
+// `gaia certs generate`, which would regenerate that CA.
+func certsDeclineHint(state certsState) string {
+	switch state {
+	case certsStateReused:
+		return "The existing certificates were left in place."
+	case certsStateCAOnly:
+		return "A CA already exists; add the server certificate with: gaia certs create-server"
+	default:
+		return "You can generate them later with: gaia certs generate"
+	}
+}
 
 // certsSummaryLines returns the plain-text lines of the certificate block of
 // the init success summary. The first line is the section heading. Reusing
@@ -463,6 +515,19 @@ func certsSummaryLines(state certsState, dir string) []string {
 		return []string{
 			"Certificates",
 			"  Status:   Reused existing certificates in " + dir,
+		}
+	case certsStateCAOnly:
+		return []string{
+			"Certificates",
+			"  Status: Found an existing CA in " + dir + " but no server certificate",
+			"  Run:    gaia certs create-server",
+			"  Do not regenerate the CA: that invalidates every issued client bundle.",
+		}
+	case certsStateSkipped:
+		return []string{
+			"Certificates",
+			"  Status: Skipped (--skip-certs); no CA found in " + dir,
+			"  Run:    gaia certs generate",
 		}
 	default:
 		return []string{
@@ -507,7 +572,7 @@ func printSuccessSummary(cfg *config.Config, certState certsState) {
 
 	// Certificates info
 	heading := successStyle
-	if certState == certsStateNone {
+	if certState != certsStateGenerated && certState != certsStateReused {
 		heading = warningStyle
 	}
 	for i, line := range certsSummaryLines(certState, cfg.TLS.CertsDirectory) {
