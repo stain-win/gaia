@@ -447,6 +447,12 @@ case "${1:-}" in
     # The helper container of the harness's own image: the table of the daemon's pid
     # namespace, hex-encoded, from procspec.py (the same processes `docker top` lists).
     [ -e "$S/helperfails" ] && exit 1
+    case "$*" in
+      *gaia-pid1-detail*)
+        # The PID-1 detail helper (recognised by its script text): PID 1's cmdline and cwd, from procspec.py.
+        [ -e "$S/pid1fail" ] && exit 1
+        python3 -I "$S.procspec.py" pid1 "$(cat "$S/procmode" 2>/dev/null || echo ok)" "$S"; exit $? ;;
+    esac
     python3 -I "$S.procspec.py" table "$(cat "$S/procmode" 2>/dev/null || echo ok)" "$S"; exit $? ;;
   top)
     [ -e "$S/topmode" ] || { python3 -I "$S.procspec.py" top "$(cat "$S/procmode" 2>/dev/null || echo ok)" "$S"; exit $?; }
@@ -489,6 +495,13 @@ case "${1:-}" in
         [ -e "$S/noconfigcmd" ] && exit 1
         if [ -e "$S/gaia-config.yaml" ]; then echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/gaia-config.yaml","source":"default","exists":true}]'
         else echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/gaia-config.yaml","source":"default","exists":false}]'; fi ;;
+      "-c "*" config paths --json")
+        # `gaia -c <path> config paths --json`: the config file the daemon was told to use. A file under
+        # cfgroot<path> exists; cfgdisagree reports another path than the one asked for.
+        [ -e "$S/noconfigcmd" ] && exit 1
+        if [ -e "$S/cfgdisagree" ]; then echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/other.yaml","source":"flag","exists":true}]'
+        elif [ -e "$S/cfgroot$2" ]; then printf '[{"id":"config_file","label":"Config file","path":"%s","source":"flag","exists":true}]\n' "$2"
+        else printf '[{"id":"config_file","label":"Config file","path":"%s","source":"flag","exists":false}]\n' "$2"; fi ;;
       "secrets export --format json") cat "$S/store.json" ;;
       "secrets import --overwrite "*)
         path=${4:-}
@@ -509,7 +522,12 @@ json.dump(store, open(sys.argv[1], "w"))' "$S/store.json" "$src" ;;
     esac ;;
   cp)
     shift
-    if [ "${2:-}" = "-" ]; then tar -cf - -C "$S" gaia-config.yaml; exit $?; fi
+    if [ "${2:-}" = "-" ]; then
+      # a path under cfgroot is that file; any other path is the default config of the state directory
+      cpath=${1#*:}
+      if [ -e "$S/cfgroot$cpath" ]; then tar -cf - -C "$(dirname "$S/cfgroot$cpath")" "$(basename "$cpath")"; exit $?; fi
+      tar -cf - -C "$S" gaia-config.yaml; exit $?
+    fi
     dest=${2#*:}
     cp "$1" "$S/cfs/$(basename "$dest")" ;;
 esac
@@ -521,8 +539,22 @@ kind, mode, state = sys.argv[1:4]
 G = "/usr/local/bin/gaia"; GR = "/usr/local/bin/gaia-real"; B = "/bin/busybox"
 D1, D2, D3 = "a" * 64, "b" * 64, "c" * 64
 PP = ["--passphrase-file", "/run/secrets/gaia_passphrase"]
-p1 = (1, G, 1, D1, ["gaia", "start"] + PP)
+# PID 1's argv by mode (known item b, GH-04); every other mode keeps the golden `gaia start`.
+P1 = {
+    "badflag": ["gaia", "--weird", "start"] + PP,
+    "badstartflag": ["gaia", "start", "--bogus", "x"] + PP,
+    "dirflag": ["gaia", "start", "--dir", "/x"] + PP,
+    "startpos": ["gaia", "start", "now"],
+    "novalue": ["gaia", "start", "--port"],
+    "allstart": ["gaia", "-c", "/cfg/gaia.yaml", "start", "-p", "50051", "--db-file=/var/lib/gaia/gaia.db", "-C", "/etc/gaia/certs"] + PP,
+    "cfgeq": ["gaia", "--config=/cfg/gaia.yaml", "start"] + PP,
+    "cfgattached": ["gaia", "-c/cfg/gaia.yaml", "start"] + PP,
+    "cfgabs": ["gaia", "-c", "/cfg/gaia.yaml", "start"] + PP,
+    "cfgrel": ["gaia", "-c", "gaia.yaml", "start"] + PP,
+}
+p1 = (1, G, 1, D1, P1.get(mode, ["gaia", "start"] + PP))
 extra = {
+    "emptyc": [(8, GR, 1, D1, ["gaia-real", "-c", "", "dev"])],
     "ok": [], "healthcheck": [],
     "renamed": [(9, GR, 1, D1, ["gaia-real", "dev", "--dir", "/tmp/gdev"])],
     "second": [(8, GR, 1, D1, ["gaia-real", "start"] + PP)],
@@ -571,6 +603,19 @@ if mode in ("pidsall", "renamedpid", "renamedpiddev"):
         procs += [(50 + k, GR, 1, D1, ["gaia-real", "secrets", "export"])]
     if mode == "renamedpiddev":
         procs += [(60 + k, GR, 1, D1, ["gaia-real", "dev", "--dir", "/tmp/gdev"])]
+if mode == "transdev":
+    # one `gaia status dev` in the first sample only: a transient process, judged in every sample
+    n = os.path.join(state, "cnt." + kind)
+    k = int(open(n).read()) if os.path.exists(n) else 0
+    open(n, "w").write(str(k + 1))
+    if k == 0:
+        procs += [(8, GR, 1, D1, ["gaia-real", "status", "dev"])]
+if kind == "pid1":
+    # the PID-1 detail helper: PID 1's cmdline and the target of its cwd, hex-encoded
+    cwd = "/cfg" if mode == "cfgrel" else "/"
+    print("cmdline x" + binascii.hexlify(b"".join(a.encode() + b"\0" for a in p1[4])).decode())
+    print("cwd x" + binascii.hexlify(cwd.encode()).decode())
+    sys.exit(0)
 if mode == "defunctlive":
     procs += [(77, "/usr/bin/tool", 0, D3, ["[sh]", "<defunct>"])]
 if kind == "top":
@@ -788,6 +833,17 @@ runtime_case unsafeflag  FAIL 'carries --unsafe'         "daemon-runtime fails -
 runtime_case inject      FAIL 'PID 1 is /bin/busybox'    "daemon-runtime: tab/newline text in an argument cannot forge a PID 1 record"
 runtime_case dup         FAIL 'appears twice'            "daemon-runtime fails a duplicate pid in the table"
 runtime_case hidden      FAIL 'disagree'                 "daemon-runtime fails when the engine's list and the table disagree about a persistent process"
+# --- known item (b): a gaia command line is parsed as pflag parses it, or the id fails ---
+runtime_case badflag      FAIL 'unrecognised flag before its subcommand' "item b: PID 1 with an unknown flag before start fails"
+runtime_case badstartflag FAIL 'unrecognised start flag'                  "item b: PID 1 with an unknown start flag fails"
+runtime_case dirflag      FAIL 'dev-only start flag'                      "item b: PID 1 with --dir fails"
+runtime_case startpos     FAIL 'extra argument'                           "item b: PID 1 with a positional after start fails"
+runtime_case novalue      FAIL 'flag with no value'                       "item b: PID 1 with a value flag and no value fails"
+runtime_case emptyc       FAIL 'runs the dev subcommand'                  "item b: an empty -c value does not hide dev"
+runtime_case transdev     FAIL 'runs the dev subcommand'                  "item b: a transient status dev fails"
+runtime_case allstart     ok   ''                                         "item b: PID 1 with every known start flag passes"
+runtime_case cfgeq        ok   ''                                         "item b: PID 1 with --config=path before start passes"
+runtime_case cfgattached  ok   ''                                         "item b: PID 1 with -cPATH before start passes"
 good_state honest; touch "$FS/helperfails"; printf 'wrapper' > "$FS/procmode"
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*could not be read' && ok_t "daemon-runtime fails closed when the helper container cannot read the table" || fail_t "daemon-runtime fails closed when the helper container cannot read the table"
 # A lying in-image sh (the fake answers `docker exec ... sh -c` with a clean table) is never asked.
