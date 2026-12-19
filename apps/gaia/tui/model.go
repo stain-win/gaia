@@ -170,7 +170,7 @@ func initialModel(config *config.Config) *model {
 			huh.NewInput().Key("caName").Title("CA Common Name").Value(&m.caName),
 			huh.NewInput().Key("serverName").Title("Server Common Name").Value(&m.serverName),
 			huh.NewInput().Key("clientName").Title("Client Common Name").Value(&m.clientName),
-			huh.NewInput().Key("outputPath").Title("Output Directory").Placeholder("./certs").Value(&m.outputPath),
+			huh.NewInput().Key("outputPath").Title("Output Directory").Placeholder("./certs").Validate(validateOutputDir).Value(&m.outputPath),
 		),
 	).WithTheme(formTheme())
 
