@@ -4,10 +4,14 @@
 # run exactly these tasks on a host without systemd.
 #
 # The passphrase file is what unlocks the database at boot (D-06), so once the
-# database exists this role never replaces it, whatever gaia_passphrase says:
+# database exists this role never replaces a non-empty one, whatever
+# gaia_passphrase says:
 #   - no database yet:  the file is written from gaia_passphrase;
-#   - database exists, file missing:  the file is recreated from gaia_passphrase;
-#   - database exists, file present:  the file is kept; owner and mode are
+#   - database exists, file missing or zero-length:  the file is recreated from
+#     gaia_passphrase (a zero-length file cannot unlock anything); without
+#     gaia_passphrase the play stops here, naming the file, instead of timing
+#     out later in the service poll;
+#   - database exists, file non-empty:  the file is kept; owner and mode are
 #     enforced; a different gaia_passphrase only produces a warning.
 # Changing the passphrase of an existing database is `gaia rotate-password`,
 # a human action on the host, not something a re-run does.
@@ -53,6 +57,23 @@
       directory or device). The play will not follow it or change it. Remove
       it, or restore the real passphrase file, and run the play again.
 
+# The condition reads the stat result and the variable's definedness and length,
+# never its value. No no_log: the message carries no passphrase and must be seen.
+- name: Require gaia_passphrase when the database exists and its passphrase file is missing or empty
+  ansible.builtin.assert:
+    that:
+      - gaia_passphrase is defined and (gaia_passphrase | length > 0)
+    fail_msg: >-
+      The database {{ gaia_db_file }} exists, but the passphrase file
+      {{ gaia_passphrase_file }} is missing or empty, and gaia_passphrase was
+      not supplied. The daemon cannot unlock the existing database without that
+      file. Restore the file from your backup, or supply gaia_passphrase (from
+      Ansible Vault or -e @/secure/path/gaia-secrets.yml) so the play can
+      recreate it, then run the play again. Nothing was changed.
+  when:
+    - gaia_db_stat.stat.exists
+    - (not gaia_passphrase_stat.stat.exists) or ((gaia_passphrase_stat.stat.size | default(0)) == 0)
+
 # The message carries no passphrase and no digest of it.
 - name: Warn when gaia_passphrase differs from the passphrase file of an existing database
   ansible.builtin.debug:
@@ -69,8 +90,9 @@
     - gaia_passphrase_stat.stat.exists
     - gaia_passphrase_stat.stat.checksum != (gaia_passphrase | ansible.builtin.hash('sha256'))
 
-# force is false once the database exists: copy then writes the file only when
-# it is missing and never replaces one that is there.
+# force is false once the database exists and the file has content: copy then
+# writes the file only when it is missing and never replaces one that is there.
+# A zero-length file cannot unlock anything, so it is replaced.
 - name: Write the master passphrase file (owner-only)
   ansible.builtin.copy:
     content: "{{ gaia_passphrase }}"
@@ -78,7 +100,7 @@
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
     mode: "0600"
-    force: "{{ not gaia_db_stat.stat.exists }}"
+    force: "{{ (not gaia_db_stat.stat.exists) or ((gaia_passphrase_stat.stat.size | default(1)) == 0) }}"
     follow: false
   when:
     - gaia_passphrase is defined
