@@ -171,9 +171,13 @@ func wrapError(err error) *GaiaError {
 	switch {
 	// Certificate errors
 	case strings.Contains(lowerMsg, "certificate") && strings.Contains(lowerMsg, "not found"):
+		// The cause names the missing file. Where a CA already exists the
+		// certificate is issued from it: `certs generate` would refuse, and with
+		// --force it would replace the CA and invalidate every certificate.
 		return NewGaiaError(ErrCodeCertNotFound, "Certificate file not found", err).
-			WithHint("Generate certificates with: gaia certs generate").
-			WithHint("Or run the setup wizard: gaia setup").
+			WithHint("If ca.crt and ca.key exist in the certificates directory, issue the missing daemon certificate from that CA: gaia certs create-server <hostname>").
+			WithHint("Or issue the missing admin CLI certificate from that CA: gaia certs create-client <client-name> --admin").
+			WithHint("First setup only (no CA exists yet): gaia setup").
 			WithDocs("https://github.com/stain-win/gaia#certificate-management")
 
 	case strings.Contains(lowerMsg, "ca.crt") || strings.Contains(lowerMsg, "ca.key"):
@@ -186,12 +190,17 @@ func wrapError(err error) *GaiaError {
 			WithHint("Generate server certificate: gaia certs create-server localhost").
 			WithHint("Make sure CA exists first (ca.crt, ca.key)")
 
-	case strings.Contains(lowerMsg, "x509") || strings.Contains(lowerMsg, "certificate has expired"):
+	case strings.Contains(lowerMsg, "certificate has expired"):
+		// Reissue from the existing CA; `certs generate` would refuse over it.
 		return NewGaiaError(ErrCodeCertExpired, "Certificate has expired", err).
-			WithHint("Regenerate certificates: gaia certs generate").
+			WithHint("Reissue the daemon certificate from the existing CA: gaia certs create-server <hostname>").
+			WithHint("Reissue the admin CLI certificate from the existing CA: gaia certs create-client <client-name> --admin").
+			WithHint("If the CA itself has expired, a new CA is needed, and replacing it with gaia certs create-ca --force invalidates every certificate issued from the old one").
 			WithHint("Consider increasing cert_expiry_days in config")
 
-	case strings.Contains(lowerMsg, "certificate verify") || strings.Contains(lowerMsg, "unknown authority"):
+	// Any other x509 failure (unknown authority, verify failure) is not an
+	// expiry and must not be labelled one.
+	case strings.Contains(lowerMsg, "x509") || strings.Contains(lowerMsg, "certificate verify") || strings.Contains(lowerMsg, "unknown authority"):
 		return NewGaiaError(ErrCodeCertInvalid, "Certificate validation failed", err).
 			WithHint("Ensure client certificate is signed by the same CA").
 			WithHint("Check that ca.crt matches on both client and server")
@@ -296,14 +305,25 @@ func wrapSetupError(step string, err error) error {
 
 // Common error constructors for use throughout the codebase
 
-// ErrCertificateNotFound creates a certificate not found error
+// ErrCertificateNotFound creates a certificate not found error. The hints
+// depend on the certificate type: a missing server or client certificate is
+// issued from the existing CA, and only a missing CA is a first-setup matter.
 func ErrCertificateNotFound(certType, path string) *GaiaError {
-	return NewGaiaError(
+	e := NewGaiaError(
 		ErrCodeCertNotFound,
 		fmt.Sprintf("%s certificate not found: %s", certType, path),
 		nil,
-	).WithHint("Generate certificates with: gaia certs generate").
-		WithHint("Or run the setup wizard: gaia setup")
+	)
+	switch strings.ToLower(certType) {
+	case "server":
+		e.WithHint("Issue it from the existing CA (ca.crt and ca.key): gaia certs create-server <hostname>")
+	case "client":
+		e.WithHint("Issue it from the existing CA (ca.crt and ca.key): gaia certs create-client <client-name> --admin")
+	default:
+		e.WithHint("First setup only (no CA exists yet): gaia setup").
+			WithHint("If the CA files were lost, restore ca.crt and ca.key from a backup: a new CA invalidates every certificate issued from the old one")
+	}
+	return e
 }
 
 // ErrDaemonOffline creates a daemon offline error

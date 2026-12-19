@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -252,6 +253,114 @@ func TestNonInteractiveError_NamesEscapeHatches(t *testing.T) {
 			}
 			if strings.Contains(msg, "/dev/tty") {
 				t.Errorf("expected message not to leak the library's /dev/tty error text, got: %q", msg)
+			}
+		})
+	}
+}
+
+// writeCertsDirFile writes content to name inside dir.
+func writeCertsDirFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+// TestHandleCertificateSetup_UninspectableCertsDirIsAFailure: with --auto-certs,
+// a certificates directory whose files cannot be stat'ed must end the step with
+// a wrapped error, never be read as "no certificates yet" and generate a CA.
+func TestHandleCertificateSetup_UninspectableCertsDirIsAFailure(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX directory permissions that bind the current user")
+	}
+	withStdinInteractivity(t, false)
+	withAutoGenCerts(t, true)
+
+	cfg := config.NewDefaultConfig()
+	dir := filepath.Join(t.TempDir(), "certs")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg.TLS.CertsDirectory = dir
+	if err := os.Chmod(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	state, err := handleCertificateSetup(cfg)
+	if err == nil {
+		t.Fatal("expected an error for an uninspectable certificates directory, got nil")
+	}
+	if state != certsStateNone {
+		t.Errorf("state = %v, want certsStateNone", state)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("error does not wrap the stat error: %v", err)
+	}
+	for _, want := range []string{dir, "Nothing was written"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entries, readErr := os.ReadDir(dir)
+	if readErr != nil || len(entries) != 0 {
+		t.Errorf("expected nothing written to %s, got %v (err %v)", dir, entries, readErr)
+	}
+}
+
+// TestHandleCertificateSetup_AutoCertsNeverReplacesExistingCA: a CA on disk
+// without a server certificate is not "existing certificates" (nothing to reuse)
+// and is not an empty directory either. --auto-certs must refuse and leave the
+// CA files byte for byte as they were.
+func TestHandleCertificateSetup_AutoCertsNeverReplacesExistingCA(t *testing.T) {
+	cases := []struct {
+		name    string
+		files   map[string]string
+		wantMsg string
+	}{
+		{"CA certificate and key, no server certificate", map[string]string{"ca.crt": "CA-CERT-BYTES", "ca.key": "CA-KEY-BYTES"}, "gaia certs create-server localhost"},
+		{"CA key only", map[string]string{"ca.key": "CA-KEY-BYTES"}, "restore it from a backup"},
+		{"CA certificate only", map[string]string{"ca.crt": "CA-CERT-BYTES"}, "restore it from a backup"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withStdinInteractivity(t, false)
+			withAutoGenCerts(t, true)
+
+			cfg := config.NewDefaultConfig()
+			cfg.TLS.CertsDirectory = t.TempDir()
+			for name, content := range tc.files {
+				writeCertsDirFile(t, cfg.TLS.CertsDirectory, name, content)
+			}
+
+			state, err := handleCertificateSetup(cfg)
+			if err == nil {
+				t.Fatal("expected a refusal, got nil")
+			}
+			if state != certsStateNone {
+				t.Errorf("state = %v, want certsStateNone", state)
+			}
+			for _, want := range []string{"a CA already exists", cfg.TLS.CertsDirectory, tc.wantMsg} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error lacks %q: %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "certs generate") {
+				t.Errorf("error must not advise `certs generate` over an existing CA: %v", err)
+			}
+			for name, content := range tc.files {
+				got, readErr := os.ReadFile(filepath.Join(cfg.TLS.CertsDirectory, name))
+				if readErr != nil || string(got) != content {
+					t.Errorf("%s changed: %q (err %v), want %q", name, got, readErr, content)
+				}
+			}
+			entries, _ := os.ReadDir(cfg.TLS.CertsDirectory)
+			if len(entries) != len(tc.files) {
+				t.Errorf("expected %d files, found %d: nothing may be generated beside an existing CA", len(tc.files), len(entries))
 			}
 		})
 	}

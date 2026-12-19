@@ -13,6 +13,10 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/config"
 )
 
+// CAKeyFile is the file name of the CA private key inside the certificates
+// directory (the CA certificate's name comes from cfg.TLS.CACert).
+const CAKeyFile = "ca.key"
+
 // caValidityDays resolves the CA validity period: the explicit ca_expiry_days
 // setting when present, otherwise 10x cert_expiry_days (historical behaviour
 // for configs written before the setting existed).

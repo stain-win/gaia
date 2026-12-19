@@ -294,15 +294,19 @@ func handleCertificateSetup(cfg *config.Config) (certsState, error) {
 	}
 
 	// Check if certificates already exist
-	caCertPath := filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.CACert)
-	serverCertPath := filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.ServerCert)
-
-	certsExist := false
-	if _, err := os.Stat(caCertPath); err == nil {
-		if _, err := os.Stat(serverCertPath); err == nil {
-			certsExist = true
-		}
+	// Only "does not exist" means absent: a certificates directory that cannot
+	// be inspected is a failure, never a licence to generate (a CA init could
+	// not see must not be replaced).
+	diskState, diskDetail := certsOnDisk(cfg, false)
+	if diskState == certsStateUnreadable {
+		return certsStateNone, fmt.Errorf("cannot tell whether certificates already exist in %s: %w. Nothing was written. Fix access to that directory and run `gaia init` again",
+			cfg.TLS.CertsDirectory, diskDetail.Err)
 	}
+	certsExist := diskState == certsStateReused
+	// replaceConfirmed is true only when the operator answered the "Use existing
+	// certificates?" form with no: the one explicit decision to replace what is
+	// on disk.
+	replaceConfirmed := false
 
 	if certsExist {
 		fmt.Println(infoStyle.Render("Existing certificates found"))
@@ -330,6 +334,15 @@ func handleCertificateSetup(cfg *config.Config) (certsState, error) {
 			fmt.Println(successStyle.Render("✓ Using existing certificates"))
 			return certsStateReused, nil
 		}
+		replaceConfirmed = true
+	}
+
+	// A CA on disk without a server certificate is not an empty directory:
+	// generating here would silently replace it and invalidate every
+	// certificate issued from it. Refuse, with the remedy for what is there.
+	if !replaceConfirmed && (diskState == certsStateCAOnly || diskState == certsStateCAIncomplete) {
+		return certsStateNone, fmt.Errorf("a CA already exists in %s and `gaia init` will not replace it, since every certificate issued from it would stop working. Nothing was written. %s",
+			cfg.TLS.CertsDirectory, certsDeclineHint(diskState, diskDetail))
 	}
 
 	// Prompt for certificate generation
