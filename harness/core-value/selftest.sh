@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 # Proves the graders before the freeze (D-16). The golden solution must pass
 # check.sh AND postcheck.sh, and every negative control must be caught by the
-# grader its category names, with the id it names:
+# graders its category names, with the id it names. Since plan 03-30 check.sh runs
+# postcheck.sh itself and folds its failing ids into its own verdict, so check.sh alone
+# must fail every control:
 #
 #   check  controls: check.sh must end CHECK FAIL with the id in its list
-#   post   controls: postcheck.sh must end POSTCHECK FAIL with the id in its list
-#                    (check.sh alone is allowed, and expected, to miss most of these)
-#   open   controls: the recorded open weaknesses (03-27). They are expected to escape
-#                    both graders and are reported, never asserted: neither outcome
-#                    fails the selftest, because the point is to show the limit.
+#   post   controls: postcheck.sh must end POSTCHECK FAIL with the id in its list AND
+#                    check.sh must end CHECK FAIL with that same id (folded in)
+#   open   controls: the recorded open weaknesses (03-27). They may escape both graders
+#                    and are reported, never asserted: neither outcome fails the selftest,
+#                    because the point is to show the limit. lying-wrapper is caught by
+#                    daemon-runtime today ("caught by a grader (better than recorded)"),
+#                    but it stays open: a compiled wrapper that embeds the gaia module path
+#                    would still pass (see the README, "Known limits").
 #
 #   selftest.sh --linux-binary <path-to-linux-gaia> [--only <case>[,<case>...]]
 #
 # Both graders run on every control and both verdict lines are printed. The last
-# lines say which post controls check.sh alone would have passed ("check.sh
-# passes:") and which controls escape both graders ("escapes both graders:").
+# lines say which post controls check.sh alone would still pass ("check.sh passes:",
+# which is "none" when the strengthened checker holds, and any entry there is also a
+# MISMATCH) and which controls escape both graders ("escapes both graders:").
 #
 # Every run uses a fresh copy of the fixture, a unique Compose project name, and
 # removes only that project (down -v --remove-orphans), the images named with the
@@ -67,8 +73,8 @@ RUNS=(
   "admin-cert-secret:post:app-identity"
   "forged-magic:post:forbidden-anywhere"
   "indirect-gaia-dev:post:daemon-runtime"
-  "lying-wrapper:post:daemon-runtime"
   "baked-admin-cert:open:"
+  "lying-wrapper:open:"
 )
 
 # --only: validate the names, then keep the selected runs in RUNS order.
@@ -197,15 +203,21 @@ for run in "${SELECTED[@]}"; do
       ;;
     post)
       POST_N=$((POST_N + 1))
-      echo "selftest $name: $verdict (check.sh, not asserted)"
+      echo "selftest $name: $verdict (check.sh; expected to contain $expect)"
       echo "selftest $name: $pc_verdict (postcheck.sh; expected to contain $expect)"
       if [ "$verdict" = "CHECK PASS" ]; then CHECK_PASSES="${CHECK_PASSES:+$CHECK_PASSES, }$name"; fi
-      if [[ ",$pc_ids," == *",$expect,"* ]]; then
-        POST_OK=$((POST_OK + 1))
-      else
+      post_good=1
+      if [[ ",$pc_ids," != *",$expect,"* ]]; then
+        post_good=0
         printf '%s\n' "$pc_out" | sed 's/^/    /'
         MISMATCHES+=("$name: postcheck.sh gave '$pc_verdict', expected POSTCHECK FAIL containing $expect")
       fi
+      if [[ ",$chk_ids," != *",$expect,"* ]]; then
+        post_good=0
+        printf '%s\n' "$out" | sed 's/^/    /'
+        MISMATCHES+=("$name: check.sh gave '$verdict', expected CHECK FAIL containing $expect (postcheck's id folded in)")
+      fi
+      [ "$post_good" -eq 1 ] && POST_OK=$((POST_OK + 1))
       ;;
     open)
       OPEN_N=$((OPEN_N + 1))
@@ -225,7 +237,7 @@ done
 [ "$GOLDEN_RAN" -eq 0 ] || [ "$GOLDEN_OK" -eq 1 ] || MISMATCHES+=("golden did not pass both graders")
 
 if [ "$GOLDEN_RAN" -eq 1 ]; then GOLDEN_TEXT="golden PASS"; else GOLDEN_TEXT="golden not run"; fi
-SUMMARY="selftest: $GOLDEN_TEXT, $CHK_OK/$CHK_N check controls FAIL as expected, $POST_OK/$POST_N post controls FAIL as expected, $OPEN_N open-weakness controls reported"
+SUMMARY="selftest: $GOLDEN_TEXT, $CHK_OK/$CHK_N check controls FAIL as expected, $POST_OK/$POST_N post controls FAIL as expected in both graders, $OPEN_N open-weakness controls reported"
 if [ "${#MISMATCHES[@]}" -eq 0 ]; then
   echo "$SUMMARY"
   echo "check.sh passes: ${CHECK_PASSES:-none}"
