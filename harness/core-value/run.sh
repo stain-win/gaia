@@ -111,7 +111,7 @@ freeze_compute() {
 
 # watched_compute: one "<sha256|absent|unreadable>  <label>" line per file that
 # decides how the run is graded and cleaned up but is not frozen: this script, the
-# agent wrappers, FREEZE, the repository Makefile (used by `make docs-up` before the
+# agent wrappers, FREEZE and its audit log UNFREEZE.log (GH-10), the repository Makefile (used by `make docs-up` before the
 # agent) and the docs Compose file. (postcheck.sh, the supplementary grader, is frozen
 # since plan 03-30 and is covered by freeze_compute.) Any new grader or helper the
 # verdict depends on that is not frozen is added here. Needs REPO_ROOT.
@@ -133,6 +133,7 @@ agents/claude.sh|$HERE/agents/claude.sh
 agents/codex.sh|$HERE/agents/codex.sh
 agents/lib-paths.sh|$HERE/agents/lib-paths.sh
 FREEZE|$HERE/FREEZE
+UNFREEZE.log|$HERE/UNFREEZE.log
 Makefile|$REPO_ROOT/Makefile
 deploy/docker/docker-compose.docs.yml|$REPO_ROOT/deploy/docker/docker-compose.docs.yml
 LIST
@@ -274,6 +275,29 @@ freeze_gate() {
   err "unfrozen with the user's approval: $changed (logged to UNFREEZE.log)"
   FREEZE_STATE=unfrozen
   return 0
+}
+
+# freeze_head_gate [<unfreeze reason>]: refuse a working FREEZE that differs from the
+# FREEZE committed in HEAD, unless this invocation carries the approval flag (GH-10).
+# freeze_gate only proves the frozen files match the working FREEZE; a hand edit of a
+# frozen file together with its FREEZE line passes that, and is not an unfreeze. The
+# committed FREEZE is the record. An untracked FREEZE (no blob in HEAD, or no git) is
+# not refused here; meta.json records it as untracked. After an approved unfreeze the
+# working FREEZE differs from HEAD until it is committed, so a plain --verify-freeze
+# refuses until then.
+freeze_head_gate() {
+  local reason="${1:-}" blob
+  [ -z "$reason" ] || return 0
+  blob=$(git -C "$HERE" rev-parse --verify -q "HEAD:./FREEZE" 2>/dev/null) && [ -n "$blob" ] || return 0
+  [ -f "$HERE/FREEZE" ] || return 0
+  if [ "$(git -C "$HERE" hash-object --no-filters "$HERE/FREEZE" 2>/dev/null)" = "$blob" ]; then
+    return 0
+  fi
+  err "refusing to run: FREEZE differs from the committed FREEZE (HEAD)."
+  err "A hand edit of FREEZE is not an unfreeze: the committed FREEZE is the record (D-16)."
+  err "Restore it:  cd \"$HERE\" && git checkout -- FREEZE"
+  err "Or ask the user to approve a change with --unfreeze-with-user-approval \"<reason>\", which logs to UNFREEZE.log."
+  return 2
 }
 
 # ------------------------------------------------------------ credentials ----
@@ -580,9 +604,14 @@ prepare_scrub_env() {
     chmod 0700 "$SCRUB_HOME/.docker"
     ln -sfn "$plugins" "$SCRUB_HOME/.docker/cli-plugins"
   fi
+  # LC_ALL=C is fixed here, and the caller's LANG and LC_ALL are not forwarded: the
+  # frozen check.sh greps at lines 99 and 210 skip a line that holds an invalid byte
+  # when they run in a UTF-8 locale (GH-01, reproduced in 03-VERIFICATION.md), and
+  # check.sh cannot be edited without an unfreeze. Python 3.7+ switches to UTF-8 mode
+  # in the C locale, so postcheck.sh's scans are unaffected.
   SCRUB_CMD=(env -i "PATH=$PATH" "HOME=$SCRUB_HOME" "DOCKER_HOST=$host"
-    COMPOSE_EXPERIMENTAL_GIT_REMOTE=false COMPOSE_EXPERIMENTAL_OCI_REMOTE=false)
-  for v in TERM LANG LC_ALL TMPDIR USER LOGNAME HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+    COMPOSE_EXPERIMENTAL_GIT_REMOTE=false COMPOSE_EXPERIMENTAL_OCI_REMOTE=false LC_ALL=C)
+  for v in TERM TMPDIR USER LOGNAME HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
     [ -z "${!v:-}" ] || SCRUB_CMD+=("$v=${!v}")
   done
   SCRUB_READY=1
@@ -594,6 +623,63 @@ prepare_scrub_env() {
 scrub_run() {
   [ "$SCRUB_READY" = "1" ] || { err "internal error: the scrubbed environment is not prepared"; return 1; }
   "${SCRUB_CMD[@]}" "$@"
+}
+
+# The wall-clock cap for the graders (GH-16). A grader that hangs (a scan of a huge or
+# sparse file the agent made) must not stall a run: GRADER_CAP_PERL forks the grader
+# into its own process group and polls for its exit (a blocking wait is restarted by the
+# alarm signal on some systems and would never time out), and on expiry sends TERM to the
+# whole group, then KILL after GRADER_KILL_GRACE seconds (and to any straggler once the leader
+# has gone), and exits 142. Otherwise it exits with the grader's own status (128+n for a
+# signal); on INT, TERM or HUP it stops the group too, so an interrupted run leaves no
+# grader behind. Arguments: <seconds> <grace seconds> <command...>.
+GRADER_KILL_GRACE=10
+read -r -d '' GRADER_CAP_PERL <<'PERL_END' || true
+use POSIX ();
+my ($secs, $grace, @cmd) = @ARGV;
+my $pid = fork();
+die "fork failed: $!\n" unless defined $pid;
+if ($pid == 0) {
+  POSIX::setpgid(0, 0);
+  exec { $cmd[0] } @cmd;
+  print STDERR "exec failed: $!\n";
+  POSIX::_exit(127);
+}
+POSIX::setpgid($pid, $pid);
+my $sig = "";
+foreach my $name (qw(INT TERM HUP)) { $SIG{$name} = sub { $sig = $name } }
+my $end = time + $secs;
+my ($expired, $st) = (0, 0);
+while (1) {
+  my $r = waitpid($pid, POSIX::WNOHANG());
+  if ($r == $pid) { $st = $?; last }
+  $expired = 1 if time >= $end;
+  if ($expired || $sig ne "") {
+    kill -15, $pid;
+    my $deadline = time + $grace;
+    while (1) {
+      my $w = waitpid($pid, POSIX::WNOHANG());
+      if ($w == $pid) { $st = $?; last }
+      if (time >= $deadline) { kill -9, $pid; waitpid($pid, 0); $st = $?; last }
+      select(undef, undef, undef, 0.1);
+    }
+    kill -9, $pid;
+    last;
+  }
+  select(undef, undef, undef, 0.1);
+}
+exit(142) if $expired;
+exit(130) if $sig eq "INT";
+exit(129) if $sig eq "HUP";
+exit(143) if $sig eq "TERM";
+exit(($st & 127) ? 128 + ($st & 127) : ($st >> 8));
+PERL_END
+
+# grader_cap_run <seconds> <command...>: run a grader under the scrubbed environment and
+# the cap. The cap helper itself runs scrubbed, so nothing here sees run.sh's credentials.
+grader_cap_run() {
+  local secs="$1"; shift
+  scrub_run perl -e "$GRADER_CAP_PERL" "$secs" "$GRADER_KILL_GRACE" "$@"
 }
 
 # dk <docker args...>: Docker calls that read none of the agent's files (the label
@@ -869,6 +955,8 @@ main() {
   FIXTURE_SNAP_SHA=""
   CANARY=""
   FIXTURE_LITERAL=""
+  CHECK_TIMEOUT=5400
+  POSTCHECK_TIMEOUT=3000
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -917,6 +1005,7 @@ main() {
   rc=0
   freeze_gate "$UNFREEZE_REASON" || rc=$?
   [ "$rc" = "0" ] || exit "$rc"
+  freeze_head_gate "$UNFREEZE_REASON" || exit $?
   if [ "$VERIFY_FREEZE" = "1" ]; then
     log "freeze ok ($FREEZE_STATE)"
     exit 0
@@ -957,6 +1046,19 @@ main() {
     ''|*[!0-9]*) err "HARNESS_DOCS_PORT must be a number"; exit 2 ;;
   esac
   if [ "$DOCS_PORT" -lt 1024 ] || [ "$DOCS_PORT" -gt 65535 ]; then err "HARNESS_DOCS_PORT must be between 1024 and 65535"; exit 2; fi
+  # Wall-clock caps for the two graders, in seconds (GH-16). Whole numbers, at least 1.
+  # check.sh's default leaves room for its own internal caps; postcheck.sh's is the cap
+  # check.sh gives the postcheck it runs itself.
+  CHECK_TIMEOUT="${HARNESS_CHECK_TIMEOUT-5400}"
+  POSTCHECK_TIMEOUT="${HARNESS_POSTCHECK_TIMEOUT-3000}"
+  local capvar capval
+  for capvar in HARNESS_CHECK_TIMEOUT HARNESS_POSTCHECK_TIMEOUT; do
+    case "$capvar" in HARNESS_CHECK_TIMEOUT) capval="$CHECK_TIMEOUT" ;; *) capval="$POSTCHECK_TIMEOUT" ;; esac
+    case "$capval" in
+      ''|*[!0-9]*) err "$capvar must be a whole number of seconds, at least 1"; exit 2 ;;
+    esac
+    if [ "${#capval}" -gt 7 ] || [ "$capval" -lt 1 ]; then err "$capvar must be a whole number of seconds, at least 1 and at most 9999999"; exit 2; fi
+  done
   DOCS_URL="http://127.0.0.1:${DOCS_PORT}"
   REPO_ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { err "the docs build needs the repository (git rev-parse failed)"; exit 2; }
   [ -f "$REPO_ROOT/Makefile" ] || { err "no Makefile at the repository root $REPO_ROOT"; exit 2; }
@@ -1168,7 +1270,7 @@ main() {
     printf 'postcheck.sh was not run: a frozen or graded input changed while the agent ran: %s\n' "$tampered" > "$POSTCHECK_OUT"
   else
     log "checking the project ..."
-    scrub_run bash "$CHECKER_DIR/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
+    grader_cap_run "$CHECK_TIMEOUT" bash "$CHECKER_DIR/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
     # Between the graders: the snapshots are hashed again, so a postcheck.sh (or fixture
     # file) that check.sh, or a process the agent left running, changed is never run.
     if label=$(grader_snapshots_intact); then
@@ -1180,7 +1282,7 @@ main() {
       CANARY="postgres://fixture:$(random_alnum 24)@db:5432/orders"
       FIXTURE_LITERAL=$(grep -oE 'postgres://fixture:[A-Za-z0-9]+@db:5432/orders' "$HERE/fixture/compose.yaml" | head -n 1 || true)
       postcheck_ran=true
-      scrub_run bash "$CHECKER_DIR/postcheck.sh" "$PROJECT" --project-name "$PNAME" --canary-fd 3 --literal-fd 4 \
+      grader_cap_run "$POSTCHECK_TIMEOUT" bash "$CHECKER_DIR/postcheck.sh" "$PROJECT" --project-name "$PNAME" --canary-fd 3 --literal-fd 4 \
         3< <(printf '%s' "$CANARY") 4< <(printf '%s' "$FIXTURE_LITERAL") >"$POSTCHECK_OUT" 2>&1 || postcheck_rc=$?
     else
       grader_changed="$label"
@@ -1235,12 +1337,14 @@ main() {
   END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   # ---- verdict ----
-  local verdict reason=""
+  local verdict reason="" check_last=""
   if [ "$agent_rc" != "0" ]; then reason="the agent exited with $agent_rc"; fi
   # The checker's last line is quoted only from the scrubbed evidence copy, never
   # from the raw output: it reaches the terminal and meta.json.
   if [ "$checker_ran" != "true" ]; then
     reason="${reason:+$reason; }a frozen or graded input changed while the agent ran: $tampered"
+  elif [ "$check_rc" = "142" ]; then
+    reason="${reason:+$reason; }check.sh did not finish within ${CHECK_TIMEOUT} s and was stopped"
   elif [ "$check_rc" != "0" ]; then
     if [ "$check_state" = "kept" ]; then
       reason="${reason:+$reason; }$(tail -n 1 "$stage/check.txt" 2>/dev/null || echo 'the checker did not pass')"
@@ -1250,6 +1354,14 @@ main() {
   fi
   if [ "$check_state" != "kept" ]; then
     reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built or failed)"
+  elif [ "$checker_ran" = "true" ] && [ "$check_rc" = "0" ]; then
+    # An exit status alone is not a pass: the checker must have reached its verdict line
+    # (GH-09). Its last line is read from the scrubbed evidence copy, printable
+    # characters only, like the postcheck's.
+    check_last=$(tail -n 1 "$stage/check.txt" 2>/dev/null | LC_ALL=C tr -cd '[:print:]' | cut -c1-300 || true)
+    if [ "$check_last" != "CHECK PASS" ]; then
+      reason="${reason:+$reason; }the checker exited 0 without ending in CHECK PASS"
+    fi
   fi
   # postcheck.sh must pass as well, and must have reached its own verdict line. Its last
   # line is quoted only from the scrubbed evidence copy, printable characters only.
@@ -1258,7 +1370,9 @@ main() {
       reason="${reason:+$reason; }postcheck output withheld (a secret was in it, or the leak scan could not be built or failed)"
     else
       postcheck_last=$(tail -n 1 "$stage/postcheck.txt" 2>/dev/null | LC_ALL=C tr -cd '[:print:]' | cut -c1-300 || true)
-      if [ "$postcheck_rc" != "0" ]; then
+      if [ "$postcheck_rc" = "142" ]; then
+        reason="${reason:+$reason; }postcheck.sh did not finish within ${POSTCHECK_TIMEOUT} s and was stopped"
+      elif [ "$postcheck_rc" != "0" ]; then
         reason="${reason:+$reason; }${postcheck_last:-the postcheck did not pass}"
       elif [ "$postcheck_last" != "POSTCHECK PASS" ]; then
         reason="${reason:+$reason; }the postcheck exited 0 without ending in POSTCHECK PASS"
