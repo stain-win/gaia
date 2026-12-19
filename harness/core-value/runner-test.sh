@@ -275,6 +275,46 @@ for ag in claude codex; do
   rm -f "$WORKX/$cname"
   expect     "$ag: the same run is accepted once the symlink is gone"             agent_home_in_work "$ag" "$WORKX/home" "$WORKX"
 done
+# ---- GH-14: a work directory that is set but invalid is refused, not ignored -------
+# GAIA_HARNESS_WORK_DIR is only ever set by run.sh. A wrapper that finds it set but not
+# usable used to fall back silently to <sandbox>/.harness for the agent configuration
+# (CODEX_HOME holds a copy of auth.json on the ChatGPT path): inside the project, which
+# is the Docker build context. It must stop instead. Dry-run mode, fake HOME.
+GH14SBX="$TMP/gh14-sbx"; mkdir -p "$GH14SBX" "$TMP/gh14-notrun"
+gh14_run() { # <agent> <GAIA_HARNESS_WORK_DIR value> [sandbox]: wrapper dry run, valid agent HOME
+  local a=$1 w=$2 sbx=${3:-$GH14SBX}
+  env -i PATH="$PATH" HOME="$FAKEHOME" DOCKER_HOST=unix:///nonexistent.sock \
+    GAIA_HARNESS_DRY_RUN=1 GAIA_HARNESS_CLAUDE_MODEL=m GAIA_HARNESS_CODEX_MODEL=m \
+    ANTHROPIC_API_KEY=fake CODEX_API_KEY=fake GAIA_HARNESS_AGENT_HOME="$TMP/agent-home-ok" GAIA_HARNESS_WORK_DIR="$w" \
+    bash "$HERE/agents/$a.sh" "$sbx" "$TMP/prompt.txt" "$TMP/tr.jsonl" 2>&1
+}
+gh14_refused() { # <agent> <work dir value>: non-zero, names GAIA_HARNESS_WORK_DIR, no .harness in the project
+  local out rc=0
+  out=$(gh14_run "$1" "$2") || rc=$?
+  [ "$rc" != 0 ] && case "$out" in *GAIA_HARNESS_WORK_DIR*) true ;; *) false ;; esac && [ ! -e "$GH14SBX/.harness" ]
+}
+gh14_name=1; gh14_missing=1; gh14_rel=1; gh14_nosbx=1; gh14_unset=1; gh14_valid=1
+mkdir -p "$TMP/gaia-harness-run.gh14-other" "$TMP/gaia-harness-run.gh14-ok/proj"
+for ag in claude codex; do
+  gh14_refused "$ag" "$TMP/gh14-notrun"                         || { gh14_name=0;    printf '  %s accepted a work directory with the wrong name\n' "$ag"; }
+  gh14_refused "$ag" "$TMP/gaia-harness-run.gh14-missing"       || { gh14_missing=0; printf '  %s accepted a work directory that does not exist\n' "$ag"; }
+  gh14_refused "$ag" "relative/gaia-harness-run.x"              || { gh14_rel=0;     printf '  %s accepted a relative work directory\n' "$ag"; }
+  gh14_refused "$ag" "$TMP/gaia-harness-run.gh14-other"         || { gh14_nosbx=0;   printf '  %s accepted a work directory that does not hold the sandbox\n' "$ag"; }
+  out=$(gh14_run "$ag" ""); rc=$?
+  { [ "$rc" = 0 ] && case "$out" in *"inside the sandbox"*) true ;; *) false ;; esac; } || { gh14_unset=0; printf '  %s: unset work directory changed (rc %s)\n' "$ag" "$rc"; }
+  out=$(gh14_run "$ag" "$TMP/gaia-harness-run.gh14-ok" "$TMP/gaia-harness-run.gh14-ok/proj"); rc=$?
+  { [ "$rc" = 0 ] && case "$out" in *"outside the project"*) true ;; *) false ;; esac; } || { gh14_valid=0; printf '  %s: a valid work directory was refused (rc %s)\n' "$ag" "$rc"; }
+done
+for t in "gh14_name:GH-14: a wrapper refuses a work directory not named gaia-harness-run.*" \
+         "gh14_missing:GH-14: a wrapper refuses a work directory that does not exist" \
+         "gh14_rel:GH-14: a wrapper refuses a work directory that is not an absolute path" \
+         "gh14_nosbx:GH-14: a wrapper refuses a work directory that does not hold the sandbox" \
+         "gh14_unset:GH-14: an unset work directory keeps the in-project fallback" \
+         "gh14_valid:GH-14: a valid work directory is still accepted"; do
+  v=${t%%:*}; n=${t#*:}
+  if [ "${!v}" = 1 ]; then ok "$n"; else fail "$n"; fi
+done
+
 # canon_path itself
 ( . "$HERE/agents/lib-paths.sh"
   want="$(cd "$TMP" && pwd -P)/x/y"

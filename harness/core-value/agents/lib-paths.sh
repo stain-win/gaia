@@ -129,17 +129,30 @@ agent_home_check() {
 # a copy of auth.json or the agent's settings to the daemon. It prints a path only
 # when GAIA_HARNESS_WORK_DIR passes the rules agent_home_check applies for its
 # exemption (a canonical gaia-harness-run.* directory that holds the sandbox and
-# does not contain the user's HOME); otherwise it prints nothing and the caller
-# keeps its own location (the spike, manual use). It dies when the path already
-# exists as a symlink or as something other than a directory, or when it overlaps
-# the repository or a protected agent configuration directory. Needs the same
-# variables as agent_home_check (die, REPO_ROOT, HOME_REAL, SANDBOX, PROTECTED_DIRS).
+# does not contain the user's HOME). When GAIA_HARNESS_WORK_DIR is unset or empty it
+# prints nothing and the caller keeps its own location (the spike, manual use). When
+# it is set but fails any of those rules it dies, naming the variable and the rule:
+# only run.sh sets it, and a silent fallback would put the configuration (a copy of
+# auth.json on the ChatGPT path) inside the project, which is the Docker build context
+# (GH-14). It also dies when the path already exists as a symlink or as something other
+# than a directory, or when it overlaps the repository or a protected agent
+# configuration directory. Needs the same variables as agent_home_check (die,
+# REPO_ROOT, HOME_REAL, SANDBOX, PROTECTED_DIRS).
 work_dir_path() {
   local name="$1" work p q
   [ -n "${GAIA_HARNESS_WORK_DIR:-}" ] || return 0
-  work=$(canon_path "$GAIA_HARNESS_WORK_DIR" 2>/dev/null) || return 0
-  case "${work##*/}" in gaia-harness-run.*) ;; *) return 0 ;; esac
-  path_inside "$SANDBOX" "$work" && ! path_inside "$HOME_REAL" "$work" || return 0
+  work=$(canon_path "$GAIA_HARNESS_WORK_DIR" 2>/dev/null) \
+    || die "refusing GAIA_HARNESS_WORK_DIR=$GAIA_HARNESS_WORK_DIR: it is not an absolute path without .. segments"
+  case "${work##*/}" in
+    gaia-harness-run.*) ;;
+    *) die "refusing GAIA_HARNESS_WORK_DIR=$GAIA_HARNESS_WORK_DIR: its name must be gaia-harness-run.*" ;;
+  esac
+  [ -d "$work" ] || die "refusing GAIA_HARNESS_WORK_DIR=$GAIA_HARNESS_WORK_DIR: it is not an existing directory"
+  path_inside "$SANDBOX" "$work" \
+    || die "refusing GAIA_HARNESS_WORK_DIR=$GAIA_HARNESS_WORK_DIR: it does not hold the sandbox $SANDBOX"
+  if path_inside "$HOME_REAL" "$work"; then
+    die "refusing GAIA_HARNESS_WORK_DIR=$GAIA_HARNESS_WORK_DIR: it contains the user's home directory"
+  fi
   p="$work/$name"
   if [ -L "$p" ]; then die "refusing $p: it is a symlink"; fi
   if [ -e "$p" ] && [ ! -d "$p" ]; then die "refusing $p: it exists and is not a directory"; fi
