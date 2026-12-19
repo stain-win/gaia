@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +85,7 @@ func TestCertsSummaryLines(t *testing.T) {
 		{
 			name:        "ca only",
 			state:       certsStateCAOnly,
-			wantAll:     []string{"existing CA", dir, runnableCreateServer, "DNS name"},
+			wantAll:     []string{"CA files found", "server certificate missing", dir, runnableCreateServer, "DNS name"},
 			wantAbsent:  []string{"Not generated", "Reused", "Generated", "gaia certs generate"},
 			wantSection: "Certificates",
 		},
@@ -91,7 +93,7 @@ func TestCertsSummaryLines(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lines := certsSummaryLines(tt.state, dir)
+			lines := certsSummaryLines(tt.state, dir, certsDetail{})
 			if len(lines) == 0 {
 				t.Fatal("certsSummaryLines returned no lines")
 			}
@@ -189,8 +191,9 @@ func TestCertsOnDisk(t *testing.T) {
 	}{
 		{"ca and server cert", []string{"ca.crt", "server.crt"}, true, certsStateReused},
 		{"ca, ca key and server cert", []string{"ca.crt", "ca.key", "server.crt"}, false, certsStateReused},
-		{"ca cert only", []string{"ca.crt"}, true, certsStateCAOnly},
-		{"ca key only", []string{"ca.key"}, true, certsStateCAOnly},
+		{"ca cert only", []string{"ca.crt"}, true, certsStateCAIncomplete},
+		{"ca key only", []string{"ca.key"}, true, certsStateCAIncomplete},
+		{"ca key and server cert without ca cert", []string{"ca.key", "server.crt"}, false, certsStateCAIncomplete},
 		{"ca cert and key without server cert", []string{"ca.crt", "ca.key"}, false, certsStateCAOnly},
 		{"server cert without a CA, skipped", []string{"server.crt"}, true, certsStateSkipped},
 		{"empty dir, skipped", nil, true, certsStateSkipped},
@@ -200,7 +203,7 @@ func TestCertsOnDisk(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := certsTestConfig(t)
 			touchCertFiles(t, cfg.TLS.CertsDirectory, tt.files...)
-			if got := certsOnDisk(cfg, tt.skipped); got != tt.want {
+			if got, _ := certsOnDisk(cfg, tt.skipped); got != tt.want {
 				t.Errorf("certsOnDisk = %d, want %d", got, tt.want)
 			}
 		})
@@ -209,7 +212,7 @@ func TestCertsOnDisk(t *testing.T) {
 	t.Run("missing directory", func(t *testing.T) {
 		cfg := certsTestConfig(t)
 		cfg.TLS.CertsDirectory = filepath.Join(cfg.TLS.CertsDirectory, "absent")
-		if got := certsOnDisk(cfg, true); got != certsStateSkipped {
+		if got, _ := certsOnDisk(cfg, true); got != certsStateSkipped {
 			t.Errorf("certsOnDisk over a missing directory = %d, want skipped (%d)", got, certsStateSkipped)
 		}
 	})
@@ -219,7 +222,7 @@ func TestCertsOnDisk(t *testing.T) {
 		cfg.TLS.CACert = "root.pem"
 		cfg.TLS.ServerCert = "srv.pem"
 		touchCertFiles(t, cfg.TLS.CertsDirectory, "root.pem", "srv.pem")
-		if got := certsOnDisk(cfg, true); got != certsStateReused {
+		if got, _ := certsOnDisk(cfg, true); got != certsStateReused {
 			t.Errorf("certsOnDisk with custom names = %d, want reused (%d)", got, certsStateReused)
 		}
 	})
@@ -230,19 +233,19 @@ func TestCertsOnDisk(t *testing.T) {
 // decline hint may recommend `gaia certs generate`.
 func TestCertsAdviceNeverRegeneratesExistingCA(t *testing.T) {
 	const dir = "/srv/gaia/certs"
-	for _, state := range []certsState{certsStateReused, certsStateCAOnly} {
-		summary := strings.Join(certsSummaryLines(state, dir), "\n")
+	for _, state := range []certsState{certsStateReused, certsStateCAOnly, certsStateCAIncomplete, certsStateUnreadable} {
+		summary := strings.Join(certsSummaryLines(state, dir, certsDetail{}), "\n")
 		if strings.Contains(summary, "certs generate") {
 			t.Errorf("state %d summary recommends `gaia certs generate` with a CA present:\n%s", state, summary)
 		}
-		if hint := certsDeclineHint(state); strings.Contains(hint, "certs generate") {
+		if hint := certsDeclineHint(state, certsDetail{}); strings.Contains(hint, "certs generate") {
 			t.Errorf("state %d decline hint recommends `gaia certs generate` with a CA present: %q", state, hint)
 		}
 	}
-	if hint := certsDeclineHint(certsStateNone); !strings.Contains(hint, "gaia certs generate") {
+	if hint := certsDeclineHint(certsStateNone, certsDetail{}); !strings.Contains(hint, "gaia certs generate") {
 		t.Errorf("decline hint with no CA = %q, want it to name `gaia certs generate`", hint)
 	}
-	hint := certsDeclineHint(certsStateCAOnly)
+	hint := certsDeclineHint(certsStateCAOnly, certsDetail{})
 	if !containsLine(gaiaCommandLines(hint), runnableCreateServer) {
 		t.Errorf("decline hint with a CA = %q, want the exact line %q", hint, runnableCreateServer)
 	}
@@ -251,4 +254,109 @@ func TestCertsAdviceNeverRegeneratesExistingCA(t *testing.T) {
 			t.Errorf("decline hint prints the bare command, which needs a hostname: %q", hint)
 		}
 	}
+}
+
+// TestCertsUnreadableAndIncompleteStates pins GO-05: a certs directory init
+// cannot inspect must not read as "no CA" (that advised `gaia certs generate`
+// over a CA it merely failed to see), and a CA with one of its two files
+// missing must not read as "CA found, no server certificate".
+func TestCertsUnreadableAndIncompleteStates(t *testing.T) {
+	const dir = "/srv/gaia/certs"
+
+	t.Run("unreadable directory", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can search a mode 0000 directory")
+		}
+		cfg := certsTestConfig(t)
+		touchCertFiles(t, cfg.TLS.CertsDirectory, "ca.crt", "ca.key")
+		if err := os.Chmod(cfg.TLS.CertsDirectory, 0o000); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(cfg.TLS.CertsDirectory, 0o700) })
+
+		for _, skipped := range []bool{true, false} {
+			state, detail := certsOnDisk(cfg, skipped)
+			if state != certsStateUnreadable {
+				t.Fatalf("certsOnDisk(skipped=%v) = %d, want unreadable (%d)", skipped, state, certsStateUnreadable)
+			}
+			if detail.Err == nil || !errors.Is(detail.Err, fs.ErrPermission) {
+				t.Errorf("detail.Err = %v, want a wrapped permission error", detail.Err)
+			}
+		}
+
+		_, detail := certsOnDisk(cfg, true)
+		summary := strings.Join(certsSummaryLines(certsStateUnreadable, cfg.TLS.CertsDirectory, detail), "\n")
+		for _, want := range []string{cfg.TLS.CertsDirectory, "permission denied"} {
+			if !strings.Contains(summary, want) {
+				t.Errorf("summary lacks %q:\n%s", want, summary)
+			}
+		}
+		if strings.Contains(summary, "gaia certs") {
+			t.Errorf("summary names a `gaia certs` command for a directory init could not inspect:\n%s", summary)
+		}
+		hint := certsDeclineHint(certsStateUnreadable, detail)
+		if strings.Contains(hint, "gaia certs") || !strings.Contains(hint, "permission denied") {
+			t.Errorf("decline hint = %q, want the error and no `gaia certs` command", hint)
+		}
+	})
+
+	t.Run("a file where the directory should be", func(t *testing.T) {
+		cfg := certsTestConfig(t)
+		file := filepath.Join(cfg.TLS.CertsDirectory, "not-a-dir")
+		touchCertFiles(t, cfg.TLS.CertsDirectory, "not-a-dir")
+		cfg.TLS.CertsDirectory = file
+		if state, detail := certsOnDisk(cfg, false); state != certsStateUnreadable || detail.Err == nil {
+			t.Errorf("certsOnDisk = %d, %v; want unreadable with an error", state, detail.Err)
+		}
+	})
+
+	incomplete := []struct {
+		name    string
+		files   []string
+		missing string
+	}{
+		{"ca key and server cert without ca cert", []string{"ca.key", "server.crt"}, "ca.crt"},
+		{"ca cert alone", []string{"ca.crt"}, "ca.key"},
+	}
+	for _, tt := range incomplete {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := certsTestConfig(t)
+			touchCertFiles(t, cfg.TLS.CertsDirectory, tt.files...)
+			state, detail := certsOnDisk(cfg, false)
+			if state != certsStateCAIncomplete || detail.MissingCA != tt.missing {
+				t.Fatalf("certsOnDisk = %d, %+v; want incomplete CA missing %q", state, detail, tt.missing)
+			}
+			summary := strings.Join(certsSummaryLines(state, dir, detail), "\n")
+			for _, want := range []string{"incomplete", tt.missing, "backup"} {
+				if !strings.Contains(summary, want) {
+					t.Errorf("summary lacks %q:\n%s", want, summary)
+				}
+			}
+			if strings.Contains(summary, "no server certificate") || strings.Contains(summary, "server certificate missing") {
+				t.Errorf("summary claims a complete CA that lacks only a server certificate:\n%s", summary)
+			}
+			hint := certsDeclineHint(state, detail)
+			for _, text := range []string{summary, hint} {
+				if strings.Contains(text, "gaia certs") {
+					t.Errorf("incomplete-CA text offers a `gaia certs` command:\n%s", text)
+				}
+			}
+			if !strings.Contains(hint, tt.missing) {
+				t.Errorf("decline hint = %q, want it to name %s", hint, tt.missing)
+			}
+		})
+	}
+
+	t.Run("complete CA without server cert stays CA-only", func(t *testing.T) {
+		cfg := certsTestConfig(t)
+		touchCertFiles(t, cfg.TLS.CertsDirectory, "ca.crt", "ca.key")
+		state, _ := certsOnDisk(cfg, false)
+		if state != certsStateCAOnly {
+			t.Fatalf("certsOnDisk = %d, want CA-only (%d)", state, certsStateCAOnly)
+		}
+		summary := strings.Join(certsSummaryLines(state, dir, certsDetail{}), "\n")
+		if !containsLine(gaiaCommandLines(summary), runnableCreateServer) {
+			t.Errorf("summary lacks the exact line %q:\n%s", runnableCreateServer, summary)
+		}
+	})
 }

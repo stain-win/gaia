@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,7 +166,7 @@ func runInit(_ *cobra.Command, _ []string) error {
 		// --skip-certs says init must not generate, not that nothing is there:
 		// report what the certs directory actually holds so the summary never
 		// recommends regenerating a CA that already exists (WR-17).
-		certState = certsOnDisk(cfg, true)
+		certState, _ = certsOnDisk(cfg, true)
 	}
 
 	// Step 3: Initialize database
@@ -364,8 +365,8 @@ func handleCertificateSetup(cfg *config.Config) (certsState, error) {
 
 	if !generateCerts {
 		fmt.Println(warningStyle.Render("⚠ Certificates not generated"))
-		state := certsOnDisk(cfg, false)
-		fmt.Println(infoStyle.Render("  " + certsDeclineHint(state)))
+		state, detail := certsOnDisk(cfg, false)
+		fmt.Println(infoStyle.Render("  " + certsDeclineHint(state, detail)))
 		return state, nil
 	}
 
@@ -447,51 +448,112 @@ const (
 	// certsStateSkipped: --skip-certs was used and the certs directory holds no
 	// CA. Recommending `gaia certs generate` is safe in this state only.
 	certsStateSkipped
-	// certsStateCAOnly: a CA certificate or CA key is on disk but there is no
-	// server certificate. `gaia certs generate` would replace that CA and
+	// certsStateCAOnly: a complete CA (certificate and key) is on disk but there
+	// is no server certificate. `gaia certs generate` would replace that CA and
 	// invalidate every client bundle issued from it, so the advice is
 	// `gaia certs create-server localhost` (the command needs a hostname;
 	// localhost is the name init itself gives the server certificate).
 	certsStateCAOnly
+	// certsStateCAIncomplete: exactly one of the CA certificate and the CA key is
+	// on disk. Neither `gaia certs generate` (replaces the CA) nor
+	// `gaia certs create-server` (needs both files) fixes that, so the advice
+	// is to restore the missing file and no command is printed.
+	certsStateCAIncomplete
+	// certsStateUnreadable: a certificate file could not be inspected for a
+	// reason other than not existing (a permission error, say). Nothing can be
+	// said about the CA, so no command is advised: `gaia certs generate` would
+	// replace a CA init merely failed to see.
+	certsStateUnreadable
 )
 
+// certsDetail carries what certsSummaryLines and certsDeclineHint need beyond
+// the state.
+type certsDetail struct {
+	// Err is the inspection error behind certsStateUnreadable.
+	Err error
+	// MissingCA is the CA file name absent in certsStateCAIncomplete.
+	MissingCA string
+}
+
 // certsOnDisk reads the certs directory and returns the state init should
-// report. A CA certificate (cfg.TLS.CACert) or a CA key (ca.key, the name
-// certs.GenerateCA writes) counts as a CA; a CA plus a server certificate is
-// certsStateReused, a CA alone is certsStateCAOnly. With no CA on disk the
-// result is certsStateSkipped when init was run with --skip-certs, else
-// certsStateNone. It only stats the files and never reads their contents.
-func certsOnDisk(cfg *config.Config, skipped bool) certsState {
+// report. Each file is stat'ed once; only "does not exist" means absent. Any
+// other stat error ends the inspection with certsStateUnreadable and that
+// error in the detail, because a CA init could not see must never be treated
+// as missing. A CA certificate (cfg.TLS.CACert) together with a server
+// certificate is certsStateReused, as is a complete CA (certificate and
+// ca.key, the name certs.GenerateCA writes) with one; a complete CA alone is
+// certsStateCAOnly; exactly one of the two CA files without that pairing is
+// certsStateCAIncomplete. With no CA file on disk the result is
+// certsStateSkipped when init was run with --skip-certs, else certsStateNone.
+// It only stats the files and never reads their contents.
+func certsOnDisk(cfg *config.Config, skipped bool) (certsState, certsDetail) {
+	var inspectErr error
 	exists := func(name string) bool {
-		_, err := os.Stat(filepath.Join(cfg.TLS.CertsDirectory, name))
-		return err == nil
+		if inspectErr != nil {
+			return false
+		}
+		path := filepath.Join(cfg.TLS.CertsDirectory, name)
+		_, err := os.Stat(path)
+		switch {
+		case err == nil:
+			return true
+		case errors.Is(err, fs.ErrNotExist):
+			return false
+		default:
+			inspectErr = fmt.Errorf("inspect %s: %w", path, err)
+			return false
+		}
 	}
-	hasCA := exists(cfg.TLS.CACert) || exists("ca.key")
+	hasCert := exists(cfg.TLS.CACert)
+	hasKey := exists("ca.key")
+	hasServer := exists(cfg.TLS.ServerCert)
 	switch {
-	case hasCA && exists(cfg.TLS.ServerCert) && exists(cfg.TLS.CACert):
-		return certsStateReused
-	case hasCA:
-		return certsStateCAOnly
+	case inspectErr != nil:
+		return certsStateUnreadable, certsDetail{Err: inspectErr}
+	case hasCert && hasServer:
+		// A CA certificate with a server certificate is a usable layout even
+		// without the CA key (handleCertificateSetup reuses it the same way).
+		return certsStateReused, certsDetail{}
+	case hasCert && hasKey:
+		return certsStateCAOnly, certsDetail{}
+	case hasCert:
+		return certsStateCAIncomplete, certsDetail{MissingCA: "ca.key"}
+	case hasKey:
+		return certsStateCAIncomplete, certsDetail{MissingCA: cfg.TLS.CACert}
 	case skipped:
-		return certsStateSkipped
+		return certsStateSkipped, certsDetail{}
 	default:
-		return certsStateNone
+		return certsStateNone, certsDetail{}
 	}
 }
 
 // certsDeclineHint is the follow-up line printed when certificate generation
-// was declined interactively. With a CA already on disk it never names
-// `gaia certs generate`, which would regenerate that CA.
-func certsDeclineHint(state certsState) string {
+// was declined interactively. With a CA already on disk, or with a directory
+// init could not inspect, it never names `gaia certs generate`, which would
+// regenerate a CA.
+func certsDeclineHint(state certsState, detail certsDetail) string {
 	switch state {
 	case certsStateReused:
 		return "The existing certificates were left in place."
 	case certsStateCAOnly:
 		return "A CA already exists; add the server certificate with: gaia certs create-server localhost\n" +
 			"    (use the daemon's DNS name instead of localhost if clients connect from other hosts)"
+	case certsStateCAIncomplete:
+		return fmt.Sprintf("The CA files are incomplete (%s is missing); restore it from a backup instead of creating a new CA.", detail.MissingCA)
+	case certsStateUnreadable:
+		return fmt.Sprintf("The certificates directory could not be inspected (%s); fix access to it before creating any certificate.", certsErrText(detail.Err))
 	default:
 		return "You can generate them later with: gaia certs generate"
 	}
+}
+
+// certsErrText is the inspection error as text, with a fallback for a detail
+// that carries none.
+func certsErrText(err error) string {
+	if err == nil {
+		return "unknown error"
+	}
+	return err.Error()
 }
 
 // certsSummaryLines returns the plain-text lines of the certificate block of
@@ -499,7 +561,7 @@ func certsDeclineHint(state certsState) string {
 // existing certificates is reported as such, with where they are, instead of
 // "Not generated": that wording sent readers off to regenerate certificates
 // that were already in place.
-func certsSummaryLines(state certsState, dir string) []string {
+func certsSummaryLines(state certsState, dir string, detail certsDetail) []string {
 	switch state {
 	case certsStateGenerated:
 		return []string{
@@ -521,10 +583,23 @@ func certsSummaryLines(state certsState, dir string) []string {
 	case certsStateCAOnly:
 		return []string{
 			"Certificates",
-			"  Status: Found an existing CA in " + dir + " but no server certificate",
+			"  Status: CA files found in " + dir + ", server certificate missing",
 			"  Run:    gaia certs create-server localhost",
 			"          (use the daemon's DNS name instead of localhost if clients connect from other hosts)",
 			"  Do not regenerate the CA: that invalidates every issued client bundle.",
+		}
+	case certsStateCAIncomplete:
+		return []string{
+			"Certificates",
+			"  Status: The CA files in " + dir + " are incomplete: " + detail.MissingCA + " is missing",
+			"  Restore " + detail.MissingCA + " from a backup. Do not regenerate the CA: that invalidates every issued client bundle.",
+		}
+	case certsStateUnreadable:
+		return []string{
+			"Certificates",
+			"  Status: Could not inspect the certificates directory " + dir,
+			"  Error:  " + certsErrText(detail.Err),
+			"  Fix access to the directory first; no certificate was created or replaced.",
 		}
 	case certsStateSkipped:
 		return []string{
@@ -578,7 +653,13 @@ func printSuccessSummary(cfg *config.Config, certState certsState) {
 	if certState != certsStateGenerated && certState != certsStateReused {
 		heading = warningStyle
 	}
-	for i, line := range certsSummaryLines(certState, cfg.TLS.CertsDirectory) {
+	// The state carries no detail; re-inspect for the two states that name
+	// one (the missing CA file, the inspection error).
+	var detail certsDetail
+	if certState == certsStateCAIncomplete || certState == certsStateUnreadable {
+		_, detail = certsOnDisk(cfg, false)
+	}
+	for i, line := range certsSummaryLines(certState, cfg.TLS.CertsDirectory, detail) {
 		switch {
 		case i == 0:
 			fmt.Println(heading.Render(line))
