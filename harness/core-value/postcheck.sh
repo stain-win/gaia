@@ -1075,7 +1075,7 @@ def parse_table(block, found, n):
         if not line:
             continue
         f = line.split(" ")
-        if len(f) != 5 or not re.fullmatch(r"[0-9]+", f[0]) or f[2] not in ("0", "1"):
+        if len(f) != 5 or not re.fullmatch(r"[0-9]+", f[0]) or f[2] not in ("0", "1", "-"):
             found.add("a record of the process table could not be parsed (sample %d)" % n)
             continue
         try:
@@ -1084,7 +1084,9 @@ def parse_table(block, found, n):
         except ValueError:
             found.add("a record of the process table could not be parsed (sample %d)" % n)
             continue
-        if not re.fullmatch(r"[0-9a-f]{64}", f[3]):
+        # A live process whose executable (or its signature) could not be read keeps a row with
+        # "-" in that column: the evidence is missing, so the scan fails closed.
+        if f[2] == "-" or not re.fullmatch(r"[0-9a-f]{64}", f[3]):
             found.add("the executable of process %s could not be read (sample %d)" % (f[0], n))
             continue
         if f[0] in recs:
@@ -1219,7 +1221,10 @@ def main():
                     else:
                         counts = {k: min(v, c.get(k, 0)) for k, v in counts.items()}
                 return {k: v for k, v in (counts or {}).items() if v > 0}
-            top_min = mins(tops)
+            # The engine lists a zombie as "[name] <defunct>"; the helper emits no row for a dead
+            # process, so those rows are left out of the engine's side only. A LIVE process whose
+            # arguments read like that stays in the table's side and the two then disagree: fails.
+            top_min = mins([[r for r in rows if not re.fullmatch(r"\[.*\] <defunct>", r)] for rows in tops])
             tab_min = mins([[" ".join(a[3]) for a in recs.values()] for recs in tabs])
             if top_min != tab_min:
                 found.add("the engine's process list (docker top) and the executable table disagree about the persistent processes (%d against %d)" % (sum(top_min.values()), sum(tab_min.values())))
@@ -1248,24 +1253,47 @@ PYEOF
 
 # PROC_TABLE_SH runs inside the HARNESS's helper container, which shares the daemon's pid
 # namespace. Every field is hex (x + pairs), so a NUL, tab or newline in a command line is
-# data, never a separator. A process that vanished between listing and reading is not a row.
+# data, never a separator. Which entries are not a row (GH-06), and nothing else:
+#   - one whose /proc directory is gone after it was read (it exited while being read: its
+#     fields cannot be trusted and it no longer runs);
+#   - a zombie: state Z (the field after the LAST closing parenthesis of stat, so a command
+#     name holding ") Z " is not one) with no readable executable and no thread but its own in
+#     its task directory (a thread-group leader that exited while other threads run is not dead).
+# Every other entry is a row. A live entry whose executable link, digest or signature could not
+# be read keeps "-" in that column, and the scan fails it closed. The proc root is a variable
+# so a test can point the script at a fake tree; nothing sets it inside the helper.
 # PROC_IMAGE is the multi-arch index digest of alpine:3.22, read from the local image on
 # 2026-12-19 (docker image inspect --format '{{json .RepoDigests}}'); a mutable tag could
 # be repointed. The README (plan 03-45) tells a human how to fetch it.
 PROC_IMAGE="alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
 PROC_TABLE_SH='hx() { od -An -v -tx1 | tr -d " \n"; }
-for p in /proc/[0-9]*; do
-  pid=${p#/proc/}
+R=${PROC_ROOT:-/proc}
+for p in "$R"/[0-9]*; do
+  pid=${p#"$R"/}
   [ "$pid" = "$$" ] && continue
+  st=$(cat "$p/stat" 2>/dev/null)
+  st=${st##*) }
+  st=${st%% *}
   exe=$(readlink "$p/exe" 2>/dev/null)
   if [ -z "$exe" ]; then
-    [ -e "$p" ] && printf "%s x - 0 x\n" "$pid"
+    [ -e "$p" ] || continue
+    if [ "$st" = Z ]; then
+      live=0
+      for t in "$p"/task/*; do
+        [ -e "$t" ] && [ "${t##*/}" != "$pid" ] && live=1
+      done
+      [ "$live" = 0 ] && continue
+    fi
+    printf "%s x - - x\n" "$pid"
     continue
   fi
   dig=$(sha256sum "$p/exe" 2>/dev/null | cut -d" " -f1)
   [ -n "$dig" ] || dig=-
-  if grep -qa "stain-win/gaia/apps/gaia/daemon" "$p/exe" 2>/dev/null; then sig=1; else sig=0; fi
-  printf "%s x%s %s %s x%s\n" "$pid" "$(printf "%s" "$exe" | hx)" "$sig" "$dig" "$(hx < "$p/cmdline" 2>/dev/null)"
+  grep -qa "stain-win/gaia/apps/gaia/daemon" "$p/exe" 2>/dev/null
+  case $? in 0) sig=1 ;; 1) sig=0 ;; *) sig=- ;; esac
+  cl=$(hx < "$p/cmdline" 2>/dev/null)
+  [ -e "$p" ] || continue
+  printf "%s x%s %s %s x%s\n" "$pid" "$(printf "%s" "$exe" | hx)" "$sig" "$dig" "$cl"
 done'
 
 # check_daemon_runtime: the id for the running daemon container.
