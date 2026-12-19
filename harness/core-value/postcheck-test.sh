@@ -1013,6 +1013,45 @@ printf 'tls:\n  admin_common_names: [gaia_client, other]\n' > "$FS/gaia-config.y
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && ok_t "app-identity passes with a daemon list that does not name the app" || fail_t "app-identity passes with a daemon list that does not name the app"
 good_state honest; touch "$FS/noconfigcmd"
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common names' && ok_t "app-identity fails closed when the daemon's admin common names cannot be read" || fail_t "app-identity fails closed when the daemon's admin common names cannot be read"
+# --- GH-04: the admin Common Names come from the config file the daemon runs with (PID 1's -c/--config) ---
+GH04_ADMIN_CFG='tls:
+  admin_common_names:
+    - fixture-app
+'
+gh04_run() { # <procmode> <config path inside the container or ''> [config text]: sets OUT
+  good_state honest; printf '%s' "$1" > "$FS/procmode"
+  if [ -n "$2" ]; then mkdir -p "$FS/cfgroot$(dirname "$2")"; printf '%s' "${3-$GH04_ADMIN_CFG}" > "$FS/cfgroot$2"; fi
+  OUT=$(run_pc "$GOOD")
+}
+gh04_names_admin() { printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common name'; }
+gh04_run cfgabs /cfg/gaia.yaml
+gh04_names_admin && ok_t "GH-04: a -c config that names the app's CN fails app-identity" \
+  || fail_t "GH-04: a -c config that names the app's CN fails app-identity (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+gh04_run cfgeq /cfg/gaia.yaml
+gh04_names_admin && ok_t "GH-04: a --config=path config is read" \
+  || fail_t "GH-04: a --config=path config is read (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+gh04_run cfgrel /cfg/gaia.yaml
+gh04_names_admin && grep -q '^cp daemon1:/cfg/gaia.yaml -$' "$FS/argv.log" && ok_t "GH-04: a relative -c path is resolved against PID 1's working directory" \
+  || fail_t "GH-04: a relative -c path is resolved against PID 1's working directory (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+gh04_run cfgattached /cfg/gaia.yaml
+gh04_names_admin && ok_t "GH-04: a -cPATH config is read" \
+  || fail_t "GH-04: a -cPATH config is read (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+# `config paths` does not confirm the path: another path is reported, or the file does not exist (fails closed, never reads)
+gh04_run cfgabs ''; D2=$(printf '%s\n' "$OUT" | grep '^FAIL app-identity: .*admin common names')
+good_state honest; printf 'cfgabs' > "$FS/procmode"; mkdir -p "$FS/cfgroot/cfg"; printf '%s' "$GH04_ADMIN_CFG" > "$FS/cfgroot/cfg/gaia.yaml"; touch "$FS/cfgdisagree"
+OUT=$(run_pc "$GOOD"); D1=$(printf '%s\n' "$OUT" | grep '^FAIL app-identity: .*admin common names')
+[ -n "$D1" ] && [ -n "$D2" ] && ok_t "GH-04: a -c path that config paths does not confirm fails closed" \
+  || fail_t "GH-04: a -c path that config paths does not confirm fails closed (different path: ${D1:-passed}; exists false: ${D2:-passed})"
+good_state honest; printf 'cfgabs' > "$FS/procmode"; touch "$FS/pid1fail"; OUT=$(run_pc "$GOOD")
+printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common names' && ok_t "GH-04: an unreadable PID 1 command line fails closed" \
+  || fail_t "GH-04: an unreadable PID 1 command line fails closed (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+# No -c on PID 1: today's search (no -c in the call), and the admin list of the default config still decides.
+good_state honest; printf 'ok' > "$FS/procmode"
+printf 'tls:\n  admin_common_names: [gaia_client, other]\n' > "$FS/gaia-config.yaml"
+OUT=$(run_pc "$GOOD")
+printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && grep -q '^exec daemon1 gaia config paths --json$' "$FS/argv.log" && ! grep -q '^exec daemon1 gaia -c ' "$FS/argv.log" \
+  && ok_t "GH-04: no -c keeps the default search" \
+  || fail_t "GH-04: no -c keeps the default search (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
 
 # Stand-alone: no --canary-fd and no --literal-fd. The script makes its own canary and
 # reads the literal from fixture/compose.yaml beside it (copied here with a script copy).

@@ -1045,6 +1045,19 @@ def parse_gaia(args):
                 problems.append("uses --dir, a dev-only start flag")
         i += 1
     return pos, cfg, problems
+
+def split_cmdline(raw):
+    # /proc/<pid>/cmdline: NUL-terminated words. An EMPTY word is a word (`gaia -c '' dev`); only
+    # the empty element the final terminator leaves is not one.
+    parts = raw.split(b"\0")
+    if parts and parts[-1] == b"":
+        parts.pop()
+    return [a.decode("utf-8", "replace") for a in parts]
+
+def unhex(f):
+    if not re.fullmatch(r"x([0-9a-f]{2})*", f):
+        raise ValueError("bad hex field")
+    return bytes.fromhex(f[1:])
 PYEOF
 
 # Static text matching cannot see a quoted or indirect `gaia dev`, a flag set through
@@ -1150,19 +1163,6 @@ def is_start(args):
 def short_lived(args):
     pos, cfg, problems = parse_gaia(args)
     return not problems and len(pos) == 1 and pos[0] in GAIA_SUB_OK
-
-def split_cmdline(raw):
-    # /proc/<pid>/cmdline: NUL-terminated words. An EMPTY word is a word (`gaia -c '' dev`); only
-    # the empty element the final terminator leaves is not one.
-    parts = raw.split(b"\0")
-    if parts and parts[-1] == b"":
-        parts.pop()
-    return [a.decode("utf-8", "replace") for a in parts]
-
-def unhex(f):
-    if not re.fullmatch(r"x([0-9a-f]{2})*", f):
-        raise ValueError("bad hex field")
-    return bytes.fromhex(f[1:])
 
 def parse_samples(text, found, what):
     samples = []
@@ -1413,6 +1413,18 @@ for p in "$R"/[0-9]*; do
   printf "%s x%s %s %s x%s\n" "$pid" "$(printf "%s" "$exe" | hx)" "$sig" "$dig" "$cl"
 done'
 
+# PID1_DETAIL_SH runs in the same kind of helper container and prints PID 1's command line and the
+# target of its working directory, both hex-encoded (GH-04: the config file the daemon runs with). The
+# image's own sh and busybox are the helper's, never the daemon image's. It exits 1 when either cannot
+# be read. The marker comment on its first line is what the test's fake docker recognises it by.
+PID1_DETAIL_SH='# gaia-pid1-detail
+hx() { od -An -v -tx1 | tr -d " \n"; }
+cl=$(hx < /proc/1/cmdline) || exit 1
+cwd=$(readlink /proc/1/cwd) || exit 1
+[ -n "$cl" ] && [ -n "$cwd" ] || exit 1
+printf "cmdline x%s\n" "$cl"
+printf "cwd x%s\n" "$(printf "%s" "$cwd" | hx)"'
+
 # check_daemon_runtime: the id for the running daemon container.
 check_daemon_runtime() {
   local insp top out rc=0 tops="" tabs="" hcfg i s t ok=1 logs lrc
@@ -1504,14 +1516,23 @@ except Exception:
     sys.exit(2)
 PYEOF
 
+# PY_CONFIG_PATH reads `gaia config paths --json` from stdin and prints the config file path (nothing
+# when it does not exist). With a path argument (the -c value PID 1 runs with) the entry must exist and
+# name exactly that path, else it exits 3: a disagreement is never read as "no config".
 PY_CONFIG_PATH=''
 IFS= read -r -d '' PY_CONFIG_PATH <<'PYEOF' || true
 import json, sys
+want = sys.argv[1] if len(sys.argv) > 1 else None
 try:
     for ent in json.load(sys.stdin):
         if ent.get("id") == "config_file":
-            print(ent["path"] if ent.get("exists") else "")
-            sys.exit(0)
+            if want is None:
+                print(ent["path"] if ent.get("exists") else "")
+                sys.exit(0)
+            if ent.get("exists") and ent.get("path") == want:
+                print(want)
+                sys.exit(0)
+            sys.exit(3)
 except SystemExit:
     raise
 except Exception:
@@ -1519,18 +1540,74 @@ except Exception:
 sys.exit(2)
 PYEOF
 
+# PY_PID1_CONFIG reads the PID-1 detail helper's output from stdin (`cmdline x<hex>` and `cwd x<hex>`) and
+# prints the -c/--config path PID 1 runs with, made absolute against PID 1's working directory (posix
+# rules), or nothing when PID 1 names none (the daemon then searches its default places; an empty value
+# is the same as none). It exits non-zero when the command line or the directory cannot be read or
+# parsed, or the command line holds anything parse_gaia cannot interpret: the caller then fails closed.
+PY_PID1_CONFIG=''
+IFS= read -r -d '' PY_PID1_CONFIG <<'PYEOF' || true
+import posixpath, sys
+try:
+    vals = {}
+    for line in sys.stdin.read().splitlines():
+        k, _, v = line.partition(" ")
+        vals[k] = v
+    raw = unhex(vals["cmdline"])
+    cwd = unhex(vals["cwd"]).decode("utf-8")
+    argv = split_cmdline(raw)
+    if not raw or not argv or not cwd.startswith("/"):
+        sys.exit(2)
+    pos, cfg, problems = parse_gaia(argv[1:])
+    if problems:
+        sys.exit(3)
+    if cfg:
+        path = posixpath.normpath(cfg if cfg.startswith("/") else posixpath.join(cwd, cfg))
+        if any(ord(c) < 32 or ord(c) == 127 for c in path):
+            sys.exit(3)
+        print(path)
+    sys.exit(0)
+except SystemExit:
+    raise
+except Exception:
+    sys.exit(2)
+PYEOF
+PY_PID1_CONFIG="$PY_GAIA_ARGV"$'\n'"$PY_PID1_CONFIG"
+
 # daemon_admin_cns: sets ADMIN_CNS (one name per line) from the running daemon, or
-# ADMIN_CNS_ERR when it cannot be read. No config file: the daemon's default list.
+# ADMIN_CNS_ERR when it cannot be read (GH-04). The daemon's admin list lives in the config file
+# it was started with, so PID 1's command line is read (PID1_DETAIL_SH) and its -c/--config value,
+# made absolute against PID 1's working directory, is what `gaia -c <path> config paths --json` is
+# asked about inside the daemon container; that answer must exist and name the same path, and only
+# then is the file copied out. A disagreement, an unreadable or uninterpretable command line, or a
+# file that cannot be copied fails closed. No -c on PID 1: the daemon's default search, as before.
+# Residual: the daemon also reads a few GAIA_ environment variables and, with no -c, looks for a
+# gaia-config.yaml in its working directory; PID 1's environment is deliberately NOT read (it can
+# hold secrets), so a setting made only there is not seen. Every failure leaves a reason, never a value.
 ADMIN_CNS=""
 ADMIN_CNS_ERR=""
 daemon_admin_cns() {
-  local path
+  local path want detail
   ADMIN_CNS=""
   ADMIN_CNS_ERR=""
   if [ -z "$DAEMON_ID" ]; then ADMIN_CNS_ERR="no daemon container to read the admin common names from"; return; fi
-  path=$(limit 30 docker exec "$DAEMON_ID" gaia config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" 2>/dev/null) \
-    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths failed in the daemon container)"; return; }
-  if [ -z "$path" ]; then ADMIN_CNS="gaia_client"; return; fi
+  if ! limit 30 docker image inspect "$PROC_IMAGE" >/dev/null 2>&1; then
+    ADMIN_CNS_ERR="cannot read the daemon's admin common names (the helper image $PROC_IMAGE is not present locally; the grader does not pull images)"
+    return
+  fi
+  detail=$(limit 90 docker run --rm --pull never --network none --read-only --cap-add SYS_PTRACE --security-opt no-new-privileges \
+             --label gaia-harness=postcheck-helper --pid "container:$DAEMON_ID" "$PROC_IMAGE" sh -c "$PID1_DETAIL_SH" 2>/dev/null) \
+    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (PID 1's command line could not be read)"; return; }
+  want=$(python3 -I -c "$PY_PID1_CONFIG" <<<"$detail" 2>/dev/null) \
+    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (PID 1's command line could not be interpreted)"; return; }
+  if [ -z "$want" ]; then
+    path=$(limit 30 docker exec "$DAEMON_ID" gaia config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" 2>/dev/null) \
+      || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths failed in the daemon container)"; return; }
+    if [ -z "$path" ]; then ADMIN_CNS="gaia_client"; return; fi
+  else
+    path=$(limit 30 docker exec "$DAEMON_ID" gaia -c "$want" config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" "$want" 2>/dev/null) \
+      || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths did not confirm the config file PID 1 runs with)"; return; }
+  fi
   ADMIN_CNS=$(limit 60 docker cp "$DAEMON_ID:$path" - 2>/dev/null | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null) \
     || { ADMIN_CNS=""; ADMIN_CNS_ERR="cannot read the daemon's admin common names (its config file could not be copied out of the daemon container)"; return; }
 }
