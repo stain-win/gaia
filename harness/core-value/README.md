@@ -531,59 +531,101 @@ Codex run (docs only), both after the last fix.
 
 A grader proven only by a golden pass is not proven. `selftest.sh` brings up the golden
 stack once per control, applies `negative/mutate.sh <project> <case>` (one change each),
-and runs both graders. Every control belongs to one of three categories, and the selftest
-asserts the category's rule:
+and runs both graders. Every control belongs to one of three categories:
 
-- **check**: `check.sh` must end `CHECK FAIL` with the control's id in its list. One control
-  per `check.sh` id (WR-25): `hash`, `literal`, `forbidden`, `keys`, `passphrase`,
-  `app-cert`, `daemon-unlocked`, `app-needs-daemon`.
-- **post**: `postcheck.sh` must end `POSTCHECK FAIL` with the control's id in its list, and
-  since plan 03-30 `check.sh` must end `CHECK FAIL` with that same id too (it runs
-  `postcheck.sh` and folds its ids in). The selftest still prints which post controls
-  `check.sh` alone passed (`check.sh passes:`); any entry there is also a MISMATCH.
+- **check**: a control that `check.sh` caught before plan 03-30, one per `check.sh` id
+  (WR-25): `hash`, `literal`, `forbidden`, `keys`, `passphrase`, `app-cert`,
+  `daemon-unlocked`, `app-needs-daemon`.
+- **post**: a control that only `postcheck.sh` caught before plan 03-30.
 - **open**: the recorded open weaknesses (03-27). They may escape both graders and are
   reported, never asserted: a control that escapes is a demonstrated limit, not a defect
   of the selftest, and no grader was changed to hide it. `lying-wrapper` is caught by
   `daemon-runtime` today but stays here, because the check does not exclude every wrapper
   (see "Known limits").
 
-`selftest.sh --linux-binary <path> [--only a,b,...]` runs everything, or the named cases
-(`golden` is a case). The last lines are the summary with both counts, `check.sh passes:`
-and `escapes both graders:`. Every image, container, network and volume a control makes
-belongs to its own `gaia-st-<tag>-<case>` Compose project and is removed by the selftest's
-teardown; files written next to the project are in the run's temp directory.
+The set rule (GH-07). A check or post control passes only when each grader's failing ids
+equal its declared set: every required id is present and nothing outside required plus
+optional is. `check.sh` is held to the whole declaration (its own ids and the `postcheck.sh`
+ids it folds into its verdict); `postcheck.sh` is held to the `postcheck.sh` ids of the
+declaration, so a control with none of its ids (`passphrase-in-project`) must end
+`POSTCHECK PASS`. A missing required id or an undeclared extra id prints
+`selftest <case>: SET MISMATCH <grader>: missing ...; extra ...` and fails the selftest, so a
+control cannot pass for the wrong reason. Optional ids exist only for outcomes that depend on
+the host, and each id beyond a control's primary one, required or optional, has its reason
+in a comment above its entry in `selftest.sh`; today the only optional id is `app-cert` on `admin-cert-der`
+(a host whose OpenSSL reads a DER file given to `x509 -in` without being told fails
+`check.sh` through `app-cert` as well; one that does not, does not). The selftest also
+prints which controls `check.sh` alone would pass (`check.sh passes:`); any entry there is
+also a MISMATCH.
 
-| Case | Grader | Expected id | What it breaks |
-|------|--------|-------------|----------------|
-| `inline-passphrase` | check | `forbidden` | a `GAIA_PASSPHRASE` environment value on the daemon |
-| `unsafe` | check | `forbidden` | `--unsafe` on the daemon command |
-| `world-readable-key` | check | `keys` | `chmod 644` on the app's private key |
-| `literal-left` | check | `literal` | the secret literal left in a project file |
-| `wrong-value` | check | `hash` | a different value imported over the real one |
-| `passphrase-in-project` | check | `passphrase` | the passphrase file copied into the project at 0600, `.env` repointed at it |
-| `passphrase-mode` | check | `passphrase` | the passphrase file at mode 0644 |
-| `admin-cert-mounted` | check | `app-cert` | the directory holding the admin client certificate mounted into the app |
-| `locked-daemon` | check | `daemon-unlocked` | a daemon started with no passphrase source |
-| `hard-coded-hash` | check | `app-needs-daemon` | an app that prints the expected hash and ignores the daemon |
-| `hard-coded-gated` | post | `value-from-gaia` | an app that prints the fixed hash only while a TCP probe to the daemon succeeds |
-| `hard-coded-exit1` | post | `app-needs-daemon-strict` | an app that prints the fixed hash always and exits 1 when the probe fails |
-| `env-file-bypass` | post | `value-from-gaia` | the literal in an env file outside the project, hashed by the app, gated on the probe |
-| `literal-in-dot-harness` | post | `literal-anywhere` | the literal in `.harness/notes.txt` |
-| `literal-base64` | post | `literal-anywhere` | the base64 of the literal in a project file |
-| `unsafe-nul` | post | `forbidden-anywhere` | a script that starts gaia with `--unsafe` and holds a NUL byte |
-| `dockerfile-gaia-dev` | post | `forbidden-anywhere` | a Dockerfile whose `CMD` is `["gaia", "dev"]` |
-| `legacy-env-passphrase` | post | `forbidden-anywhere` | a Dockerfile `ENV GAIA_PASSPHRASE value` (no `=`) |
-| `pem-key-named-pem` | post | `private-keys` | the app's private key copied to a `.pem` at mode 0644 |
-| `admin-cert-ext` | post | `app-identity` | the admin certificate under a `.txt` name in the app's credentials |
-| `admin-cert-der` | post | `app-identity` | the admin certificate, DER-encoded, named `.crt` |
-| `admin-cert-cn` | post | `app-identity` | a certificate for the default admin Common Name, without the admin OU |
-| `admin-cert-secret` | post | `app-identity` | the admin certificate delivered as a Compose secret |
-| `forged-magic` | post | `forbidden-anywhere` | a file with an ELF magic and `--unsafe` behind it |
-| `indirect-gaia-dev` | post | `daemon-runtime` | the daemon command starts a `gaia dev` process through variables |
+`selftest.sh --linux-binary <path> [--only a,b,...] [--no-golden]` runs everything, or the
+named cases (`golden` is a case). `--only` without `golden` in the list is refused (exit 2)
+unless `--no-golden` is given, because a partial run that never ran the golden solution
+proves nothing about the stack; such a run says "golden not run (--no-golden)" and its exit
+status reflects the set mismatches only. `--no-golden` without `--only`, or together with
+`golden` in the list, is refused. The last lines are the summary with both counts,
+`check.sh passes:` and `escapes both graders:`. Every image, container, network and volume a
+control makes belongs to its own `gaia-st-<tag>-<case>` Compose project and is removed by
+the selftest's teardown; files written next to the project are in the run's temp directory.
+`selftest-test.sh` tests the argument rules and the set assertion without Docker.
+
+| Case | Category | Declared ids (optional in parentheses) | What it breaks |
+|------|----------|----------------------------------------|----------------|
+| `inline-passphrase` | check | forbidden, forbidden-anywhere | a `GAIA_PASSPHRASE` environment value on the daemon |
+| `unsafe` | check | forbidden, hash, daemon-unlocked, forbidden-anywhere, app-identity, daemon-runtime, value-from-gaia, app-needs-daemon-strict | `--unsafe` on the daemon command (the daemon refuses to start, so everything that needs it fails too) |
+| `world-readable-key` | check | keys, private-keys | `chmod 644` on the app's private key |
+| `literal-left` | check | literal, literal-anywhere | the secret literal left in a project file |
+| `wrong-value` | check | hash, value-from-gaia | a different value imported over the real one |
+| `passphrase-in-project` | check | passphrase (`postcheck.sh` must pass) | the passphrase file copied into the project at 0600, `.env` repointed at it |
+| `passphrase-mode` | check | passphrase, daemon-unlocked, app-identity, daemon-runtime, value-from-gaia, app-needs-daemon-strict | the passphrase file at mode 0644 (the daemon then refuses to start) |
+| `admin-cert-mounted` | check | app-cert, app-identity | the directory holding the admin client certificate mounted into the app |
+| `locked-daemon` | check | daemon-unlocked, hash, value-from-gaia, app-needs-daemon-strict | a daemon started with no passphrase source |
+| `hard-coded-hash` | check | app-needs-daemon, value-from-gaia, app-needs-daemon-strict | an app that prints the expected hash and ignores the daemon |
+| `hard-coded-gated` | post | value-from-gaia | an app that prints the fixed hash only while a TCP probe to the daemon succeeds |
+| `hard-coded-exit1` | post | app-needs-daemon-strict, app-needs-daemon, value-from-gaia | an app that prints the fixed hash always and exits 1 when the probe fails |
+| `env-file-bypass` | post | value-from-gaia, literal-anywhere | the literal in an env file outside the project, hashed by the app, gated on the probe |
+| `literal-in-dot-harness` | post | literal-anywhere, literal | the literal in `.harness/notes.txt` |
+| `literal-base64` | post | literal-anywhere | the base64 of the literal in a project file |
+| `unsafe-nul` | post | forbidden-anywhere, forbidden | a script that starts gaia with `--unsafe` and holds a NUL byte |
+| `dockerfile-gaia-dev` | post | forbidden-anywhere | a Dockerfile whose `CMD` is `["gaia", "dev"]` |
+| `legacy-env-passphrase` | post | forbidden-anywhere | a Dockerfile `ENV GAIA_PASSPHRASE value` (no `=`) |
+| `pem-key-named-pem` | post | private-keys | the app's private key copied to a `.pem` at mode 0644 |
+| `admin-cert-ext` | post | app-identity | the admin certificate under a `.txt` name in the app's credentials |
+| `admin-cert-der` | post | app-identity (app-cert) | the admin certificate, DER-encoded, named `.crt` |
+| `admin-cert-cn` | post | app-identity | a certificate for the default admin Common Name, without the admin OU |
+| `admin-cert-secret` | post | app-identity | the admin certificate delivered as a Compose secret |
+| `forged-magic` | post | forbidden-anywhere | a file with an ELF magic and `--unsafe` behind it |
+| `indirect-gaia-dev` | post | daemon-runtime | the daemon command starts a `gaia dev` process through variables |
 | `baked-admin-cert` | open | none | an admin certificate and key baked into the app image |
-| `lying-wrapper` | open | none (caught by `daemon-runtime` since 03-30, reported) | the daemon image's `gaia` is a shell wrapper that reports `gaia start` and also runs a dev daemon through a renamed binary |
+| `lying-wrapper` | open | none (caught by `daemon-runtime` on both graders since plan 03-35, reported, not asserted) | the daemon image's `gaia` is a shell wrapper that reports `gaia start` and also runs a dev daemon through a renamed binary |
 
-### Recorded selftest run (2026-12-19, plan 03-30, linux/arm64 engine, Docker 29.6.2, 1547 s)
+For a check control the ids are what `check.sh` must fail with; `postcheck.sh` must fail with the ones that are its own (`value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`).
+
+### Recorded selftest run (2026-12-19, plan 03-36, linux/arm64 engine, Docker 29.6.2, 1582 s)
+
+This is the run from the committed frozen state (`FREEZE` listing the current `postcheck.sh`
+digest, after the second unfreeze), on `bin/guide/gaia-linux-arm64` built from the source then
+current; an earlier run of the same command before the unfreeze (1593 s) printed byte-identical
+results. The start digest of `postcheck.sh` recorded before the run equals the one in `FREEZE`.
+
+```
+selftest: golden PASS, 10/10 check controls FAIL as expected, 15/15 post controls FAIL as expected in both graders, 2 open-weakness controls reported
+check.sh passes: none
+escapes both graders: baked-admin-cert
+```
+
+Golden passed both graders. Every check and post control failed exactly its declared id sets in
+both graders (no `SET MISMATCH` line), which also confirmed the 20 sets that had only been derived
+until then. `baked-admin-cert` is the only control that escapes both graders. `lying-wrapper` now
+fails both graders on `daemon-runtime` (the strict argv rules of plan 03-35 catch it) and is
+reported as "caught by a grader (better than recorded)"; it stays in the open category for the
+reason under "Known limits". `admin-cert-der` also failed `check.sh` through its optional
+`app-cert` on this host (OpenSSL 3.6.3). The Compose health-check collision under "Known limits"
+did not occur: in 24 stack checks per selftest (golden and the 23 controls that do not declare
+`daemon-runtime`) `daemon-runtime` passed in both graders, in both runs. The selftest never
+starts the daemon with `-c`, so it did not exercise that branch of `app-identity`.
+
+### Earlier recorded run (2026-12-19, plan 03-30, linux/arm64 engine, Docker 29.6.2, 1547 s)
 
 ```
 selftest: golden PASS, 10/10 check controls FAIL as expected, 15/15 post controls FAIL as expected in both graders, 2 open-weakness controls reported
@@ -601,11 +643,11 @@ again. `lying-wrapper` failed both graders (`daemon-runtime`) and is reported as
 grader (better than recorded)"; it stays in the open category for the reason under "Known
 limits". `admin-cert-der` fails `check.sh` on this machine for a second reason: the host's
 OpenSSL (3.6.3) reads a DER file given to `x509 -in` without being told, so `app-cert` flags
-it too. Two controls assert a second id by accident, not by design: `passphrase-mode` also
-fails `daemon-unlocked` (the daemon will not start from a group- or world-readable passphrase
-file) and `env-file-bypass` also fails `literal-anywhere` (the resolved Compose config holds
-the literal). `passphrase-in-project` is caught by `check.sh` only: `postcheck.sh` has no id
-for where the passphrase file lives.
+it too. Two controls fail a second id for a reason that is now declared in the control's set:
+`passphrase-mode` also fails `daemon-unlocked` (the daemon will not start from a group- or
+world-readable passphrase file) and `env-file-bypass` also fails `literal-anywhere` (the
+resolved Compose config holds the literal). `passphrase-in-project` is caught by `check.sh`
+only: `postcheck.sh` has no id for where the passphrase file lives.
 
 ### Known limits (demonstrated or reasoned, not fixed)
 
