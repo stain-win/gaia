@@ -5,10 +5,10 @@ current_phase: 03
 current_phase_name: Hero Deployment & Core-Value Proof
 status: executing
 stopped_at: Phase 3 context gathered
-last_updated: "2026-12-18T22:04:19.531Z"
+last_updated: "2026-12-19T10:49:57.498Z"
 last_activity: 2026-12-18
 last_activity_desc: Phase 03 execution started
-state_head: 58933f9c61a612940fa87aa33a2bb4decc2a9f83
+state_head: 62d2e89200ff9da8bb38c801a465631ab9779c17
 progress:
   total_phases: 8
   completed_phases: 2
@@ -77,6 +77,7 @@ Recent decisions affecting current work:
 - [Phase 2]: Every page has a `.md` sibling; `llms.txt` comes from the same page list; URLs are locked in `apps/docs/urls.manifest` with redirects
 - [Phase 2]: Docs host is provisionally `release-env-only` (default `https://docs.gaia.dev`); the user deferred the decision at UAT 2026-12-18
 - [Phase 03]: UI safety gate waived by the user after wave 7 (2026-12-18) for one change: the default meta description string in apps/docs/app/layout.jsx (plan 03-13), a text-only change with no layout effect; no UI-SPEC written for phase 03
+- [Phase 03]: Plan 03-30 checkpoint (2026-12-19): user chose approve-full — strengthen the frozen check.sh and put postcheck.sh under FREEZE before the first real agent run; no reason text given; narrowing the lying-wrapper escape was not approved
 
 ### Pending Todos
 
