@@ -145,9 +145,53 @@ digests_json() {
   printf '%s\n' "$1" | jq -R -n '[inputs | select(length > 0) | capture("^(?<sha256>[0-9a-z]+)  (?<path>.+)$")]'
 }
 
+# audit_append <line>: append one line to UNFREEZE.log and confirm it is there.
+# Fails (and says why) when the log is a symlink or not a regular file (an append to
+# /dev/null "succeeds" and records nothing), when the append fails, or when the last
+# line read back is not the one written. Every FREEZE rewrite goes through this
+# before FREEZE changes (D-16, WR-21).
+audit_append() {
+  local line="$1" log="$HERE/UNFREEZE.log"
+  if [ -L "$log" ] || { [ -e "$log" ] && [ ! -f "$log" ]; }; then
+    err "cannot write UNFREEZE.log (it is a symlink or not a regular file): $log"
+    return 1
+  fi
+  if ! printf '%s\n' "$line" >> "$log" 2>/dev/null; then
+    err "cannot write UNFREEZE.log: $log"
+    return 1
+  fi
+  if [ "$(tail -n 1 "$log" 2>/dev/null)" != "$line" ]; then
+    err "cannot write UNFREEZE.log (the line did not read back): $log"
+    return 1
+  fi
+  return 0
+}
+
+# freeze_write <digests>: replace FREEZE through a temp file and a rename, so a
+# failure never leaves a half-written FREEZE.
+freeze_write() {
+  local tmp="$HERE/FREEZE.tmp.$$"
+  if ! printf '%s\n' "$1" > "$tmp" || ! mv "$tmp" "$HERE/FREEZE"; then
+    rm -f "$tmp"
+    err "could not write FREEZE"
+    return 1
+  fi
+}
+
+# freeze_digest_line <digests>: "path=sha256 path=sha256 ..." for UNFREEZE.log.
+freeze_digest_line() { printf '%s\n' "$1" | awk '{printf "%s%s=%s", (NR>1?" ":""), $2, $1}'; }
+
+# freeze_tracked: succeed when FREEZE is known to git: in the index (git ls-files)
+# or in HEAD (git cat-file). Run from the harness directory.
+freeze_tracked() {
+  git -C "$HERE" ls-files --error-unmatch FREEZE >/dev/null 2>&1 \
+    || git -C "$HERE" cat-file -e "HEAD:./FREEZE" >/dev/null 2>&1
+}
+
 # freeze_gate [<unfreeze reason>]: succeed when the frozen inputs match FREEZE.
 # On a mismatch with a reason: append "<UTC time> <reason> <new digests>" to
-# UNFREEZE.log and rewrite FREEZE. On a mismatch without one: refuse.
+# UNFREEZE.log (checked) and only then rewrite FREEZE. On a mismatch without one:
+# refuse.
 freeze_gate() {
   local reason="${1:-}" cur changed one_line digests now
   if [ ! -f "$HERE/FREEZE" ]; then
@@ -167,10 +211,15 @@ freeze_gate() {
     return 1
   fi
   one_line=$(printf '%s' "$reason" | tr '\t\r\n' '   ')
-  digests=$(printf '%s\n' "$cur" | awk '{printf "%s%s=%s", (NR>1?" ":""), $2, $1}')
+  digests=$(freeze_digest_line "$cur")
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  printf '%s\t%s\t%s\n' "$now" "$one_line" "$digests" >> "$HERE/UNFREEZE.log"
-  printf '%s\n' "$cur" > "$HERE/FREEZE"
+  # The audit line comes first. If it cannot be written, FREEZE stays as it is and
+  # nothing is reported as unfrozen.
+  if ! audit_append "$(printf '%s\t%s\t%s' "$now" "$one_line" "$digests")"; then
+    err "cannot write UNFREEZE.log; not unfreezing"
+    return 2
+  fi
+  freeze_write "$cur" || return 2
   err "unfrozen with the user's approval: $changed (logged to UNFREEZE.log)"
   FREEZE_STATE=unfrozen
   return 0
@@ -636,6 +685,7 @@ main() {
   UNFREEZE_REASON=""
   WRITE_FREEZE=0
   VERIFY_FREEZE=0
+  new_freeze=""
   FREEZE_STATE=frozen
   AGENT_STACK_TOUCHED=0
   DOCS_STARTED=0
@@ -675,8 +725,18 @@ main() {
       err "FREEZE already exists; it is written once. A change needs --unfreeze-with-user-approval \"<reason>\"."
       exit 2
     fi
-    freeze_compute > "$HERE/FREEZE.tmp.$$" || { rm -f "$HERE/FREEZE.tmp.$$"; exit 2; }
-    mv "$HERE/FREEZE.tmp.$$" "$HERE/FREEZE"
+    if freeze_tracked; then
+      err "refusing: FREEZE is tracked by git, so it is not regenerated; the committed FREEZE is the record (D-16)."
+      err "Restore it:  cd \"$HERE\" && git checkout -- FREEZE"
+      err "A real change to a frozen input goes through --unfreeze-with-user-approval \"<reason>\", which logs to UNFREEZE.log."
+      exit 2
+    fi
+    new_freeze=$(freeze_compute) || exit 2
+    if ! audit_append "$(printf '%s\t%s\t%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "write-freeze: FREEZE written" "$(freeze_digest_line "$new_freeze")")"; then
+      err "cannot write UNFREEZE.log; not writing FREEZE"
+      exit 2
+    fi
+    freeze_write "$new_freeze" || exit 2
     log "wrote FREEZE:"
     cat "$HERE/FREEZE"
     exit 0

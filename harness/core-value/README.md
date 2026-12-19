@@ -333,8 +333,16 @@ Per D-16:
   `FREEZE` holds the sha256 of `PROMPT.md`, every file under `fixture/` and
   `check.sh`. `run.sh` refuses to run when any of them differs. The only way past
   it is `--unfreeze-with-user-approval "<reason>"`, which a person must choose; it
-  appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and rewrites
-  `FREEZE`. Nobody else (and no agent) uses that flag.
+  appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and only then
+  rewrites `FREEZE` (through a temp file and a rename). If the line cannot be
+  written (the log is a directory or a symlink, the disk is full) the run says
+  `cannot write UNFREEZE.log; not unfreezing`, exits non-zero and leaves `FREEZE`
+  alone. Nobody else (and no agent) uses that flag.
+- **Every rewrite of `FREEZE` leaves a line.** `--write-freeze` refuses when
+  `FREEZE` is known to git (in the index or in `HEAD`): restore it with
+  `git checkout -- FREEZE` and use the approval flag for any change. For an untracked
+  `FREEZE` it appends `write-freeze: FREEZE written` with the digests to
+  `UNFREEZE.log` before the new `FREEZE` is moved into place.
 - **The freeze is checked twice, and the checker that runs is a verified copy.**
   `run.sh` hashes the frozen inputs before the agent starts and again after it
   exits, together with the files that decide how the run is graded and cleaned up
@@ -446,7 +454,7 @@ commit it.
 | `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker, evidence, cleanup |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
 | `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
-| `UNFREEZE.log` | Appended only when the user approves a change to a frozen input |
+| `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written` |
 | `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line) with fake credentials and no agent or Docker |
 | `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
 | `evidence/` | One folder per run (created by the first run) |
