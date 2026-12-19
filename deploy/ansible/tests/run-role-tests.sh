@@ -12,6 +12,7 @@
 # the playbook output (it carries no passphrase: the tasks are no_log).
 #
 # Cases P1-P5: the passphrase file (roles/gaia/tasks/passphrase.yml).
+# Cases G1-G6: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -72,6 +73,14 @@ run_playbook() { # run_playbook PLAYBOOK VARSFILE [extra args]; sets OUT and RC
   shift 2
   set +e
   OUT=$("$PLAYBOOK" -i 'localhost,' -c local "$@" -e "@$vars" "$pb" 2>&1)
+  RC=$?
+  set -e
+}
+
+# run_guard [ansible-playbook args]: run tests/guards.yml; sets OUT and RC.
+run_guard() {
+  set +e
+  OUT=$("$PLAYBOOK" -i 'localhost,' -c local "$@" "$here/guards.yml" 2>&1)
   RC=$?
   set -e
 }
@@ -191,6 +200,74 @@ elif [ "$(sha256_of "$DIR/passphrase")" != "$sha_a" ]; then
   fail P5 "the passphrase file content changed"
 else
   pass P5
+fi
+
+# ---------------------------------------------------------------- G1-G6 ----
+
+guard_msg='openssl rand -hex 32'
+hex31=$(gen_secret | cut -c1-31)
+hex64="$(gen_secret)$(gen_secret | cut -c1-16)"
+
+# expect_refused CASE KEY...: the last run must exit non-zero with the guard's
+# own message (not some unrelated failure) and must not echo any KEY.
+expect_refused() {
+  local case_id=$1 key
+  shift
+  if [ "$RC" -eq 0 ]; then
+    fail "$case_id" "the guard let the play through"
+    return
+  fi
+  if ! grep -qF "$guard_msg" <<<"$OUT"; then
+    fail "$case_id" "the play failed, but not with the guard's message"
+    return
+  fi
+  for key in "$@"; do
+    if grep -qF -e "$key" <<<"$OUT"; then
+      fail "$case_id" "the output carries the key"
+      return
+    fi
+  done
+  pass "$case_id"
+}
+
+# G1 role defaults only.
+run_guard
+expect_refused G1 'change-me-in-production-use-random-64-char-string'
+
+# G2 the production inventory placeholder.
+run_guard -e "@$PWD/inventories/production/group_vars/all.yml"
+expect_refused G2 'CHANGE_THIS_TO_A_RANDOM_64_CHAR_STRING'
+
+# G3 the staging inventory placeholder.
+run_guard -e "@$PWD/inventories/staging/group_vars/all.yml"
+expect_refused G3 'staging-test-key-change-for-production'
+
+# G4 a random key one character short of 32.
+mkdir -p "$work/g"
+(
+  umask 077
+  printf 'gaia_audit_hmac_key: "%s"\n' "$hex31" >"$work/g/short.yml"
+  printf 'gaia_audit_hmac_key: "%s"\n' "$hex64" >"$work/g/good.yml"
+)
+run_guard -e "@$work/g/short.yml"
+expect_refused G4 "$hex31"
+
+# G5 a random 64-hex key.
+run_guard -e "@$work/g/good.yml"
+if [ "$RC" -ne 0 ]; then
+  fail G5 "the guard refused a random 64-hex key"
+elif grep -qF "$hex64" <<<"$OUT"; then
+  fail G5 "the output carries the key"
+else
+  pass G5
+fi
+
+# G6 audit off: the default key is fine.
+run_guard -e gaia_audit_enabled=false
+if [ "$RC" -ne 0 ]; then
+  fail G6 "the guard refused a play with audit logging off"
+else
+  pass G6
 fi
 
 # ------------------------------------------------------------------ end ----
