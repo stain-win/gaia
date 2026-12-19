@@ -14,7 +14,7 @@
 # Cases P1-P5: the passphrase file (roles/gaia/tasks/passphrase.yml).
 # Cases S1-S2: a symlink planted at the passphrase path is refused and its
 #   target is left alone (the play runs as root on a real host).
-# Cases G1-G6: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
+# Cases G1-G9: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -308,6 +308,26 @@ mkdir -p "$work/g"
 )
 run_guard -e "@$work/g/short.yml"
 expect_refused G4 "$hex31"
+
+# G7 a mixed-case placeholder-shaped key that is long enough.
+mixed="Please-ChAnGe-this-key-$(gen_secret | cut -c1-12)"
+printf 'gaia_audit_hmac_key: "%s"\n' "$mixed" >"$work/g/mixed.yml"
+run_guard -e "@$work/g/mixed.yml"
+expect_refused G7 "$mixed"
+
+# G8 other placeholder words ("placeholder", "example", "test-key"), mixed case.
+for word in PlaceHolder EXAMPLE Test-Key; do
+  wkey="$(gen_secret | cut -c1-14)-$word-$(gen_secret | cut -c1-14)"
+  printf 'gaia_audit_hmac_key: "%s"\n' "$wkey" >"$work/g/word.yml"
+  run_guard -e "@$work/g/word.yml"
+  expect_refused "G8-$word" "$wkey"
+done
+
+# G9 a short mixed-case key (guards the length rule on its own).
+short="Ab$(gen_secret | cut -c1-20)"
+printf 'gaia_audit_hmac_key: "%s"\n' "$short" >"$work/g/short2.yml"
+run_guard -e "@$work/g/short2.yml"
+expect_refused G9 "$short"
 
 # G5 a random 64-hex key.
 run_guard -e "@$work/g/good.yml"

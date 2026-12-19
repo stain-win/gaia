@@ -1,14 +1,42 @@
 ---
 # Checks that run before the role changes anything. Imported first by main.yml
-# with tags always.
+# with tags always, so they run whatever tags the operator passes.
 
-- name: Refuse to deploy with the shipped default audit HMAC key
+# WR-06: while audit logging is on, the audit HMAC key must be a real secret.
+# It is refused when
+#   - it is shorter than 32 characters;
+#   - it is one of the placeholder values this repository ships (the list
+#     below, copied exactly from defaults/main.yml and the two inventories);
+#   - its lower-cased form contains a placeholder-shaped word ("change",
+#     "placeholder", "example", "test-key").
+# Neither the failure message nor the success message interpolates the key.
+# (assert prints the condition, which names variables, never their values.)
+- name: Refuse to deploy with a placeholder or short audit HMAC key
   ansible.builtin.assert:
     that:
-      - not (gaia_audit_enabled | bool) or
-        gaia_audit_hmac_key != "change-me-in-production-use-random-64-char-string"
+      - >-
+        not (gaia_audit_enabled | bool)
+        or (
+          (gaia_audit_hmac_key | string | length) >= 32
+          and (gaia_audit_hmac_key | string) not in gaia_audit_hmac_key_placeholders
+          and (gaia_audit_hmac_key_forbidden_words
+               | select('in', gaia_audit_hmac_key | string | lower) | list | length) == 0
+        )
     fail_msg: >-
-      gaia_audit_hmac_key is still the default shipped with this role.
-      Audit-log hashes would be forgeable. Set a unique key, e.g.:
-      openssl rand -hex 32
+      gaia_audit_hmac_key is not a usable secret: audit-log hashes would be
+      forgeable. While audit logging is on, the key must be at least 32
+      characters, must not be a placeholder shipped with this role or its
+      inventories, and must not contain "change", "placeholder", "example" or
+      "test-key" in any letter case. Set a unique key from Ansible Vault, e.g.
+      generate one with: openssl rand -hex 32
     success_msg: "Audit HMAC key has been customized"
+  vars:
+    gaia_audit_hmac_key_placeholders:
+      - "change-me-in-production-use-random-64-char-string"
+      - "CHANGE_THIS_TO_A_RANDOM_64_CHAR_STRING"
+      - "staging-test-key-change-for-production"
+    gaia_audit_hmac_key_forbidden_words:
+      - "change"
+      - "placeholder"
+      - "example"
+      - "test-key"
