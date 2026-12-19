@@ -398,8 +398,33 @@ assert_open() {
   return 0
 }
 
+# helper_image_ref <postcheck.sh>: the digest-pinned helper image postcheck.sh runs in, read out
+# of its PROC_IMAGE line so the reference lives in one place (RH-02; run.sh has the same
+# function). Prints it and returns 0 only for exactly one line PROC_IMAGE="alpine@sha256:<64 hex>".
+helper_image_ref() {
+  local ref
+  ref=$(sed -n 's/^PROC_IMAGE="\(alpine@sha256:[0-9a-f]\{64\}\)"$/\1/p' "$1" 2>/dev/null) || return 1
+  [ -n "$ref" ] && [ "$(printf '%s\n' "$ref" | wc -l | tr -d ' ')" = 1 ] || return 1
+  printf '%s' "$ref"
+}
+
+# preflight_helper_image: postcheck.sh never pulls and fails daemon-runtime and app-identity
+# when its helper image is not in the local cache, which would show up as an unexplained
+# golden failure after minutes of work. Refuse first (exit 2); never pull from here.
+preflight_helper_image() {
+  local ref
+  ref=$(helper_image_ref "$HERE/postcheck.sh") \
+    || { echo "selftest: cannot read the helper image reference (PROC_IMAGE) from $HERE/postcheck.sh" >&2; exit 2; }
+  if ! docker image inspect "$ref" >/dev/null 2>&1; then
+    echo "selftest: the helper image postcheck.sh needs is not present locally: $ref" >&2
+    echo "selftest: it never pulls images. Get it once, then run again:  docker pull $ref" >&2
+    exit 2
+  fi
+}
+
 selftest_main() {
   parse_args "$@"
+  preflight_helper_image
   BINARY=$(cd "$(dirname "$BINARY")" && pwd -P)/$(basename "$BINARY")
   local TAG run name grader req opt out verdict pc_out pc_verdict applied
   TAG=$(printf '%s' "$$" | tail -c 5)

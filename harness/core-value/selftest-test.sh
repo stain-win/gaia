@@ -91,6 +91,44 @@ else
   fail_t "--no-golden without --only is refused (status $RUN_RC)"
 fi
 
+# --- RH-02: the helper image is preflighted -------------------------------------------
+# postcheck.sh never pulls and fails daemon-runtime and app-identity without its pinned
+# helper image, so selftest.sh looks for it first (docker image inspect) and refuses with
+# the pull command. The fake docker here fails every call, so the image counts as absent.
+PC_REF=$(sed -n 's/^PROC_IMAGE="\(.*\)"$/\1/p' "$HERE/postcheck.sh")
+: > "$FAKE_LOG"
+run_selftest --linux-binary "$BIN" --only golden
+if [ "$RUN_RC" -eq 2 ] && grep -qF "docker pull $PC_REF" <<<"$RUN_OUT" && grep -qF "$PC_REF" <<<"$RUN_OUT" \
+   && [ "$(cat "$FAKE_LOG")" = "image inspect $PC_REF" ]; then
+  ok_t "an absent helper image refuses the run (status 2), names the image and the pull command, and makes no other docker call"
+else
+  fail_t "an absent helper image refuses the run (status $RUN_RC; docker calls: $(tr '\n' '|' < "$FAKE_LOG"))"
+fi
+if ! grep -qE '(^| )pull( |$)' "$FAKE_LOG"; then ok_t "the preflight makes no pull call"; else fail_t "the preflight makes no pull call"; fi
+if [ "$(helper_image_ref "$HERE/postcheck.sh")" = "$PC_REF" ] && [ -n "$PC_REF" ]; then
+  ok_t "the reference selftest.sh uses is the one postcheck.sh holds"
+else
+  fail_t "the reference selftest.sh uses is the one postcheck.sh holds"
+fi
+printf '#!/bin/sh\necho x\n' > "$T/pc-noimage"
+printf '#!/bin/sh\nPROC_IMAGE="alpine:3.22"\n' > "$T/pc-tagimage"
+if ! helper_image_ref "$T/pc-noimage" >/dev/null && ! helper_image_ref "$T/pc-tagimage" >/dev/null && ! helper_image_ref "$T/none"; then
+  ok_t "a missing, tag-only or unreadable PROC_IMAGE gives no reference"
+else
+  fail_t "a missing, tag-only or unreadable PROC_IMAGE gives no reference"
+fi
+# With the image present the preflight returns and the run goes on.
+mkdir -p "$T/bin-present"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$FAKE_DOCKER_LOG"\nexit 0\n' > "$T/bin-present/docker"
+chmod 755 "$T/bin-present/docker"
+: > "$FAKE_LOG"
+( PATH="$T/bin-present:$PATH" FAKE_DOCKER_LOG="$FAKE_LOG" preflight_helper_image ) >/dev/null 2>&1
+if [ "$?" -eq 0 ] && [ "$(cat "$FAKE_LOG")" = "image inspect $PC_REF" ]; then
+  ok_t "with the image present the preflight passes after one image inspect"
+else
+  fail_t "with the image present the preflight passes after one image inspect"
+fi
+
 # --- Part 2: the set assertion -------------------------------------------------------
 reset_state() {
   MISMATCHES=(); CHK_N=0; CHK_OK=0; POST_N=0; POST_OK=0; OPEN_N=0

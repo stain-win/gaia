@@ -886,6 +886,17 @@ random_alnum() {
   printf '%s' "${s:0:$n}"
 }
 
+# helper_image_ref <postcheck.sh>: the digest-pinned helper image postcheck.sh runs its
+# process and admin-name reads in, read out of that file's PROC_IMAGE line so the
+# reference lives in one place (RH-02). Prints it and returns 0 only when exactly one
+# line has the form PROC_IMAGE="alpine@sha256:<64 hex>"; anything else returns 1.
+helper_image_ref() {
+  local ref
+  ref=$(sed -n 's/^PROC_IMAGE="\(alpine@sha256:[0-9a-f]\{64\}\)"$/\1/p' "$1" 2>/dev/null) || return 1
+  [ -n "$ref" ] && [ "$(printf '%s\n' "$ref" | wc -l | tr -d ' ')" = 1 ] || return 1
+  printf '%s' "$ref"
+}
+
 # ------------------------------------------------------------------- main ----
 
 cleanup() {
@@ -1062,6 +1073,18 @@ main() {
   DOCS_URL="http://127.0.0.1:${DOCS_PORT}"
   REPO_ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { err "the docs build needs the repository (git rev-parse failed)"; exit 2; }
   [ -f "$REPO_ROOT/Makefile" ] || { err "no Makefile at the repository root $REPO_ROOT"; exit 2; }
+  # postcheck.sh never pulls and fails daemon-runtime and app-identity when its helper image
+  # is not in the local cache. That must not first show up after a whole agent run (RH-02):
+  # look for the image now, and never pull it from here.
+  local helper_image
+  helper_image=$(helper_image_ref "$HERE/postcheck.sh") \
+    || { err "cannot read the helper image reference (PROC_IMAGE) from $HERE/postcheck.sh"; exit 2; }
+  if ! docker image inspect "$helper_image" >/dev/null 2>&1; then
+    err "the helper image postcheck.sh needs is not present locally: $helper_image"
+    err "The runner never pulls images, and without it the postcheck grader fails daemon-runtime and app-identity on a correct stack."
+    err "Get it once, then run again:  docker pull $helper_image"
+    exit 2
+  fi
   if [ -n "$(docker ps -aq --filter 'name=^gaia-docs$' 2>/dev/null)" ]; then
     err "a container named gaia-docs already exists (the docs Compose file fixes that name)."
     err "This run will not stop or reuse a container it did not start; stop it yourself, then run again."
