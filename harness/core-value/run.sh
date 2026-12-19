@@ -229,7 +229,7 @@ auth_description() {
     codex)
       if [ -n "${CODEX_API_KEY:-}" ]; then echo "Codex API key (CODEX_API_KEY)"
       elif [ -n "${OPENAI_API_KEY:-}" ]; then echo "Codex API key (OPENAI_API_KEY)"
-      else echo "ChatGPT login (a copy of auth.json sits in the sandbox for the run; the agent can read it)"; fi ;;
+      else echo "ChatGPT login (a copy of auth.json sits in the run's work directory, outside the project, for the run; the agent can read it)"; fi ;;
   esac
 }
 

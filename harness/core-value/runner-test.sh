@@ -148,6 +148,51 @@ for ag in claude codex; do
   expect_not "$ag: a work directory that is not run.sh's is not trusted"         agent_home_in_work "$ag" "$FAKEHOME/elsewhere/home" "$FAKEHOME/elsewhere"
   expect_not "$ag: the work directory itself is refused as the agent HOME"       agent_home_in_work "$ag" "$WORKX" "$WORKX"
 done
+# ---- the agent config directories sit outside the project (WR-22) ------------
+# CODEX_HOME holds a copy of auth.json on the ChatGPT path and CLAUDE_CONFIG_DIR holds
+# the agent's settings. Under <sandbox>/.harness they are inside the project, which is
+# the Docker build context, so a `COPY . .` in a Dockerfile the agent wrote would send
+# them to the daemon. Under run.sh (GAIA_HARNESS_WORK_DIR set) both live in the work
+# directory instead. Dry-run mode only; nothing real is read or created.
+WORKXC=$(cd "$WORKX" && pwd -P)
+printed_var() { # <agent> <var name> <work dir env value> : the dry-run's "  VAR=value" line
+  local a=$1 var=$2 w=$3
+  agent_home_in_work "$a" "$WORKX/home" "$w" 2>&1 | sed -n "s/^  $var=//p"
+}
+for ag in claude codex; do
+  case "$ag" in
+    claude) cvar=CLAUDE_CONFIG_DIR; cname=claude-config ;;
+    codex)  cvar=CODEX_HOME;        cname=codex-home ;;
+  esac
+  got=$(printed_var "$ag" "$cvar" "$WORKX")
+  [ "$got" = "$WORKXC/$cname" ] && ok "$ag: under run.sh the config dir is $cname in the work directory" \
+    || fail "$ag: under run.sh the config dir is $cname in the work directory (printed '$got')"
+  case "$got/" in
+    "$WORKXC/proj/"*|"") fail "$ag: the config dir is outside the sandbox (printed '$got')" ;;
+    *)                   ok   "$ag: the config dir is outside the sandbox" ;;
+  esac
+  case "$(agent_home_in_work "$ag" "$WORKX/home" "$WORKX" 2>&1)" in
+    *"outside the project"*) ok "$ag: the dry run says the config dir is outside the project" ;;
+    *) fail "$ag: the dry run says the config dir is outside the project" ;;
+  esac
+  # Without a work directory (the spike's way of calling) nothing changes: the
+  # config dir stays under the sandbox's .harness, and the dry run says so.
+  SBXC=$(cd "$TMP/sbx" && pwd -P)
+  out=$(agent_home_run "$ag" "$TMP/agent-home-ok" 2>&1)
+  got=$(printf '%s\n' "$out" | sed -n "s/^  $cvar=//p")
+  [ "$got" = "$SBXC/.harness/$cname" ] && ok "$ag: without a work directory the config dir stays under the sandbox's .harness" \
+    || fail "$ag: without a work directory the config dir stays under the sandbox's .harness (printed '$got')"
+  case "$out" in
+    *"inside the sandbox"*) ok "$ag: the dry run says the config dir is inside the sandbox" ;;
+    *) fail "$ag: the dry run says the config dir is inside the sandbox" ;;
+  esac
+  # A symlink planted at the config dir's place is refused, not followed.
+  mkdir -p "$TMP/planted-target"
+  ln -s "$TMP/planted-target" "$WORKX/$cname"
+  expect_not "$ag: a symlink planted at $cname in the work directory is refused" agent_home_in_work "$ag" "$WORKX/home" "$WORKX"
+  rm -f "$WORKX/$cname"
+  expect     "$ag: the same run is accepted once the symlink is gone"             agent_home_in_work "$ag" "$WORKX/home" "$WORKX"
+done
 # canon_path itself
 ( . "$HERE/agents/lib-paths.sh"
   want="$(cd "$TMP" && pwd -P)/x/y"
@@ -478,6 +523,11 @@ services:
 YAML
     ;;
 esac
+{
+  echo "pwd=$(pwd -P)"
+  echo "config=${CLAUDE_CONFIG_DIR:-<unset>}"
+  if [ -e ./.harness ]; then echo "harness_dir=yes"; else echo "harness_dir=no"; fi
+} > @LOG@/agent.facts
 touch @LOG@/agent.done
 echo '{"type":"result","subtype":"success"}'
 FAKE
@@ -537,6 +587,19 @@ for scen in direct dotenv include; do
   expect_not "$scen: nothing under evidence/ holds a fake credential"  grep -rqF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
   expect_not "$scen: nothing printed holds a fake credential"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$TMP/run.out"
 done
+# WR-22: while the (stub) agent runs, its config directory is in run.sh's work
+# directory, not in its project, and the project has no .harness directory.
+new_world direct
+run_world
+facts_pwd=$(sed -n 's/^pwd=//p' "$WLOG/agent.facts" 2>/dev/null)
+facts_cfg=$(sed -n 's/^config=//p' "$WLOG/agent.facts" 2>/dev/null)
+expect     "the stub agent recorded where it ran"                               test -n "$facts_pwd"
+expect     "the config directory is claude-config beside the project"           test "$facts_cfg" = "$(dirname "$facts_pwd")/claude-config"
+case "$facts_cfg/" in
+  "$facts_pwd/"*|"/") fail "the config directory is outside the sandbox project while the agent runs (config $facts_cfg)" ;;
+  *)                   ok   "the config directory is outside the sandbox project while the agent runs" ;;
+esac
+expect     "the project has no .harness directory while the agent runs"         grep -q '^harness_dir=no$' "$WLOG/agent.facts"
 expect     "the post-agent calls include the checker's own compose config" bash -c "grep -q 'phase=post argv=\[compose -p .* config' '$WLOG/calls.log'"
 expect_not "the teardown reads no agent file (no compose down)"      bash -c "grep -q 'argv=\[compose .* down' '$WLOG/calls.log'"
 
