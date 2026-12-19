@@ -45,6 +45,18 @@ expect     "restoring the prompt passes again"         bash "$RUN" --verify-free
 printf '# x\n' >> "$TMP/hv/check.sh"
 expect_not "a changed checker is refused"              bash "$RUN" --verify-freeze
 cp "$HERE/check.sh" "$TMP/hv/check.sh"
+expect     "restoring the checker passes again"        bash "$RUN" --verify-freeze
+
+# postcheck.sh is frozen too (plan 03-30): a changed copy is refused like the checker.
+printf '# x\n' >> "$TMP/hv/postcheck.sh"
+expect_not "a changed postcheck grader is refused"     bash "$RUN" --verify-freeze
+out=$(bash "$RUN" --verify-freeze 2>&1 || true)
+case "$out" in *postcheck.sh*) ok "the refusal names postcheck.sh" ;; *) fail "the refusal names postcheck.sh" ;; esac
+cp "$HERE/postcheck.sh" "$TMP/hv/postcheck.sh"
+rm "$TMP/hv/postcheck.sh"
+expect_not "a deleted postcheck grader is refused"     bash "$RUN" --verify-freeze
+cp "$HERE/postcheck.sh" "$TMP/hv/postcheck.sh"
+expect     "restoring the postcheck grader passes again" bash "$RUN" --verify-freeze
 
 printf 'x\n' > "$TMP/hv/fixture/extra.txt"
 expect_not "an extra fixture file is refused"          bash "$RUN" --verify-freeze
@@ -71,7 +83,8 @@ expect_not "write-freeze refuses to overwrite"         bash "$RUN" --write-freez
 rm "$TMP/hv/FREEZE"
 expect_not "a run without FREEZE is refused"           bash "$RUN" --verify-freeze
 expect     "write-freeze creates it once"              bash "$RUN" --write-freeze
-expect     "FREEZE lists the prompt, checker and fixture" bash -c "grep -q ' PROMPT.md\$' '$TMP/hv/FREEZE' && grep -q ' check.sh\$' '$TMP/hv/FREEZE' && grep -q ' fixture/compose.yaml\$' '$TMP/hv/FREEZE'"
+expect     "FREEZE lists the prompt, both checkers and the fixture" bash -c "grep -q ' PROMPT.md\$' '$TMP/hv/FREEZE' && grep -q ' check.sh\$' '$TMP/hv/FREEZE' && grep -q ' postcheck.sh\$' '$TMP/hv/FREEZE' && grep -q ' fixture/compose.yaml\$' '$TMP/hv/FREEZE'"
+expect     "the committed FREEZE lists postcheck.sh"    bash -c "grep -q ' postcheck.sh\$' '$HERE/FREEZE'"
 
 # ---- WR-21: every FREEZE rewrite leaves a checked audit line ---------------------
 # Test 3: write-freeze after `rm FREEZE` (hv is not a git repository) still works and
@@ -632,9 +645,9 @@ FAKE
 # new_world <scenario> [checker script [postcheck script]]: a fresh copy of the harness
 # inside a git repository, the fakes, the stub agent and, optionally, a stub checker
 # (which needs a new FREEZE in the copy; the real FREEZE is never touched) and a stub
-# postcheck. postcheck.sh is not frozen, so replacing it needs no FREEZE rewrite. A stub
-# checker given without a postcheck gets a passing stub one; with no stub checker the
-# world keeps the real check.sh and the real postcheck.sh.
+# postcheck. Both are frozen (plan 03-30), so the FREEZE copy is recomputed after both are
+# in place. A stub checker given without a postcheck gets a passing stub one; with no stub
+# checker the world keeps the real check.sh and the real postcheck.sh.
 new_world() {
   rm -rf "$WORLD" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
   mkdir -p "$WORLD/harness" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
@@ -650,9 +663,9 @@ new_world() {
   write_stub_agent "$1"
   if [ -n "${2:-}" ]; then
     cp "$2" "$WORLD/harness/core-value/check.sh"
+    cp "${3:-$TMP/pc-clean}" "$WORLD/harness/core-value/postcheck.sh"
     rm -f "$WORLD/harness/core-value/FREEZE"
     bash "$WORLD/harness/core-value/run.sh" --write-freeze >/dev/null
-    cp "${3:-$TMP/pc-clean}" "$WORLD/harness/core-value/postcheck.sh"
   fi
 }
 
@@ -803,7 +816,7 @@ expect     "both graders pass: meta.json holds the postcheck digest"            
 expect     "both graders pass: the digest is the stub postcheck's"                   bash -c "jq -e --arg d '$(sha_of_file "$TMP/pc-clean")' '.postcheck_sha256 == \$d' '$meta'"
 expect     "both graders pass: postcheck.txt is in the evidence"                     grep -q 'POSTCHECK PASS' "$(world_evidence)/postcheck.txt"
 expect     "both graders pass: the terminal shows the checker output, then the postcheck output" bash -c "awk '/^CHECK PASS$/ {c=NR} /^POSTCHECK PASS$/ {p=NR} END {exit !(c && p && p > c)}' '$TMP/run.out'"
-expect     "both graders pass: the watched list holds postcheck.sh"                  jq -e '[.watched_at_start[].path] | index("postcheck.sh") != null' "$meta"
+expect     "both graders pass: the freeze list holds postcheck.sh and the watched list does not" jq -e '([.freeze[].path] | index("postcheck.sh") != null) and ([.watched_at_start[].path] | index("postcheck.sh") == null)' "$meta"
 # A passing checker with a postcheck whose last line is not POSTCHECK PASS (an exit 0 from
 # a script that never reached its verdict) is not a pass.
 printf '#!/usr/bin/env bash\necho "ok half"\nexit 0\n' > "$TMP/pc-nolast"
@@ -854,8 +867,8 @@ meta="$(world_evidence)/meta.json"
 expect     "tamper control: the untouched clean-checker world is HARNESS PASS"  bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
 expect     "meta.json holds equal frozen digests at start and after the agent"  jq -e '.freeze == .freeze_after_agent and (.freeze | length) > 0' "$meta"
 expect     "meta.json holds equal watched digests at start and after the agent" jq -e '.watched_at_start == .watched_after_agent and (.watched_at_start | length) > 0' "$meta"
-expect     "the watched list covers run.sh, postcheck.sh, the wrappers, the Makefile and the docs Compose file" \
-  jq -e '[.watched_at_start[].path] as $p | (["run.sh","postcheck.sh","agents/claude.sh","agents/codex.sh","agents/lib-paths.sh","Makefile","deploy/docker/docker-compose.docs.yml"] - $p) == []' "$meta"
+expect     "the watched list covers run.sh, the wrappers, the Makefile and the docs Compose file" \
+  jq -e '[.watched_at_start[].path] as $p | (["run.sh","agents/claude.sh","agents/codex.sh","agents/lib-paths.sh","Makefile","deploy/docker/docker-compose.docs.yml"] - $p) == []' "$meta"
 expect     "a watched file that exists is recorded with its digest"             jq -e '[.watched_at_start[] | select(.path == "deploy/docker/docker-compose.docs.yml")][0].sha256 | test("^[0-9a-f]{64}$")' "$meta"
 expect     "meta.json says the checker ran"                                      jq -e '.checker_ran == true' "$meta"
 expect     "meta.json records freeze_head_blob as untracked (the world has no commit)" jq -e '.freeze_head_blob == "untracked"' "$meta"
