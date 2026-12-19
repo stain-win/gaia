@@ -27,16 +27,22 @@
     path: "{{ gaia_db_file }}"
   register: gaia_db_stat
 
+# Only this task reads the value, and it keeps no_log: it stores one boolean (is a
+# non-empty gaia_passphrase supplied) and nothing else. The assert below tests that
+# boolean, so it needs no no_log and its failure message is not censored.
+- name: Note whether a non-empty gaia_passphrase was supplied
+  ansible.builtin.set_fact:
+    gaia_passphrase_supplied: "{{ gaia_passphrase is defined and (gaia_passphrase | length > 0) }}"
+  no_log: true
+
 - name: Require gaia_passphrase (Ansible Vault or -e @file) on first run, when the database does not exist yet
   ansible.builtin.assert:
     that:
-      - gaia_passphrase is defined
-      - gaia_passphrase | length > 0
+      - gaia_passphrase_supplied | bool
     fail_msg: >-
       gaia_passphrase is required on the first run. Supply it from Ansible Vault
       or an extra-vars file (-e @/secure/path/gaia-secrets.yml); never commit it.
   when: not gaia_db_stat.stat.exists
-  no_log: true
 
 - name: Inspect the existing passphrase file
   ansible.builtin.stat:
