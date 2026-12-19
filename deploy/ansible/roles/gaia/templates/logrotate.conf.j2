@@ -9,7 +9,7 @@
 {{ log_path }} {
     size {{ gaia_logrotate_size }}
     rotate {{ gaia_logrotate_rotate }}
-{% if gaia_logrotate_compress %}
+{% if gaia_logrotate_compress | bool %}
     compress
     delaycompress
 {% endif %}

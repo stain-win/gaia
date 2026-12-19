@@ -1,0 +1,50 @@
+---
+# Role test: render the role's templates on the host with the role's defaults,
+# without running any role task (no root, no systemd, no network). Driven by
+# run-role-tests.sh (cases R1-R3); it takes its extra vars from the runner and
+# nothing else, and writes into {{ test_dir }}.
+#
+# include_vars loads the role's defaults/ and vars/ the way the role sees them,
+# at a precedence below -e, so an extra var overrides a default exactly as it
+# does in a real play (and a string such as "false" arrives as a string).
+
+- name: Role test - render templates
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: false
+
+  tasks:
+    - name: Load the role defaults
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../roles/gaia/defaults/main.yml"
+
+    - name: Load the role vars
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../roles/gaia/vars/main.yml"
+
+    # no_log: the config carries the audit HMAC key when audit logging is on.
+    - name: Render gaia-config.yaml
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/gaia/templates/gaia-config.yaml.j2"
+        dest: "{{ test_dir }}/gaia-config.yaml"
+        mode: "0600"
+      no_log: true
+
+    - name: Render gaia.service
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/gaia/templates/gaia.service.j2"
+        dest: "{{ test_dir }}/gaia.service"
+        mode: "0600"
+
+    - name: Render gaia-backup.sh
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/gaia/templates/gaia-backup.sh.j2"
+        dest: "{{ test_dir }}/gaia-backup.sh"
+        mode: "0600"
+
+    - name: Render logrotate.conf
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/gaia/templates/logrotate.conf.j2"
+        dest: "{{ test_dir }}/logrotate.conf"
+        mode: "0600"

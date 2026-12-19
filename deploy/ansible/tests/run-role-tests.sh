@@ -14,7 +14,10 @@
 # Cases P1-P5: the passphrase file (roles/gaia/tasks/passphrase.yml).
 # Cases S1-S2: a symlink planted at the passphrase path is refused and its
 #   target is left alone (the play runs as root on a real host).
-# Cases G1-G9: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
+# Cases G1-G10: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
+# Cases R1-R3: the rendered templates (tests/render-templates.yml); a string
+#   "false" from -e must switch a feature off in the template as in the guard.
+# Case W1: the guard is wired into site.yml for --tags service (--list-tasks).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -329,6 +332,31 @@ printf 'gaia_audit_hmac_key: "%s"\n' "$short" >"$work/g/short2.yml"
 run_guard -e "@$work/g/short2.yml"
 expect_refused G9 "$short"
 
+# G10 long enough but built from too few distinct characters (the keys are
+# built here and never printed).
+zeros=$(printf '0%.0s' $(seq 1 32))
+abcd=$(printf 'abcd%.0s' $(seq 1 8))
+seven=$(printf 'k3Zq9Xw%.0s' $(seq 1 6) | cut -c1-40)
+g10_bad=""
+n=0
+for lowkey in "$zeros" "$abcd" "$seven"; do
+  n=$((n + 1))
+  printf 'gaia_audit_hmac_key: "%s"\n' "$lowkey" >"$work/g/low$n.yml"
+  run_guard -e "@$work/g/low$n.yml"
+  if [ "$RC" -eq 0 ]; then
+    g10_bad="$g10_bad low-variety key $n was let through;"
+  elif ! grep -qF "$guard_msg" <<<"$OUT"; then
+    g10_bad="$g10_bad key $n failed, but not with the guard's message;"
+  elif grep -qF -e "$lowkey" <<<"$OUT"; then
+    g10_bad="$g10_bad the output carries key $n;"
+  fi
+done
+if [ -n "$g10_bad" ]; then
+  fail G10 "${g10_bad# }"
+else
+  pass G10
+fi
+
 # G5 a random 64-hex key.
 run_guard -e "@$work/g/good.yml"
 if [ "$RC" -ne 0 ]; then
@@ -345,6 +373,139 @@ if [ "$RC" -ne 0 ]; then
   fail G6 "the guard refused a play with audit logging off"
 else
   pass G6
+fi
+
+# ---------------------------------------------------------------- R1-R3 ----
+
+# run_render [ansible-playbook args]: render the templates into DIR; sets OUT
+# and RC. The config render is no_log, so the output never carries the key.
+run_render() {
+  set +e
+  OUT=$("$PLAYBOOK" -i 'localhost,' -c local -e "test_dir=$DIR" "$@" \
+    "$here/render-templates.yml" 2>&1)
+  RC=$?
+  set -e
+}
+
+# count_in FILE PATTERN: number of lines in FILE matching the regex (0 if none).
+count_in() {
+  local n
+  n=$(grep -c -e "$2" "$1" || true)
+  printf '%s' "${n:-0}"
+}
+
+count_fixed() { # count_fixed FILE STRING
+  local n
+  n=$(grep -c -F -e "$2" "$1" || true)
+  printf '%s' "${n:-0}"
+}
+
+default_key='change-me-in-production-use-random-64-char-string'
+
+# R1 audit logging off by a STRING "false" (what -e passes): the rendered config
+# has no audit mapping, no hmac_key line and not the default placeholder key.
+new_dir r1
+run_render -e gaia_audit_enabled=false
+if [ "$RC" -ne 0 ] || [ ! -f "$DIR/gaia-config.yaml" ]; then
+  fail R1 "the render play failed (exit $RC)"
+elif [ "$(count_in "$DIR/gaia-config.yaml" '^audit:')" -ne 0 ]; then
+  fail R1 "audit off still renders an audit: block"
+elif [ "$(count_in "$DIR/gaia-config.yaml" 'hmac_key')" -ne 0 ]; then
+  fail R1 "audit off still renders an hmac_key line"
+elif [ "$(count_fixed "$DIR/gaia-config.yaml" "$default_key")" -ne 0 ]; then
+  fail R1 "audit off still renders the default placeholder key"
+else
+  pass R1
+fi
+
+# R2 audit on (the default) with a real key: the block carries that key, the
+# file is 0600, and the play output does not echo the key.
+new_dir r2
+r2_key="$hex64"
+printf 'gaia_audit_hmac_key: "%s"\n' "$r2_key" >"$work/g/r2.yml"
+run_render -e "@$work/g/r2.yml"
+if [ "$RC" -ne 0 ] || [ ! -f "$DIR/gaia-config.yaml" ]; then
+  fail R2 "the render play failed (exit $RC)"
+elif [ "$(count_in "$DIR/gaia-config.yaml" '^audit:')" -ne 1 ]; then
+  fail R2 "audit on does not render the audit: block"
+elif [ "$(count_fixed "$DIR/gaia-config.yaml" "hmac_key: \"$r2_key\"")" -ne 1 ]; then
+  fail R2 "the rendered hmac_key is not the supplied key"
+elif [ "$(mode_of "$DIR/gaia-config.yaml")" != 600 ]; then
+  fail R2 "the rendered config is not mode 0600"
+elif grep -qF -e "$r2_key" <<<"$OUT"; then
+  fail R2 "the output carries the key"
+else
+  pass R2
+fi
+
+# R3 log compression off by a STRING "false": no compress directive. A control
+# render with the default must still carry it, so the case can fail.
+new_dir r3
+run_render -e gaia_logrotate_compress=false
+r3_off=""
+if [ "$RC" -ne 0 ] || [ ! -f "$DIR/logrotate.conf" ]; then
+  fail R3 "the render play failed (exit $RC)"
+else
+  r3_off=$(count_in "$DIR/logrotate.conf" '^[[:space:]]*compress')
+  new_dir r3-default
+  run_render
+  if [ "$RC" -ne 0 ] || [ ! -f "$DIR/logrotate.conf" ]; then
+    fail R3 "the control render play failed (exit $RC)"
+  elif [ "$(count_in "$DIR/logrotate.conf" '^[[:space:]]*compress')" -ne 1 ]; then
+    fail R3 "the default render has no compress directive (control)"
+  elif [ "$r3_off" -ne 0 ]; then
+    fail R3 "compress false still renders a compress directive"
+  else
+    pass R3
+  fi
+fi
+
+# ------------------------------------------------------------------- W1 ----
+
+# W1 the guard is wired into site.yml for --tags service: the preflight task is
+# listed with --list-tasks (no host is contacted). The negative half runs the
+# same listing against a copy of this tree whose main.yml has the preflight
+# import removed, so the case is shown to fail when the wiring is gone.
+guard_task='Refuse to deploy with a placeholder or short audit HMAC key'
+inv="$PWD/inventories/production/hosts.yml"
+
+list_tasks() { # list_tasks ROOT: --tags service listing of ROOT/site.yml; sets OUT and RC
+  set +e
+  OUT=$(cd "$1" && ANSIBLE_ROLES_PATH="$1/roles" "$PLAYBOOK" -i "$inv" \
+    --list-tasks --tags service site.yml 2>&1)
+  RC=$?
+  set -e
+}
+
+list_tasks "$PWD"
+w1_real_rc=$RC
+w1_real=$(grep -cF "$guard_task" <<<"$OUT" || true)
+
+w1copy="$work/w1copy"
+mkdir -p "$w1copy"
+cp -R "$PWD/." "$w1copy/"
+# Drop the three-line preflight import (name, import_tasks, tags) from the COPY.
+awk '
+  /^- name: Check the audit HMAC key before changing anything/ { skip = 3 }
+  skip > 0 { skip--; next }
+  { print }
+' "$w1copy/roles/gaia/tasks/main.yml" >"$w1copy/roles/gaia/tasks/main.yml.new"
+mv "$w1copy/roles/gaia/tasks/main.yml.new" "$w1copy/roles/gaia/tasks/main.yml"
+list_tasks "$w1copy"
+w1_cut_rc=$RC
+w1_cut=$(grep -cF "$guard_task" <<<"$OUT" || true)
+w1_removed=$(grep -c 'preflight' "$w1copy/roles/gaia/tasks/main.yml" || true)
+
+if [ "$w1_real_rc" -ne 0 ]; then
+  fail W1 "--list-tasks failed on site.yml (exit $w1_real_rc)"
+elif [ "$w1_real" -lt 1 ]; then
+  fail W1 "--tags service does not list the HMAC guard task"
+elif [ "$w1_cut_rc" -ne 0 ] || [ "$w1_removed" -ne 0 ]; then
+  fail W1 "the negative half could not remove the import (exit $w1_cut_rc)"
+elif [ "$w1_cut" -ne 0 ]; then
+  fail W1 "the guard is still listed with the import removed: the case cannot fail"
+else
+  pass W1
 fi
 
 # ------------------------------------------------------------------ end ----
