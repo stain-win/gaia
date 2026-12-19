@@ -60,6 +60,9 @@ jobs:
       - name: Run tests
         run: make test
 
+      - name: Run Go client library tests
+        run: cd libs/go && GOWORK=off go test ./...
+
       - name: Run go vet
         run: cd apps/gaia && go vet ./...
 
