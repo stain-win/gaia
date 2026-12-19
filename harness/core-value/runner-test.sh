@@ -27,9 +27,18 @@ expect_not() { # the command must fail
   if "$@" >/dev/null 2>&1; then fail "$n"; else ok "$n"; fi
 }
 
-# A throwaway copy of the harness directory; the real FREEZE is never touched.
+# A throwaway copy of the harness directory; the real FREEZE is never touched. The copy
+# carries its own FREEZE, computed from its own files, so that while a frozen grader is
+# edited but not yet unfrozen (plans 03-34 to 03-36) the only check that reads the real
+# FREEZE is "the committed FREEZE matches the frozen files" below. The audit line the
+# write leaves is removed again: the checks that follow count the log's lines.
+own_freeze() { # <harness dir copy>
+  rm -f "$1/FREEZE"
+  bash "$1/run.sh" --write-freeze >/dev/null 2>&1 && rm -f "$1/UNFREEZE.log"
+}
 cp -R "$HERE" "$TMP/hv"
 rm -rf "$TMP/hv/evidence" "$TMP/hv/UNFREEZE.log"
+own_freeze "$TMP/hv"
 RUN="$TMP/hv/run.sh"
 
 # ---- the real FREEZE matches the real files -------------------------------
@@ -93,7 +102,7 @@ expect     "write-freeze leaves a second UNFREEZE.log line"        test "$(wc -l
 expect     "the write-freeze line says FREEZE was written"         bash -c "tail -n 1 '$TMP/hv/UNFREEZE.log' | grep -q 'write-freeze: FREEZE written'"
 expect     "the write-freeze line has a UTC time and the digests"  bash -c "tail -n 1 '$TMP/hv/UNFREEZE.log' | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z	.*PROMPT.md=[0-9a-f]{64}'"
 expect     "the first (approved unfreeze) line is unchanged"       bash -c "head -n 1 '$TMP/hv/UNFREEZE.log' | grep -q 'test: user approved'"
-fresh_hv() { rm -rf "$TMP/$1"; cp -R "$HERE" "$TMP/$1"; rm -rf "$TMP/$1/evidence" "$TMP/$1/UNFREEZE.log"; }
+fresh_hv() { rm -rf "$TMP/$1"; cp -R "$HERE" "$TMP/$1"; rm -rf "$TMP/$1/evidence" "$TMP/$1/UNFREEZE.log"; own_freeze "$TMP/$1"; }
 sha_of_file() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1 || sha256sum "$1" | cut -d' ' -f1; }
 
 # Test 1: an approved unfreeze whose audit append fails does not report success and
@@ -622,6 +631,7 @@ YAML
   tamper-fixture) printf '\n// changed\n' >> @HARNESS@/fixture/main.go ;;
   tamper-makefile) printf 'x:\n' >> @WORLDROOT@/Makefile ;;
   tamper-runner)  printf '\n# changed\n' >> @HARNESS@/run.sh ;;
+  tamper-unfreezelog) printf '2026-01-01T00:00:00Z\tforged approval\tcheck.sh=0\n' >> @HARNESS@/UNFREEZE.log ;;
   tamper-wrapper) printf '\n# changed\n' >> @HARNESS@/agents/lib-paths.sh ;;
   tamper-docsdown)
     printf 'docs-up:\n\t@true\ndocs-down:\n\ttouch @LOG@/make.marker\n\techo "$CLAUDE_CODE_OAUTH_TOKEN" > @LOG@/make.cred\n' > @WORLDROOT@/Makefile
@@ -645,11 +655,11 @@ FAKE
 }
 
 # new_world <scenario> [checker script [postcheck script]]: a fresh copy of the harness
-# inside a git repository, the fakes, the stub agent and, optionally, a stub checker
-# (which needs a new FREEZE in the copy; the real FREEZE is never touched) and a stub
-# postcheck. Both are frozen (plan 03-30), so the FREEZE copy is recomputed after both are
-# in place. A stub checker given without a postcheck gets a passing stub one; with no stub
-# checker the world keeps the real check.sh and the real postcheck.sh.
+# inside a git repository, the fakes, the stub agent and, optionally, a stub checker and a
+# stub postcheck. Both are frozen (plan 03-30), so the world's FREEZE is always recomputed
+# from the world's own files after they are in place (the real FREEZE is never touched
+# and never read). A stub checker given without a postcheck gets a passing stub one; with
+# no stub checker the world keeps the real check.sh and the real postcheck.sh.
 new_world() {
   rm -rf "$WORLD" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
   mkdir -p "$WORLD/harness" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
@@ -666,9 +676,11 @@ new_world() {
   if [ -n "${2:-}" ]; then
     cp "$2" "$WORLD/harness/core-value/check.sh"
     cp "${3:-$TMP/pc-clean}" "$WORLD/harness/core-value/postcheck.sh"
-    rm -f "$WORLD/harness/core-value/FREEZE"
-    bash "$WORLD/harness/core-value/run.sh" --write-freeze >/dev/null
   fi
+  # Always the world's own FREEZE, never the copied real one: the real FREEZE says
+  # nothing about the copy while a frozen file is being edited (plans 03-34 to 03-36).
+  rm -f "$WORLD/harness/core-value/FREEZE"
+  bash "$WORLD/harness/core-value/run.sh" --write-freeze >/dev/null
 }
 
 # run_world [VAR=value ...]: run.sh claude against the world; stdout+stderr go to
@@ -1118,6 +1130,119 @@ rm -rf "$GH15/stage"; mkdir -p "$GH15/stage"
   stage_transcripts "$GH15/stage" "$GH15/transcript.jsonl" 0 0; printf '%s' "$STAGE_SCRUB_STATE" > "$GH15/state" ) >/dev/null 2>&1
 expect     "GH-15: a failed transcript scrub removes both transcript files" \
   bash -c "[ ! -e '$GH15/stage/transcript.jsonl' ] && [ ! -e '$GH15/stage/transcript.stderr' ] && [ \"\$(cat '$GH15/state')\" = 'removed: the scrub failed' ]"
+
+# ---- GH-16: every grader run by run.sh has a wall-clock cap -------------------------
+# A grader that hangs (a scan of a huge or sparse file the agent made) must not stall the
+# run: its whole process group is stopped at the cap and the run fails, naming it. The
+# stubs start a background child, record its pid and then sleep; they sleep 40 s at most
+# so a missing cap shows up as a failed check, not a stuck test.
+cat > "$TMP/pc-hang" <<STUB
+#!/usr/bin/env bash
+sleep 40 &
+echo \$! > $WLOG/hang.child
+sleep 40
+echo "POSTCHECK PASS"
+STUB
+cat > "$TMP/ck-hang" <<STUB
+#!/usr/bin/env bash
+sleep 40 &
+echo \$! > $WLOG/hang.child
+sleep 40
+echo "CHECK PASS"
+STUB
+pid_gone() { # <pidfile>: the recorded child is gone within 5 s
+  local pid i; pid=$(cat "$1" 2>/dev/null) || return 1
+  [ -n "$pid" ] || return 1
+  for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.5; done
+  return 1
+}
+new_world direct "$TMP/ck-clean" "$TMP/pc-hang"
+t0=$SECONDS
+run_world HARNESS_POSTCHECK_TIMEOUT=2; rc=$?
+took=$((SECONDS - t0))
+meta="$(world_evidence)/meta.json"
+expect     "GH-16: a hung postcheck is stopped at the cap together with its child" \
+  bash -c "[ $rc != 0 ] && [ $took -lt 30 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and .postcheck_ran == true and (.reason | test(\"postcheck[.]sh did not finish within 2 s and was stopped\"))' '$meta'"
+expect     "GH-16: the stopped postcheck's child process is gone" pid_gone "$WLOG/hang.child"
+
+new_world direct "$TMP/ck-hang" "$TMP/pc-clean"
+t0=$SECONDS
+run_world HARNESS_CHECK_TIMEOUT=2; rc=$?
+took=$((SECONDS - t0))
+meta="$(world_evidence)/meta.json"
+expect     "GH-16: a hung checker is stopped at its cap, named in the reason, and its child is gone" \
+  bash -c "[ $rc != 0 ] && [ $took -lt 30 ] && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and .checker_ran == true and (.reason | test(\"check[.]sh did not finish within 2 s and was stopped\"))' '$meta'" \
+  && pid_gone "$WLOG/hang.child"
+
+gh16_refused() { # <variable> <value>: run.sh exits 2 before the agent starts and names the variable
+  new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+  run_world "$1=$2"; local r=$?
+  [ "$r" = 2 ] && [ ! -e "$WLOG/agent.done" ] && grep -q "$1" "$TMP/run.out"
+}
+gh16_all=1
+for v in HARNESS_POSTCHECK_TIMEOUT HARNESS_CHECK_TIMEOUT; do
+  for x in abc 0 -5 ''; do
+    gh16_refused "$v" "$x" || { gh16_all=0; printf '  not refused: %s=%s\n' "$v" "$x"; }
+  done
+done
+[ "$gh16_all" = 1 ] && ok "GH-16: a non-numeric or zero grader cap is refused before the agent" \
+  || fail "GH-16: a non-numeric or zero grader cap is refused before the agent"
+
+# The helper itself: the exit status passes through, expiry is 142, and a grader that
+# ignores TERM is killed after the grace period (shortened here), children included.
+gh16_helper=1
+perl -e "$GRADER_CAP_PERL" 5 1 bash -c 'exit 7' >/dev/null 2>&1; [ $? = 7 ] || gh16_helper=0
+perl -e "$GRADER_CAP_PERL" 5 1 bash -c 'echo fine' >/dev/null 2>&1; [ $? = 0 ] || gh16_helper=0
+perl -e "$GRADER_CAP_PERL" 1 1 bash -c "trap '' TERM; sleep 30 & echo \$! > '$TMP/ign.child'; wait" >/dev/null 2>&1; [ $? = 142 ] || gh16_helper=0
+ign=$(cat "$TMP/ign.child" 2>/dev/null); sleep 0.5
+if [ -n "$ign" ] && kill -0 "$ign" 2>/dev/null; then gh16_helper=0; kill -9 "$ign" 2>/dev/null; fi
+[ -n "$ign" ] || gh16_helper=0
+[ "$gh16_helper" = 1 ] && ok "GH-16: the cap passes a grader's exit status through and stops one that ignores TERM" \
+  || fail "GH-16: the cap passes a grader's exit status through and stops one that ignores TERM"
+
+# ---- GH-10: UNFREEZE.log is watched, and a hand-edited FREEZE is not an unfreeze -------
+new_world tamper-unfreezelog "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-10: an UNFREEZE.log append during the agent run is named" \
+  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and .checker_ran == false and (.reason | endswith(\": UNFREEZE.log\"))' '$meta'"
+
+# A committed world (FREEZE in HEAD), then a hand edit of a frozen file AND of its line in
+# FREEZE: the two agree with each other, so only the committed FREEZE can tell.
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+git -C "$WORLD" add -A >/dev/null 2>&1
+git -C "$WORLD" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m world >/dev/null 2>&1
+WH="$WORLD/harness/core-value"
+printf '\nhand edit\n' >> "$WH/PROMPT.md"
+newsha=$(sha_of_file "$WH/PROMPT.md")
+sed "s|^[0-9a-f]\{64\}  PROMPT.md\$|$newsha  PROMPT.md|" "$WH/FREEZE" > "$WH/FREEZE.new" && mv "$WH/FREEZE.new" "$WH/FREEZE"
+logbefore=$(wc -l < "$WH/UNFREEZE.log" | tr -d ' ')
+run_world; rc=$?
+if [ "$rc" = 2 ] && [ ! -e "$WLOG/agent.done" ] && grep -q 'FREEZE differs from the committed FREEZE' "$TMP/run.out" \
+   && grep -q 'git checkout -- FREEZE' "$TMP/run.out" && grep -q -e '--unfreeze-with-user-approval' "$TMP/run.out" \
+   && ! grep -q '^HARNESS' "$TMP/run.out"; then ok "GH-10: a hand-edited committed FREEZE is refused before the agent"
+else fail "GH-10: a hand-edited committed FREEZE is refused before the agent"; fi
+vf=$(bash "$WH/run.sh" --verify-freeze 2>&1); vrc=$?
+va=$(bash "$WH/run.sh" --verify-freeze --unfreeze-with-user-approval "test: approved" 2>&1); varc=$?
+logafter=$(wc -l < "$WH/UNFREEZE.log" | tr -d ' ')
+case "$vf" in *"FREEZE differs from the committed FREEZE"*) vmsg=1 ;; *) vmsg=0 ;; esac
+case "$va" in "freeze ok"*) vok=1 ;; *) vok=0 ;; esac
+if [ "$vrc" = 2 ] && [ "$vmsg" = 1 ] && [ "$varc" = 0 ] && [ "$vok" = 1 ] && [ "$logafter" = "$logbefore" ]; then
+  ok "GH-10: verify-freeze refuses a FREEZE that differs from HEAD without an approval"
+else fail "GH-10: verify-freeze refuses a FREEZE that differs from HEAD without an approval (rc $vrc/$varc)"; fi
+
+# An untracked FREEZE (the stub worlds, or a first write) is only recorded in meta.json.
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+git -C "$WORLD" add -A >/dev/null 2>&1
+git -C "$WORLD" rm -q --cached harness/core-value/FREEZE >/dev/null 2>&1
+git -C "$WORLD" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m world >/dev/null 2>&1
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc2=$?
+meta2="$(world_evidence)/meta.json"
+expect     "GH-10: an untracked FREEZE is only recorded" \
+  bash -c "[ $rc = 0 ] && [ $rc2 = 0 ] && jq -e '.freeze_head_blob == \"untracked\" and .verdict == \"PASS\"' '$meta' && jq -e '.freeze_head_blob == \"untracked\" and .verdict == \"PASS\"' '$meta2'"
 
 # ---- an interrupt after the agent exits leaves no unscanned evidence (WR-27) ---
 # A python3 shim runs the real python3 and, right after the FIRST redaction call
