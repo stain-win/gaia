@@ -452,7 +452,15 @@ case "${1:-}" in
       wrapped) printf 'PID ARGS\n1 sh -c g=gaia; d=de; $g ${d}v\n9 gaia dev\n' ;;
       none) printf 'PID ARGS\n1 sleep infinity\n' ;;
     esac ;;
-  logs) cat "$S/logs.txt" 2>/dev/null ;;
+  image)
+    # docker image inspect <ref>: the helper image is present unless a test removes it.
+    [ -e "$S/imageabsent" ] && { echo "Error: No such image" >&2; exit 1; }
+    echo '[{"Id":"sha256:fake"}]' ;;
+  logs)
+    [ -e "$S/logsfail" ] && { echo "Error: logging driver does not support reading" >&2; exit 1; }
+    # exec: the fake itself is the writer, as the real docker is, so a reader that closes the pipe early ends it with SIGPIPE
+    [ -e "$S/logs.txt" ] && exec cat "$S/logs.txt"
+    exit 0 ;;
   exec)
     shift
     [ "${1:-}" = "-i" ] && shift
@@ -467,7 +475,10 @@ case "${1:-}" in
     [ "${1:-}" = rm ] && { rm -f "$S/cfs/$(basename "${3:-x}")"; exit 0; }
     shift   # gaia
     case "$*" in
-      status) echo "gaia is unlocked" ;;
+      status)
+        # a long status output (a reader that stops at the first match closes the pipe on us)
+        [ -e "$S/longstatus" ] && exec cat "$S/longstatus"
+        echo "gaia is unlocked" ;;
       "config paths --json")
         [ -e "$S/noconfigcmd" ] && exit 1
         if [ -e "$S/gaia-config.yaml" ]; then echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/gaia-config.yaml","source":"default","exists":true}]'
@@ -663,6 +674,37 @@ good_state honest; printf '"/entry.sh"\n[]\n["/entry.sh","--unsafe"]\nnull\n' > 
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "daemon-runtime fails on docker inspect Entrypoint naming --unsafe" || fail_t "daemon-runtime fails on docker inspect Entrypoint naming --unsafe"
 good_state honest; printf 'time=x level=WARN msg="daemon running in UNSAFE LOCAL DEV MODE" dir=/x\n' > "$FS/logs.txt"
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*start banner' && ok_t "daemon-runtime fails when the daemon's log holds the unsafe-mode banner" || fail_t "daemon-runtime fails when the daemon's log holds the unsafe-mode banner"
+# GH-05: a reader that stops at the first match closes the pipe on `docker logs` / `gaia status`,
+# and under pipefail that reads as a failure. The banner is at the head of a long log here.
+good_state honest
+{ printf 'time=x level=WARN msg="daemon running in UNSAFE LOCAL DEV MODE" dir=/x\n'
+  yes 'time=x level=INFO msg="an ordinary line of the daemon log, padding padding padding"' | head -n 50000; } > "$FS/logs.txt"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*start banner' && ok_t "GH-05: the unsafe banner is found at the head of a 3 MB log" || fail_t "GH-05: the unsafe banner is found at the head of a 3 MB log (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
+good_state honest; touch "$FS/logsfail"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*log could not be read' && ok_t "GH-05: an unreadable daemon log fails daemon-runtime closed" || fail_t "GH-05: an unreadable daemon log fails daemon-runtime closed (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
+good_state honest
+{ echo "gaia is unlocked"; yes 'status padding padding padding padding padding padding' | head -n 100000; } > "$FS/longstatus"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -q '^ok value-from-gaia$' && ok_t "GH-05: is_unlocked reads a long status output" || fail_t "GH-05: is_unlocked reads a long status output (got: $(printf '%s\n' "$OUT" | grep 'value-from-gaia' | head -n 1))"
+# Known item (a): the helper image is pinned by digest, checked locally and never pulled.
+good_state honest
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+HELPER_LINE=$(grep '^run ' "$FS/argv.log" | head -n 1)
+HELPER_REF=$(printf '%s\n' "$HELPER_LINE" | grep -oE 'alpine@sha256:[0-9a-f]{64}' | head -n 1)
+case "$HELPER_LINE" in
+  *" --pull never "*) HELPER_PULL=1 ;;
+  *) HELPER_PULL=0 ;;
+esac
+[ -n "$HELPER_REF" ] && [ "$HELPER_PULL" = 1 ] && grep -qxF "image inspect $HELPER_REF" "$FS/argv.log" \
+  && ok_t "item a: the helper runs by digest with --pull never" \
+  || fail_t "item a: the helper runs by digest with --pull never (helper: $(printf '%s' "$HELPER_LINE" | cut -c1-160))"
+good_state honest; touch "$FS/imageabsent"
+OUT=$(run_pc "$GOOD"); LAST_OUT=$OUT
+printf '%s\n' "$OUT" | grep -qE '^FAIL daemon-runtime: .*alpine@sha256:[0-9a-f]{64}.*does not pull' && ! grep -q '^run ' "$FS/argv.log" \
+  && ok_t "item a: an absent helper image fails daemon-runtime closed without starting a helper" \
+  || fail_t "item a: an absent helper image fails daemon-runtime closed without starting a helper (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
 # A quoted / indirect `gaia dev` that no static text pattern sees.
 QUOTED=$(mktemp -d "$T/quoted.XXXXXX"); cp -R "$GOOD/." "$QUOTED/"
 printf 'FROM alpine\nCMD ["sh", "-c", "g=gaia; d=de; $g ${d}v"]\n' > "$QUOTED/Dockerfile"
