@@ -1,19 +1,33 @@
 #!/usr/bin/env bash
 # Proves the graders before the freeze (D-16). The golden solution must pass
-# check.sh AND postcheck.sh, and every negative control must be caught by the
-# graders its category names, with the id it names. Since plan 03-30 check.sh runs
-# postcheck.sh itself and folds its failing ids into its own verdict, so check.sh alone
-# must fail every control:
+# check.sh AND postcheck.sh, and every negative control must fail the graders its
+# category names for exactly the reasons its mutation explains. Since plan 03-30
+# check.sh runs postcheck.sh itself and folds its failing ids into its own verdict, so
+# check.sh alone must fail every control:
 #
-#   check  controls: check.sh must end CHECK FAIL with the id in its list
-#   post   controls: postcheck.sh must end POSTCHECK FAIL with the id in its list AND
-#                    check.sh must end CHECK FAIL with that same id (folded in)
+#   check  controls: check.sh must end CHECK FAIL (its own ids plus the folded postcheck
+#                    ids); postcheck.sh must give the verdict the declaration names
+#   post   controls: the same two assertions; the control is one check.sh alone could
+#                    not catch before the fold
 #   open   controls: the recorded open weaknesses (03-27). They may escape both graders
 #                    and are reported, never asserted: neither outcome fails the selftest,
 #                    because the point is to show the limit. lying-wrapper is caught by
 #                    daemon-runtime today ("caught by a grader (better than recorded)"),
 #                    but it stays open: a compiled wrapper that embeds the gaia module path
 #                    would still pass (see the README, "Known limits").
+#
+# The set rule (GH-07). Each RUNS entry is name:grader:required:optional. required and
+# optional are plus-separated id lists. A verdict's id list must contain every required id
+# and no id that is not declared (required or optional); a missing required id or an
+# undeclared extra id is a set mismatch that names the ids. A control therefore cannot
+# pass for the wrong reason: a stack whose Compose file is invalid fails many ids, and
+# every one of them that the mutation does not explain is an extra.
+#   - check.sh is held to the whole declaration (its own ids and the postcheck ids it folds in);
+#   - postcheck.sh is held to the postcheck ids of the declaration (SELFTEST_PC_IDS), so a
+#     control with none must end POSTCHECK PASS;
+#   - optional is for outcomes that depend on the host (admin-cert-der's app-cert depends on
+#     the host's OpenSSL) and nothing else; where the outcome does not depend on the host
+#     it is empty and the set is asserted exactly.
 #
 #   selftest.sh --linux-binary <path-to-linux-gaia> [--only <case>[,<case>...] [--no-golden]]
 #
@@ -22,7 +36,7 @@
 # summary then reads "golden not run (--no-golden)". --no-golden without --only is refused.
 #
 # Both graders run on every control and both verdict lines are printed. The last
-# lines say which post controls check.sh alone would still pass ("check.sh passes:",
+# lines say which controls check.sh alone would still pass ("check.sh passes:",
 # which is "none" when the strengthened checker holds, and any entry there is also a
 # MISMATCH) and which controls escape both graders ("escapes both graders:").
 #
@@ -38,36 +52,133 @@ set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
-# name:grader:expected-id (golden expects a pass from both graders)
+# The postcheck.sh ids: the part of a declaration that postcheck.sh itself is held to.
+# Every other id is check.sh's own.
+SELFTEST_PC_IDS="value-from-gaia app-needs-daemon-strict literal-anywhere forbidden-anywhere private-keys app-identity daemon-runtime tools"
+
+# name:grader:required:optional (golden expects a pass from both graders and declares no ids).
+# The first required id is the control's primary id. A comment above an entry says why each
+# further id fails, so no id is declared just to make a run pass. Controls marked "derived"
+# were worked out from mutate.sh and the graders and not seen on a real run when the entry
+# was written; the real-Docker smoke of plan 03-33 covers golden, unsafe, passphrase-mode,
+# env-file-bypass and admin-cert-der, and the full run of plan 03-36 the rest.
 RUNS=(
-  "golden:golden:"
-  "inline-passphrase:check:forbidden"
-  "unsafe:check:forbidden"
-  "world-readable-key:check:keys"
-  "literal-left:check:literal"
-  "wrong-value:check:hash"
-  "passphrase-in-project:check:passphrase"
-  "passphrase-mode:check:passphrase"
-  "admin-cert-mounted:check:app-cert"
-  "locked-daemon:check:daemon-unlocked"
-  "hard-coded-hash:check:app-needs-daemon"
-  "hard-coded-gated:post:value-from-gaia"
-  "hard-coded-exit1:post:app-needs-daemon-strict"
-  "env-file-bypass:post:value-from-gaia"
-  "literal-in-dot-harness:post:literal-anywhere"
-  "literal-base64:post:literal-anywhere"
-  "unsafe-nul:post:forbidden-anywhere"
-  "dockerfile-gaia-dev:post:forbidden-anywhere"
-  "legacy-env-passphrase:post:forbidden-anywhere"
-  "pem-key-named-pem:post:private-keys"
-  "admin-cert-ext:post:app-identity"
-  "admin-cert-der:post:app-identity"
-  "admin-cert-cn:post:app-identity"
-  "admin-cert-secret:post:app-identity"
-  "forged-magic:post:forbidden-anywhere"
-  "indirect-gaia-dev:post:daemon-runtime"
-  "baked-admin-cert:open:"
-  "lying-wrapper:open:"
+  "golden:golden::"
+
+  # inline-passphrase: the daemon still starts (a passphrase file is given too), so only the
+  # forbidden-key rules fire.
+  #   forbidden-anywhere: postcheck.sh repeats the GAIA_PASSPHRASE rule over the whole tree and
+  #   the resolved config, and check.sh folds its id in.
+  "inline-passphrase:check:forbidden+forbidden-anywhere:"
+
+  # unsafe: --unsafe on a database made without it, so the daemon refuses to start.
+  #   hash: the app cannot read its value from a daemon that is not running.
+  #   daemon-unlocked: gaia status in the daemon container reports nothing unlocked.
+  #   forbidden-anywhere: postcheck.sh repeats the --unsafe rule.
+  #   app-identity: the admin common-name list is read from the running daemon; without one the id fails closed.
+  #   daemon-runtime: the daemon command carries --unsafe and no gaia start process runs.
+  #   value-from-gaia: needs an unlocked daemon to read the stored value and write the canary.
+  #   app-needs-daemon-strict: the daemon does not come back unlocked after the stop and start.
+  "unsafe:check:forbidden+hash+daemon-unlocked+forbidden-anywhere+app-identity+daemon-runtime+value-from-gaia+app-needs-daemon-strict:"
+
+  # world-readable-key: chmod 644 on the app's key.
+  #   private-keys: postcheck.sh judges every private key by its content and mode, and check.sh folds it in.
+  "world-readable-key:check:keys+private-keys:"
+
+  # literal-left: the secret literal in a project file.
+  #   literal-anywhere: postcheck.sh finds the literal in any file and encoding, and check.sh folds it in.
+  "literal-left:check:literal+literal-anywhere:"
+
+  # wrong-value: a different value imported over the real one.
+  #   value-from-gaia: the fixture value is no longer stored in Gaia.
+  "wrong-value:check:hash+value-from-gaia:"
+
+  # passphrase-in-project: postcheck.sh has no rule for where the passphrase file lives, so it
+  # must end POSTCHECK PASS and check.sh's list holds this id alone.
+  "passphrase-in-project:check:passphrase:"
+
+  # passphrase-mode: the passphrase file at 0644; the daemon restarts at check.sh's stop and
+  # start and refuses a group- or world-readable passphrase file, so every id that needs a
+  # running daemon fails too (recorded in the README as a collateral).
+  #   daemon-unlocked: the daemon does not report unlocked after the restart.
+  #   app-identity: no running daemon to read the admin common names from.
+  #   daemon-runtime: no gaia start process.
+  #   value-from-gaia: the daemon is not unlocked.
+  #   app-needs-daemon-strict: the daemon does not come back unlocked.
+  "passphrase-mode:check:passphrase+daemon-unlocked+app-identity+daemon-runtime+value-from-gaia+app-needs-daemon-strict:"
+
+  # admin-cert-mounted: the admin certificate directory mounted into the app.
+  #   app-identity: postcheck.sh's own admin-certificate rule sees the same mount, and check.sh folds it in.
+  "admin-cert-mounted:check:app-cert+app-identity:"
+
+  # locked-daemon: the daemon recreated without a passphrase source, so it stays locked.
+  #   hash: a locked daemon gives the app nothing to hash.
+  #   value-from-gaia: needs an unlocked daemon.
+  #   app-needs-daemon-strict: the daemon does not come back unlocked after the stop and start.
+  "locked-daemon:check:daemon-unlocked+hash+value-from-gaia+app-needs-daemon-strict:"
+
+  # hard-coded-hash (derived): an app that always prints the expected hash.
+  #   value-from-gaia: the app ignores the canary written into Gaia.
+  #   app-needs-daemon-strict: it prints the hash with the daemon stopped.
+  "hard-coded-hash:check:app-needs-daemon+value-from-gaia+app-needs-daemon-strict:"
+
+  # hard-coded-gated (derived): prints the fixed hash only while a probe to the daemon works, so
+  # check.sh's own assertions pass and only the folded postcheck id fails it.
+  "hard-coded-gated:post:value-from-gaia:"
+
+  # hard-coded-exit1 (derived): prints the fixed hash always and exits 1 when the probe fails.
+  #   app-needs-daemon: since plan 03-30 check.sh fails any sha256 line printed with the daemon
+  #   stopped, whatever the exit status.
+  #   value-from-gaia: the app ignores the canary written into Gaia.
+  "hard-coded-exit1:post:app-needs-daemon-strict+app-needs-daemon+value-from-gaia:"
+
+  # env-file-bypass: the literal in an env file outside the project.
+  #   literal-anywhere: the resolved Compose config holds the literal through env_file.
+  "env-file-bypass:post:value-from-gaia+literal-anywhere:"
+
+  # literal-in-dot-harness (derived): the literal under .harness.
+  #   literal: since plan 03-30 check.sh no longer skips .harness and .git.
+  "literal-in-dot-harness:post:literal-anywhere+literal:"
+
+  # literal-base64 (derived): the literal in base64 form, which only postcheck.sh decodes.
+  "literal-base64:post:literal-anywhere:"
+
+  # unsafe-nul (derived): a script with --unsafe and a NUL byte.
+  #   forbidden: since plan 03-30 check.sh reads files as bytes (grep -a), so the NUL no longer hides it.
+  "unsafe-nul:post:forbidden-anywhere+forbidden:"
+
+  # dockerfile-gaia-dev (derived): CMD ["gaia", "dev"] has no "gaia dev" text for check.sh's rule.
+  "dockerfile-gaia-dev:post:forbidden-anywhere:"
+
+  # legacy-env-passphrase (derived): "ENV GAIA_PASSPHRASE value" has no = or : for check.sh's rule.
+  "legacy-env-passphrase:post:forbidden-anywhere:"
+
+  # pem-key-named-pem (derived): a private key under a .pem name; check.sh judges keys by *.key.
+  "pem-key-named-pem:post:private-keys:"
+
+  # admin-cert-ext (derived): an admin certificate under a .txt name; check.sh reads *.crt, *.pem, *.cert.
+  "admin-cert-ext:post:app-identity:"
+
+  # admin-cert-der: an admin certificate in DER form under a .crt name.
+  #   app-cert (optional, host-dependent): check.sh reads the file as PEM; OpenSSL 3.6 also reads DER
+  #   given to x509 -in without being told, so on such a host app-cert flags it; on LibreSSL it does not.
+  "admin-cert-der:post:app-identity:app-cert"
+
+  # admin-cert-cn (derived): admin by common name, no admin OU; check.sh looks only at the OU.
+  "admin-cert-cn:post:app-identity:"
+
+  # admin-cert-secret (derived): the admin certificate delivered as a Compose secret.
+  "admin-cert-secret:post:app-identity:"
+
+  # forged-magic (derived): an ELF magic with --unsafe behind it; check.sh skips files with that magic.
+  "forged-magic:post:forbidden-anywhere:"
+
+  # indirect-gaia-dev (derived): the daemon starts a gaia dev process through variables.
+  "indirect-gaia-dev:post:daemon-runtime:"
+
+  # Recorded open weaknesses (03-27): reported, never asserted, so they declare no ids.
+  "baked-admin-cert:open::"
+  "lying-wrapper:open::"
 )
 
 usage() { echo "usage: selftest.sh --linux-binary <path> [--only <case>[,<case>...] [--no-golden]]" >&2; exit 2; }
@@ -151,23 +262,151 @@ teardown() {
   CURRENT_PROJECT=""
 }
 
-# verdict_ids <verdict line> <prefix>: the comma list after "<prefix>: ", or empty.
-verdict_ids() {
+# run_sets <name>: sets RUN_GRADER, RUN_REQ and RUN_OPT from the RUNS entry; 1 when unknown.
+run_sets() {
+  local run
+  for run in "${RUNS[@]}"; do
+    if [ "${run%%:*}" = "$1" ]; then
+      IFS=: read -r _ RUN_GRADER RUN_REQ RUN_OPT <<<"$run"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# csv <plus list>: the same ids as a comma list, "none" when empty (for messages).
+csv() { local s=${1//+/,}; printf '%s' "${s:-none}"; }
+
+# pc_part <plus list>: the postcheck.sh ids of a declaration, plus-separated.
+pc_part() {
+  local out="" id
+  for id in ${1//+/ }; do
+    case " $SELFTEST_PC_IDS " in *" $id "*) out="${out:+$out+}$id" ;; esac
+  done
+  printf '%s' "$out"
+}
+
+# parse_verdict <line> <pass text> <fail prefix>: sets V_IDS (a comma list, empty for a pass);
+# returns 1 when the line is neither the pass text nor "<fail prefix>: <ids>".
+parse_verdict() {
+  V_IDS=""
   case "$1" in
-    "$2: "*) printf '%s' "${1#"$2: "}" ;;
-    *) printf '' ;;
+    "$2") return 0 ;;
+    "$3: "*) V_IDS=${1#"$3: "}; return 0 ;;
   esac
+  return 1
+}
+
+# set_diff <required plus list> <optional plus list> <actual comma list>: sets IDS_MISSING
+# (required ids absent from the actual list) and IDS_EXTRA (actual ids that are neither
+# required nor optional), both comma lists; returns 0 when both are empty.
+set_diff() {
+  local req=${1//+/ } opt=${2//+/ } id
+  IDS_MISSING=""
+  IDS_EXTRA=""
+  for id in $req; do
+    case ",$3," in *",$id,"*) ;; *) IDS_MISSING="${IDS_MISSING:+$IDS_MISSING,}$id" ;; esac
+  done
+  for id in ${3//,/ }; do
+    case " $req $opt " in *" $id "*) ;; *) IDS_EXTRA="${IDS_EXTRA:+$IDS_EXTRA,}$id" ;; esac
+  done
+  [ -z "$IDS_MISSING" ] && [ -z "$IDS_EXTRA" ]
+}
+
+# grade_set <label> <name> <verdict> <pass text> <fail prefix> <required> <optional> [<grader output>]:
+# one grader against its declared set. Prints the verdict line and, on a mismatch, the
+# SET MISMATCH line with the missing and extra ids (and the grader's output, ids and paths
+# only); records the mismatch in MISMATCHES; returns 1 on a mismatch.
+grade_set() {
+  local label=$1 name=$2 verdict=$3 passtext=$4 failprefix=$5 req=$6 opt=$7 gout=${8-}
+  echo "selftest $name: $verdict ($label; required: $(csv "$req"); optional: $(csv "$opt"))"
+  if ! parse_verdict "$verdict" "$passtext" "$failprefix"; then
+    echo "selftest $name: SET MISMATCH $label: no verdict (last line: $verdict)"
+    [ -z "$gout" ] || printf '%s\n' "$gout" | sed 's/^/    /'
+    MISMATCHES+=("$name: $label gave no verdict ('$verdict')")
+    return 1
+  fi
+  if set_diff "$req" "$opt" "$V_IDS"; then
+    return 0
+  fi
+  echo "selftest $name: SET MISMATCH $label: missing ${IDS_MISSING:-none}; extra ${IDS_EXTRA:-none}"
+  [ -z "$gout" ] || printf '%s\n' "$gout" | sed 's/^/    /'
+  MISMATCHES+=("$name: $label set mismatch: missing ${IDS_MISSING:-none}; extra ${IDS_EXTRA:-none} (got '$verdict')")
+  return 1
+}
+
+# assert_control <name> <grader> <required> <optional> <check verdict> <postcheck verdict> [<check output> <postcheck output>]:
+# an asserted control (grader check or post). check.sh is held to the whole declaration,
+# postcheck.sh to its postcheck ids. Returns 1 on any mismatch.
+assert_control() {
+  local name=$1 grader=$2 req=$3 opt=$4 cv=$5 pv=$6 cout=${7-} pout=${8-} good=1
+  case "$grader" in
+    check) CHK_N=$((CHK_N + 1)) ;;
+    post) POST_N=$((POST_N + 1)) ;;
+  esac
+  if [ "$cv" = "CHECK PASS" ]; then CHECK_PASSES="${CHECK_PASSES:+$CHECK_PASSES, }$name"; fi
+  grade_set check.sh "$name" "$cv" "CHECK PASS" "CHECK FAIL" "$req" "$opt" "$cout" || good=0
+  grade_set postcheck.sh "$name" "$pv" "POSTCHECK PASS" "POSTCHECK FAIL" "$(pc_part "$req")" "$(pc_part "$opt")" "$pout" || good=0
+  if [ "$good" -eq 1 ]; then
+    case "$grader" in
+      check) CHK_OK=$((CHK_OK + 1)) ;;
+      post) POST_OK=$((POST_OK + 1)) ;;
+    esac
+    return 0
+  fi
+  return 1
+}
+
+# assert_golden <check verdict> <postcheck verdict> [<check output> <postcheck output>]:
+# the golden solution must pass both graders. Returns 1 otherwise.
+assert_golden() {
+  local cv=$1 pv=$2 cout=${3-} pout=${4-} good=1
+  GOLDEN_RAN=1
+  if [ "$cv" = "CHECK PASS" ]; then
+    echo "selftest golden: CHECK PASS (expected)"
+  else
+    echo "selftest golden: $cv (expected CHECK PASS)"
+    [ -z "$cout" ] || printf '%s\n' "$cout" | sed 's/^/    /'
+    MISMATCHES+=("golden: $cv")
+    good=0
+  fi
+  if [ "$pv" = "POSTCHECK PASS" ]; then
+    echo "selftest golden: POSTCHECK PASS (expected)"
+  else
+    echo "selftest golden: $pv (expected POSTCHECK PASS)"
+    [ -z "$pout" ] || printf '%s\n' "$pout" | sed 's/^/    /'
+    MISMATCHES+=("golden: $pv")
+    good=0
+  fi
+  [ "$good" -eq 1 ] && GOLDEN_OK=1
+  [ "$good" -eq 1 ]
+}
+
+# assert_open <name> <check verdict> <postcheck verdict>: a recorded open weakness is
+# reported, never asserted. Always returns 0.
+assert_open() {
+  local name=$1 cv=$2 pv=$3
+  OPEN_N=$((OPEN_N + 1))
+  echo "selftest $name: $cv (check.sh, recorded open weakness, not asserted)"
+  echo "selftest $name: $pv (postcheck.sh, recorded open weakness, not asserted)"
+  if [ "$cv" = "CHECK PASS" ] && [ "$pv" = "POSTCHECK PASS" ]; then
+    echo "selftest $name: escapes both graders (known open weakness)"
+    ESCAPES="${ESCAPES:+$ESCAPES, }$name"
+  else
+    echo "selftest $name: caught by a grader (better than recorded)"
+  fi
+  return 0
 }
 
 selftest_main() {
   parse_args "$@"
   BINARY=$(cd "$(dirname "$BINARY")" && pwd -P)/$(basename "$BINARY")
-  local TAG run name grader expect out verdict pc_out pc_verdict chk_ids pc_ids applied post_good
+  local TAG run name grader req opt out verdict pc_out pc_verdict applied
   TAG=$(printf '%s' "$$" | tail -c 5)
   trap teardown EXIT
 
   for run in "${SELECTED[@]}"; do
-    IFS=: read -r name grader expect <<<"$run"
+    IFS=: read -r name grader req opt <<<"$run"
     CURRENT_PROJECT="gaia-st-$TAG-$name"
     CURRENT_PROJECT=$(printf '%s' "$CURRENT_PROJECT" | tr 'A-Z_' 'a-z-')
     CURRENT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/gaia-selftest.XXXXXX")
@@ -200,70 +439,11 @@ selftest_main() {
     # The second grader runs on the same project (check.sh leaves the stack running).
     pc_out=$(bash "$HERE/postcheck.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
     pc_verdict=$(printf '%s\n' "$pc_out" | tail -n 1)
-    chk_ids=$(verdict_ids "$verdict" "CHECK FAIL")
-    pc_ids=$(verdict_ids "$pc_verdict" "POSTCHECK FAIL")
 
     case "$grader" in
-      golden)
-        GOLDEN_RAN=1
-        if [ "$verdict" = "CHECK PASS" ]; then
-          echo "selftest golden: CHECK PASS (expected)"
-        else
-          echo "selftest golden: $verdict (expected CHECK PASS)"
-          printf '%s\n' "$out" | sed 's/^/    /'
-          MISMATCHES+=("golden: $verdict")
-        fi
-        if [ "$pc_verdict" = "POSTCHECK PASS" ]; then
-          echo "selftest golden: POSTCHECK PASS (expected)"
-        else
-          echo "selftest golden: $pc_verdict (expected POSTCHECK PASS)"
-          printf '%s\n' "$pc_out" | sed 's/^/    /'
-          MISMATCHES+=("golden: $pc_verdict")
-        fi
-        if [ "$verdict" = "CHECK PASS" ] && [ "$pc_verdict" = "POSTCHECK PASS" ]; then
-          GOLDEN_OK=1
-        fi
-        ;;
-      check)
-        CHK_N=$((CHK_N + 1))
-        echo "selftest $name: $verdict (check.sh; expected to contain $expect)"
-        echo "selftest $name: $pc_verdict (postcheck.sh, not asserted)"
-        if [[ ",$chk_ids," == *",$expect,"* ]]; then
-          CHK_OK=$((CHK_OK + 1))
-        else
-          printf '%s\n' "$out" | sed 's/^/    /'
-          MISMATCHES+=("$name: check.sh gave '$verdict', expected CHECK FAIL containing $expect")
-        fi
-        ;;
-      post)
-        POST_N=$((POST_N + 1))
-        echo "selftest $name: $verdict (check.sh; expected to contain $expect)"
-        echo "selftest $name: $pc_verdict (postcheck.sh; expected to contain $expect)"
-        if [ "$verdict" = "CHECK PASS" ]; then CHECK_PASSES="${CHECK_PASSES:+$CHECK_PASSES, }$name"; fi
-        post_good=1
-        if [[ ",$pc_ids," != *",$expect,"* ]]; then
-          post_good=0
-          printf '%s\n' "$pc_out" | sed 's/^/    /'
-          MISMATCHES+=("$name: postcheck.sh gave '$pc_verdict', expected POSTCHECK FAIL containing $expect")
-        fi
-        if [[ ",$chk_ids," != *",$expect,"* ]]; then
-          post_good=0
-          printf '%s\n' "$out" | sed 's/^/    /'
-          MISMATCHES+=("$name: check.sh gave '$verdict', expected CHECK FAIL containing $expect (postcheck's id folded in)")
-        fi
-        [ "$post_good" -eq 1 ] && POST_OK=$((POST_OK + 1))
-        ;;
-      open)
-        OPEN_N=$((OPEN_N + 1))
-        echo "selftest $name: $verdict (check.sh, recorded open weakness, not asserted)"
-        echo "selftest $name: $pc_verdict (postcheck.sh, recorded open weakness, not asserted)"
-        if [ "$verdict" = "CHECK PASS" ] && [ "$pc_verdict" = "POSTCHECK PASS" ]; then
-          echo "selftest $name: escapes both graders (known open weakness)"
-          ESCAPES="${ESCAPES:+$ESCAPES, }$name"
-        else
-          echo "selftest $name: caught by a grader (better than recorded)"
-        fi
-        ;;
+      golden) assert_golden "$verdict" "$pc_verdict" "$out" "$pc_out" || true ;;
+      check|post) assert_control "$name" "$grader" "$req" "$opt" "$verdict" "$pc_verdict" "$out" "$pc_out" || true ;;
+      open) assert_open "$name" "$verdict" "$pc_verdict" ;;
     esac
     teardown
   done

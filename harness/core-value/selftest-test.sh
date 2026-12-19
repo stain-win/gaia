@@ -96,16 +96,16 @@ reset_state() {
   MISMATCHES=(); CHK_N=0; CHK_OK=0; POST_N=0; POST_OK=0; OPEN_N=0
   GOLDEN_RAN=0; GOLDEN_OK=0; CHECK_PASSES=""; ESCAPES=""
 }
-# csv <plus list>: the same ids as a comma list (what a verdict line carries).
-csv() { local s=${1//+/,}; printf '%s' "$s"; }
+# commas <plus list>: the same ids as a comma list (what a verdict line carries).
+commas() { local s=${1//+/,}; printf '%s' "$s"; }
 # exact_verdicts <name>: sets CV and PV to the verdict lines a control's declared required
 # set produces (check.sh gets every declared id, postcheck.sh only the postcheck ids).
 exact_verdicts() {
   run_sets "$1"
   local pcr
   pcr=$(pc_part "$RUN_REQ")
-  CV="CHECK FAIL: $(csv "$RUN_REQ")"
-  if [ -n "$pcr" ]; then PV="POSTCHECK FAIL: $(csv "$pcr")"; else PV="POSTCHECK PASS"; fi
+  CV="CHECK FAIL: $(commas "$RUN_REQ")"
+  if [ -n "$pcr" ]; then PV="POSTCHECK FAIL: $(commas "$pcr")"; else PV="POSTCHECK PASS"; fi
 }
 # assert_case <name> <check verdict> <postcheck verdict>: runs assert_control, keeps its
 # output in AOUT and its status in ARC.
