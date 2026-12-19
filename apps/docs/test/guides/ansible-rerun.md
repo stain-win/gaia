@@ -114,7 +114,21 @@ the passphrase file is byte-for-byte unchanged
 Gaia daemon status: unlocked
 ```
 
-## 7. Restart the service
+## 7. The role's own tests, on the pinned ansible-core
+
+The repository's role tests (`deploy/ansible/tests/run-role-tests.sh`) run each passphrase and audit-key case as a play on localhost with the `ansible-playbook` the guide installed, not the one on the developer's machine. The runner copied the whole `deploy/ansible` directory to `~/gaia-ansible`, so `tests/` is there. The script installs nothing and prints no secret.
+
+```sh
+cd ~
+# Requires: ~/gaia-ansible/tests/run-role-tests.sh, ~/ansible-venv/bin/ansible-playbook
+ANSIBLE_PLAYBOOK=~/ansible-venv/bin/ansible-playbook bash ~/gaia-ansible/tests/run-role-tests.sh
+```
+
+```text
+role-tests-ok
+```
+
+## 8. Restart the service
 
 ```sh
 cd ~
@@ -131,7 +145,7 @@ sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
 Gaia daemon status: unlocked
 ```
 
-## 8. The client still reads its secret
+## 9. The client still reads its secret
 
 Step 10 of the guide, unchanged.
 

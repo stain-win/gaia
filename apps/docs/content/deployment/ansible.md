@@ -109,11 +109,11 @@ failed=0
 The play ran the `gaia` role from `~/gaia-ansible/roles/gaia`. In order, it:
 
 - installed the `acl` package, which Ansible needs to run tasks as the `gaia` account, and `cron`, for the daily backup job the role sets up by default (turn it off with `gaia_backup_enabled: false`);
-- created the `gaia` system user and group and the directories `/etc/gaia`, `/var/lib/gaia` and `/var/log/gaia`, owned by `gaia` and closed to every other account (mode `0750`);
+- created the `gaia` system user and group and the directories `/etc/gaia`, `/var/lib/gaia` and `/var/log/gaia`, all closed to every other account (mode `0750`). `/var/lib/gaia` and `/var/log/gaia` belong to `gaia`; `/etc/gaia` belongs to `root` with group `gaia`, so the service reads its configuration and passphrase file from it but cannot create or replace anything there, and only `/etc/gaia/certs` inside it belongs to `gaia`;
 - installed the binary at `/usr/local/bin/gaia`, verified against the release checksums, and left an existing binary of the same version alone;
 - wrote `/etc/gaia/gaia-config.yaml` (mode `0600`, because it holds the audit key);
 - generated the certificate authority, the server certificate and the admin certificate in `/etc/gaia/certs`, with every private key readable by `gaia` only (mode `0600`);
-- wrote the passphrase to `/etc/gaia/passphrase`, owned by `gaia`, mode `0600`, from the variable, with `no_log` set on those tasks so the value is not printed even when a task fails;
+- wrote the passphrase to `/etc/gaia/passphrase`, owned by `gaia`, mode `0600`, from the variable, with `no_log` set on those tasks so the value is not printed even when a task fails. It does this only while the database does not exist yet: once it does, the role keeps the file as it is;
 - ran `gaia init` once, and only because the database did not exist yet;
 - installed the unit with `GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase`, which is a path and not a secret, `RestartPreventExitStatus=3`, so a wrong passphrase file stops the service instead of looping, and `TimeoutStopSec=10s`;
 - started the service and polled `gaia status` until it reported `unlocked`.
@@ -132,7 +132,11 @@ Gaia daemon status: unlocked
 
 ## 6. Run it again
 
-The play is safe to run again. It reports what it changed, skips the download because the installed binary already has the version you asked for, and skips `gaia init` because the database exists, so it never replaces the passphrase of a database you already created. Re-running is how you apply a changed variable to every host. The second run must also end with `failed=0`, and the daemon must still be unlocked.
+The play is safe to run again. It reports what it changed, skips the download because the installed binary already has the version you asked for, and skips `gaia init` because the database exists.
+
+The passphrase file is protected by the role. It writes `/etc/gaia/passphrase` only before the database exists; on a later run it keeps the file, restores its owner and mode, and never replaces it. When `gaia_passphrase` in your variables differs from the file, the play prints a warning and does not change the file or restart the service for it, because the file is what unlocks the existing database. To change the passphrase of an existing database, run `gaia rotate-password` on the host, then write the new value to `/etc/gaia/passphrase` and to your variables file.
+
+Re-running is how you apply any other changed variable to every host. The second run must also end with `failed=0`, and the daemon must still be unlocked.
 
 ```sh
 cd ~/gaia-ansible
