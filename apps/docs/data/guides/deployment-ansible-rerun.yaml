@@ -1,0 +1,20 @@
+# TEST-ONLY run spec: proves in CI that re-running the Ansible guide cannot lock the
+# operator out of the database (verification gap 3, CR-02; plan 03-22). The page is
+# test/guides/ansible-rerun.md and is never rendered on the docs site.
+#
+# scripts/run-guide.mjs runs the full Ansible guide (deployment-ansible) first, in one
+# systemd container, then this page in the same container. The page replays the guide's
+# step-3 block, plays the role again with a different passphrase and audit key, and
+# passes only when the vars file and /etc/gaia/passphrase kept their sha256, the play
+# printed the role's warning, the daemon is unlocked after the play and after a
+# restart, and the client still reads its secret. It also runs the role's own tests
+# (deploy/ansible/tests/run-role-tests.sh) with the ansible-core the guide installed.
+#
+# The chain shares one container and one budget (this spec's timeout_seconds); the
+# teardowns run in reverse after the whole chain, and the runner then removes the run's
+# own container (gaia-guide-<spec>-<hex>, label gaia-guide=1) and nothing else.
+source: test/guides/ansible-rerun.md
+env: systemd
+after: [deployment-ansible]
+teardown: sudo systemctl stop gaia || true
+timeout_seconds: 1500
