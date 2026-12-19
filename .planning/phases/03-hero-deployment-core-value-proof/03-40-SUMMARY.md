@@ -124,7 +124,7 @@ None - plan executed exactly as written. (The `log_request`/`log_response` coerc
 - Not covered here and left as is: `deploy/ansible/README.md` (lines 13, 80, 218, 308) still describes the key rule without the 8-distinct-characters condition. It is not in this plan's file list; a later docs plan can add the sentence. The guides were left unchanged per the user's decision.
 
 ## Verification
-- `bash deploy/ansible/tests/run-role-tests.sh` prints 30 `ok` lines including R1, R2, R3, G10, W1 and ends with `role-tests-ok`.
+- `bash deploy/ansible/tests/run-role-tests.sh` prints 23 `ok` lines including R1, R2, R3, G10, W1 and ends with `role-tests-ok`.
 - Task 1 and Task 2 `<automated>` commands each printed `task1-ok` / `task2-ok`; `git diff HEAD -- deploy/ansible/roles/gaia/tasks/main.yml` is empty (the real main.yml is untouched).
 - Acceptance greps: `gaia_audit_enabled | bool` 1, `gaia_logrotate_compress | bool` 1, `| unique` 1, `--list-tasks` 4.
 - Docker was not used. No package was installed.
