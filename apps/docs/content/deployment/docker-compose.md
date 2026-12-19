@@ -414,7 +414,7 @@ sample-app: read production/database_url over mTLS (35 characters)
 
 ## 8. Check the daemon
 
-`admin` is the same image with `gaia` as its entry point and your admin certificates mounted. `docker compose run --rm admin <command>` runs any `gaia` command against the daemon, for example `status`, `clients list` or `secrets list`. The line under the block is the last line of the output.
+`admin` is the same image with `gaia` as its entry point and your admin certificates mounted. `docker compose run --rm admin <command>` runs any `gaia` command against the daemon, for example `status`, `policy list` or `clients register`. The line under the block is the last line of the output.
 
 ```sh
 cd ~/gaia-compose

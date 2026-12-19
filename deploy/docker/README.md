@@ -122,8 +122,8 @@ Administrative commands run in a throwaway container through the `admin` service
 
 ```sh
 docker compose run --rm admin status
-docker compose run --rm admin clients list
-docker compose run --rm admin secrets list
+docker compose run --rm admin policy list
+docker compose run --rm admin doctor
 ```
 
 ### Stop and restart
