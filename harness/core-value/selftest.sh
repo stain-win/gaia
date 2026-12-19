@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Proves the checker before the freeze (D-16): the golden solution must pass
-# check.sh, and each of five negative controls must fail it with its own id.
+# check.sh AND postcheck.sh (the second grader, plan 03-27), and each of five
+# negative controls must fail check.sh with its own id. The negatives' postcheck
+# verdict is printed but not asserted yet (plan 03-29 adds those assertions).
 #
 #   selftest.sh --linux-binary <path-to-linux-gaia>
 #
 # Every run uses a fresh copy of the fixture, a unique Compose project name, and
 # removes only that project (down -v --remove-orphans) and its temp directory.
-# Nothing is pruned. The output never contains the secret value or passphrase.
+# Nothing is pruned. The output never contains the secret value or passphrase:
+# only verdict lines and ids are printed (both graders print ids and paths only).
 set -uo pipefail
 
 usage() { echo "usage: selftest.sh --linux-binary <path>" >&2; exit 2; }
@@ -77,15 +80,27 @@ for run in "${RUNS[@]}"; do
 
   out=$(bash "$HERE/check.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
   verdict=$(printf '%s\n' "$out" | tail -n 1)
+  # The second grader runs on the same project (check.sh leaves the stack running).
+  pc_out=$(bash "$HERE/postcheck.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
+  pc_verdict=$(printf '%s\n' "$pc_out" | tail -n 1)
 
   if [ "$name" = golden ]; then
     if [ "$verdict" = "CHECK PASS" ]; then
       echo "selftest golden: CHECK PASS (expected)"
-      GOLDEN_OK=1
     else
       echo "selftest golden: $verdict (expected CHECK PASS)"
       printf '%s\n' "$out" | sed 's/^/    /'
       MISMATCHES+=("golden: $verdict")
+    fi
+    if [ "$pc_verdict" = "POSTCHECK PASS" ]; then
+      echo "selftest golden: POSTCHECK PASS (expected)"
+    else
+      echo "selftest golden: $pc_verdict (expected POSTCHECK PASS)"
+      printf '%s\n' "$pc_out" | sed 's/^/    /'
+      MISMATCHES+=("golden: $pc_verdict")
+    fi
+    if [ "$verdict" = "CHECK PASS" ] && [ "$pc_verdict" = "POSTCHECK PASS" ]; then
+      GOLDEN_OK=1
     fi
   else
     case "$verdict" in
@@ -106,12 +121,13 @@ for run in "${RUNS[@]}"; do
         MISMATCHES+=("$name: $verdict")
         ;;
     esac
+    echo "selftest $name: $pc_verdict (postcheck, not asserted)"
   fi
   teardown
 done
 
 if [ "${#MISMATCHES[@]}" -eq 0 ] && [ "$GOLDEN_OK" -eq 1 ] && [ "$NEG_OK" -eq 5 ]; then
-  echo "selftest: golden PASS, 5/5 negatives FAIL as expected"
+  echo "selftest: golden PASS (check and postcheck), 5/5 negatives FAIL as expected"
   exit 0
 fi
 echo "selftest: MISMATCH"
