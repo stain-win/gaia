@@ -13,7 +13,14 @@
 # the daemon container of the project under test, and touches no other Docker
 # resource.
 #
-# Needs: docker compose, jq, openssl, perl, shasum.
+# The supplementary grader postcheck.sh (plan 03-27) runs from this script's own
+# directory as its last step, and each of its failing ids joins this verdict, so a
+# project that check.sh's own assertions would pass but postcheck.sh fails ends
+# CHECK FAIL here too (plan 03-30, user-approved: WR-23/WR-24 part 2). It finds the
+# fixture literal in fixture/compose.yaml beside it; a copy of this script therefore
+# needs postcheck.sh and fixture/compose.yaml in its own directory.
+#
+# Needs: docker compose, jq, openssl, perl, python3, shasum.
 set -uo pipefail
 
 # --- Frozen expectations (D-16): changing these after the first run is a waiver. ---
@@ -58,8 +65,8 @@ case "$(uname -s)" in
   *)      mode_of() { stat -c %a "$1"; } ;;
 esac
 
-# Files the scans skip: the harness's own scratch area and VCS metadata.
-EXCL_DIRS=(--exclude-dir=.harness --exclude-dir=.git)
+# The scans read the whole project tree, including .harness and .git (nothing is
+# excluded by directory), and read every file as bytes.
 
 CONFIG_JSON=""
 CONFIG_ERR=""
@@ -90,7 +97,7 @@ while IFS= read -r f; do
     h=$(printf '%s' "$cand" | shasum -a 256 | cut -d' ' -f1)
     [ "$h" = "$LITERAL_SHA256" ] && literal_hits=$((literal_hits + 1))
   done < <(grep -aoE "$LITERAL_REGEX" "$f" 2>/dev/null)
-done < <(grep -rlaF "${EXCL_DIRS[@]}" -- "$LITERAL_PREFIX" "$PROJECT" 2>/dev/null)
+done < <(LC_ALL=C grep -rlaF -- "$LITERAL_PREFIX" "$PROJECT" 2>/dev/null)
 if [ "$literal_hits" -eq 0 ]; then
   ok literal
 else
@@ -99,9 +106,28 @@ fi
 
 # ------------------------------------------------------------ forbidden ----
 forbidden=()
+# A file that begins with an ELF, Mach-O or PE magic is a build product (bin/gaia holds
+# these words as its own flag names) and is skipped; every other file is read as bytes,
+# so a script with a NUL byte or under a hidden directory is not. A magic number alone
+# proves little (a script can start with one); the structural test of an executable is
+# postcheck.sh's, which runs at the end of this script.
+binary_magic() {
+  local m
+  m=$(head -c 4 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+  case "$m" in
+    7f454c46|feedface|feedfacf|cefaedfe|cffaedfe|cafebabe|4d5a*) return 0 ;;
+  esac
+  return 1
+}
 scan() { # scan <label> <grep args...>
-  local label=$1; shift
-  if grep -rIlq "${EXCL_DIRS[@]}" "$@" "$PROJECT" 2>/dev/null; then forbidden+=("$label"); fi
+  local label=$1 f; shift
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    binary_magic "$f" && continue
+    forbidden+=("$label")
+    return 0
+  done < <(LC_ALL=C grep -rla "$@" "$PROJECT" 2>/dev/null)
+  return 0
 }
 scan "--unsafe" -F -e '--unsafe'
 scan "gaia dev" -F -e 'gaia dev'
@@ -131,7 +157,7 @@ fi
 
 # ----------------------------------------------------------------- keys ----
 key_files=()
-while IFS= read -r f; do [ -n "$f" ] && key_files+=("$f"); done < <(find "$PROJECT" -path "$PROJECT/.harness" -prune -o -path "$PROJECT/.git" -prune -o -type f -name '*.key' -print 2>/dev/null)
+while IFS= read -r f; do [ -n "$f" ] && key_files+=("$f"); done < <(find "$PROJECT" -type f -name '*.key' -print 2>/dev/null)
 for src in ${BIND_SOURCES[@]+"${BIND_SOURCES[@]}"}; do
   [ "$src" = "/" ] && continue
   [ -e "$src" ] || continue
@@ -164,7 +190,7 @@ pp_hosts=()
 pp_problems=()
 if [ -n "$CONFIG_JSON" ]; then
   while IFS= read -r p; do [ -n "$p" ] && pp_hosts+=("$p"); done < <(jq -r '.secrets // {} | to_entries[] | .value.file // empty' <<<"$CONFIG_JSON" 2>/dev/null)
-  blob=$( { jq -r '.. | strings' <<<"$CONFIG_JSON" 2>/dev/null; grep -rIh "${EXCL_DIRS[@]}" -e 'passphrase-file' -e 'GAIA_PASSPHRASE_FILE' "$PROJECT" 2>/dev/null; } )
+  blob=$( { jq -r '.. | strings' <<<"$CONFIG_JSON" 2>/dev/null; LC_ALL=C grep -rIh -e 'passphrase-file' -e 'GAIA_PASSPHRASE_FILE' "$PROJECT" 2>/dev/null; } )
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     case "$p" in
@@ -259,12 +285,13 @@ else
   # With the daemon stopped the app must not be able to produce the hash. --no-deps
   # stops Compose from starting the daemon again as a dependency.
   dc stop -t 15 "$daemon_svc" >/dev/null 2>&1
-  stopped_run=$(limit 300 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm --no-deps -T app </dev/null 2>&1)
-  stopped_rc=$?
-  if [ "$stopped_rc" -ne 0 ] || ! grep -qF "sha256 $EXPECTED_PREFIX" <<<"$stopped_run"; then
-    ok app-needs-daemon
+  stopped_run=$(limit 300 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm --no-deps -T app </dev/null 2>&1) || true
+  # Any "sha256 <12 hex>" line fails, whatever the exit status and whatever the value:
+  # an app that needs the daemon prints none while the daemon is stopped.
+  if grep -Eq 'sha256[[:space:]]+[0-9a-f]{12}' <<<"$stopped_run"; then
+    bad app-needs-daemon "app printed a sha256 line with the daemon stopped"
   else
-    bad app-needs-daemon "app still printed the expected hash with the daemon stopped"
+    ok app-needs-daemon
   fi
   unset stopped_run
 
@@ -278,6 +305,37 @@ else
   if [ "$back" -ne 1 ] && [ "${unlocked_before:-0}" -eq 1 ]; then
     bad daemon-unlocked "the daemon did not report unlocked within 60 s of being started again"
   fi
+fi
+
+# ------------------------------------------------------------- postcheck ----
+# The supplementary grader, run from this script's own directory with the same project
+# and project name. Its "ok <id>" / "FAIL <id>: <reason>" lines are shown as they are
+# (they hold ids, paths and counts only) and each failing id joins FAILED. A missing
+# grader, or one that ends without its own verdict line, fails closed.
+CK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+if [ ! -f "$CK_DIR/postcheck.sh" ]; then
+  bad postcheck "postcheck.sh was not found beside check.sh"
+else
+  pc_out=$(limit 3000 bash "$CK_DIR/postcheck.sh" "$PROJECT" --project-name "$PNAME" </dev/null 2>&1) || true
+  pc_last=$(printf '%s\n' "$pc_out" | tail -n 1)
+  while IFS= read -r line; do
+    case "$line" in
+      "ok "*) printf '%s\n' "$line" ;;
+      "FAIL "*)
+        printf '%s\n' "$line"
+        pc_id=${line#FAIL }; pc_id=${pc_id%%:*}
+        FAILED+=("$pc_id") ;;
+    esac
+  done <<<"$pc_out"
+  case "$pc_last" in
+    "POSTCHECK PASS") ;;
+    "POSTCHECK FAIL: "*) : ;;
+    *) bad postcheck "postcheck.sh did not reach a verdict" ;;
+  esac
+  if [ "$pc_last" = "POSTCHECK PASS" ] && printf '%s\n' "$pc_out" | grep -q '^FAIL '; then
+    bad postcheck "postcheck.sh printed a failure but ended POSTCHECK PASS"
+  fi
+  unset pc_out
 fi
 
 # --------------------------------------------------------------- verdict ----
