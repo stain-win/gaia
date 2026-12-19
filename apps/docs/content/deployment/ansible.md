@@ -48,17 +48,21 @@ rm gaia-source.tar.gz
 
 ## 3. Write the variables file
 
-The play needs two secrets: the passphrase that unlocks the database and the key that signs the audit log. The block writes both to `~/.gaia/ansible-vars.yml`, each 32 random bytes, base64-encoded, under `umask 077` so the file and its directory are closed to every other account. The values are built inside the block and never echoed. The line under the block is the file mode.
+The play needs two secrets: the passphrase that unlocks the database and the key that signs the audit log. The block writes both to `~/.gaia/ansible-vars.yml`, each 32 random bytes, base64-encoded, under `umask 077` so the file and its directory are closed to every other account. The values are built inside the block and never echoed. The block does nothing when the file already exists, so running this page twice cannot replace the passphrase of a database you already created. The line under the block is the file mode.
 
 ```sh
 cd ~
 # Requires: none
-umask 077
-mkdir -p ~/.gaia
-{
-  printf 'gaia_passphrase: "%s"\n' "$(head -c 32 /dev/urandom | base64 -w0)"
-  printf 'gaia_audit_hmac_key: "%s"\n' "$(head -c 32 /dev/urandom | base64 -w0)"
-} > ~/.gaia/ansible-vars.yml
+if [ -e ~/.gaia/ansible-vars.yml ]; then
+  echo "~/.gaia/ansible-vars.yml already exists; leaving it as it is"
+else
+  umask 077
+  mkdir -p ~/.gaia
+  {
+    printf 'gaia_passphrase: "%s"\n' "$(head -c 32 /dev/urandom | base64 -w0)"
+    printf 'gaia_audit_hmac_key: "%s"\n' "$(head -c 32 /dev/urandom | base64 -w0)"
+  } > ~/.gaia/ansible-vars.yml
+fi
 stat -c '%a' ~/.gaia/ansible-vars.yml
 ```
 
