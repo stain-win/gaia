@@ -175,15 +175,29 @@ build_key_patterns() {
   return 0
 }
 
-# key_leak <file>: succeed (saying nothing about what matched) when the file
-# holds a key-shaped string, a JWT-shaped string, or a literal copy of a
-# credential in KEY_PATTERNS_DATA. The literals reach grep through a pipe.
+# key_leak <file>: scan a file for a key-shaped string, a JWT-shaped string, or
+# a literal copy of a credential in KEY_PATTERNS_DATA. The literals reach grep
+# through a pipe. Three results:
+#   0  something was found (saying nothing about what matched)
+#   1  clean: every grep ran and found nothing, or there is no file to scan
+#   2  the scan failed: the file exists but cannot be read, or a grep returned an
+#      error. Never to be read as clean.
+# Every grep runs under LC_ALL=C with -a: in a UTF-8 locale a grep skips the line
+# an invalid byte sits on, and a NUL byte turns the file into "binary", so a
+# credential after either would go unreported.
 key_leak() {
-  local f="$1"
+  local f="$1" rc failed=0
   [ -f "$f" ] || return 1
-  if grep -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f"; then return 0; fi
-  if grep -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f"; then return 0; fi
-  if [ -n "$KEY_PATTERNS_DATA" ] && grep -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f"; then return 0; fi
+  [ -r "$f" ] || return 2
+  rc=0; LC_ALL=C grep -a -E -q '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  rc=0; LC_ALL=C grep -a -E -q 'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  if [ -n "$KEY_PATTERNS_DATA" ]; then
+    rc=0; LC_ALL=C grep -a -F -q -f <(printf '%s' "$KEY_PATTERNS_DATA") "$f" || rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  fi
+  [ "$failed" = "0" ] || return 2
   return 1
 }
 
@@ -299,24 +313,35 @@ print(n)
 ' "$1" "$2" 3< <(printf '%s' "$REDACT_DATA")
 }
 
-# redact_survivor <file>: succeed when a redact literal or a PEM key body is
-# still present (the scrub did not hold).
+# redact_survivor <file>: look for a redact literal or a PEM key body that is
+# still present (the scrub did not hold). Same three results and the same
+# LC_ALL=C -a rule as key_leak: 0 = one survived, 1 = clean (or no file), 2 = the
+# scan failed.
 redact_survivor() {
-  local f="$1"
+  local f="$1" rc failed=0
   [ -f "$f" ] || return 1
-  if [ -n "$REDACT_DATA" ] && grep -F -q -f <(printf '%s' "$REDACT_DATA") "$f"; then return 0; fi
-  if grep -E -q -e '-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\\ ]{16,}' "$f"; then return 0; fi
+  [ -r "$f" ] || return 2
+  if [ -n "$REDACT_DATA" ]; then
+    rc=0; LC_ALL=C grep -a -F -q -f <(printf '%s' "$REDACT_DATA") "$f" || rc=$?
+    case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  fi
+  rc=0; LC_ALL=C grep -a -E -q -e '-----BEGIN [A-Z ]*PRIVATE KEY-----[A-Za-z0-9+/=\\ ]{16,}' "$f" || rc=$?
+  case "$rc" in 0) return 0 ;; 1) ;; *) failed=1 ;; esac
+  [ "$failed" = "0" ] || return 2
   return 1
 }
 
 # scrubbed_clean <file>: succeed only when nothing secret is left in a scrubbed
 # file: no redact literal, no PEM key body, no credential-shaped string and no
-# literal credential. Fails closed when the credential patterns cannot be built.
+# literal credential. Fails closed when the credential patterns cannot be built
+# and when either scan fails (status 2); only status 1 from both counts as clean.
 scrubbed_clean() {
-  local f="$1" ok=1
-  if redact_survivor "$f"; then ok=0; fi
+  local f="$1" ok=1 rc
+  rc=0; redact_survivor "$f" || rc=$?
+  [ "$rc" = "1" ] || ok=0
   if build_key_patterns; then
-    if key_leak "$f"; then ok=0; fi
+    rc=0; key_leak "$f" || rc=$?
+    [ "$rc" = "1" ] || ok=0
   else
     ok=0
   fi
@@ -340,7 +365,7 @@ evidence_check_output() {
   if ! redact_file "$raw" "$dest" >/dev/null 2>&1; then
     why="the scrub failed"
   elif ! scrubbed_clean "$dest"; then
-    why="a secret was found in it, or the leak scan could not be built"
+    why="a secret was found in it, or the leak scan could not be built or failed"
   fi
   if [ -n "$why" ]; then
     printf '[checker output withheld: %s]\n' "$why" > "$dest"
@@ -732,13 +757,15 @@ main() {
   log "$AGENT exited with $agent_rc"
 
   # ---- credential leak scan: patterns exist only now that the agent has exited ----
-  local leaked=0 scan_failed=0 f
+  local leaked=0 scan_failed=0 f krc
   if build_key_patterns; then
     for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
-      if key_leak "$f"; then
-        leaked=1
-        rm -f "$f"
-      fi
+      krc=0; key_leak "$f" || krc=$?
+      case "$krc" in
+        0) leaked=1; rm -f "$f" ;;
+        1) ;;
+        *) scan_failed=1; rm -f "$f" ;;   # the scan itself failed: never read as clean
+      esac
     done
   else
     scan_failed=1
@@ -767,7 +794,7 @@ main() {
   collect_redact_literals "$PROJECT" "$AGENT_HOME"
   scrub_state=kept
   if [ "$scan_failed" = "1" ]; then
-    scrub_state="removed: the leak scan could not be built"
+    scrub_state="removed: the leak scan could not be built or failed"
   elif [ "$leaked" = "1" ]; then
     scrub_state="removed: a credential-shaped string was in the transcript"
   else
@@ -804,7 +831,7 @@ main() {
     fi
   fi
   if [ "$check_state" != "kept" ]; then
-    reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built)"
+    reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built or failed)"
   fi
   case "$scrub_state" in
     removed:*) reason="${reason:+$reason; }transcript $scrub_state" ;;
@@ -837,7 +864,7 @@ main() {
   # gets the same scan as every other evidence file, failing closed.
   if ! scrubbed_clean "$evid/meta.json"; then
     verdict=FAIL
-    reason="run metadata withheld (a secret was in it, or the leak scan could not be built)"
+    reason="run metadata withheld (a secret was in it, or the leak scan could not be built or failed)"
     jq -n --arg agent "$AGENT" --arg reason "$reason" '{agent:$agent, verdict:"FAIL", reason:$reason}' > "$evid/meta.json"
   fi
 

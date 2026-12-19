@@ -195,6 +195,70 @@ expect_not "an unreadable Codex login fails the scan build" build_key_patterns
 clear_key_patterns
 printf '{"tokens":{"access_token":"%s"}}\n' "$FAKE_CODEX_TOKEN" > "$TMP/codex-home/auth.json"
 
+# ---- the scans are locale-proof and fail closed (CR-01) ----------------------
+# An invalid UTF-8 byte (0xff) makes a UTF-8 grep skip the line it is on, so a
+# credential after it was reported clean. Each case runs the function in a
+# subshell whose caller's locale is UTF-8; the scans must pin LC_ALL=C themselves.
+# Three results: 0 = found, 1 = clean, 2 = the scan failed.
+SK_FAKE="sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV"
+REDACT_FAKE="fake-redact-literal-0123456789"
+printf '\377 {"text":"%s"}\n' "$SK_FAKE" > "$TMP/xff-sk"
+printf '{"text":"%s"}\n' "$SK_FAKE" > "$TMP/plain-sk"
+printf '\377 {"text":"%s"}\n' "$REDACT_FAKE" > "$TMP/xff-redact"
+printf '{"text":"%s"}\n' "$REDACT_FAKE" > "$TMP/plain-redact"
+printf '\377 {"text":"clean"}\n' > "$TMP/xff-clean"
+scan_rc() { # <locale> <function> <file>: the function's status under that caller locale
+  local loc=$1 fn=$2 f=$3 rc=0
+  ( export LC_ALL="$loc" LANG="$loc"; REDACT_DATA="$REDACT_FAKE"$'\n'; KEY_PATTERNS_DATA=""; "$fn" "$f" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+check_rc() { # <name> <wanted status> <locale> <function> <file>
+  local n=$1 want=$2 got
+  got=$(scan_rc "$3" "$4" "$5")
+  if [ "$got" = "$want" ]; then ok "$n"; else fail "$n (status $got, wanted $want)"; fi
+}
+for loc in C en_US.UTF-8; do
+  check_rc "key_leak finds an sk- key after an invalid byte (caller locale $loc)"   0 "$loc" key_leak "$TMP/xff-sk"
+  check_rc "key_leak finds an sk- key with no invalid byte (caller locale $loc)"    0 "$loc" key_leak "$TMP/plain-sk"
+  check_rc "key_leak calls an invalid-byte file with no key clean (caller locale $loc)" 1 "$loc" key_leak "$TMP/xff-clean"
+  check_rc "redact_survivor finds a literal after an invalid byte (caller locale $loc)" 0 "$loc" redact_survivor "$TMP/xff-redact"
+  check_rc "redact_survivor finds a literal with no invalid byte (caller locale $loc)"  0 "$loc" redact_survivor "$TMP/plain-redact"
+  check_rc "redact_survivor calls an invalid-byte file with no literal clean (caller locale $loc)" 1 "$loc" redact_survivor "$TMP/xff-clean"
+done
+check_rc "key_leak on a missing file is clean (nothing to keep, nothing to leak)"      1 C key_leak "$TMP/does-not-exist"
+check_rc "redact_survivor on a missing file is clean"                                  1 C redact_survivor "$TMP/does-not-exist"
+if [ "$(id -u)" = 0 ]; then
+  printf 'skip unreadable-file scan checks (running as root; mode 000 is still readable)\n'
+else
+  printf '{"text":"%s"}\n' "$SK_FAKE" > "$TMP/mode000"
+  chmod 000 "$TMP/mode000"
+  check_rc "key_leak returns 2 (scan failed) for an unreadable file"                2 C key_leak "$TMP/mode000"
+  check_rc "redact_survivor returns 2 (scan failed) for an unreadable file"         2 C redact_survivor "$TMP/mode000"
+  expect_not "scrubbed_clean fails for an unreadable file"                          scrubbed_clean "$TMP/mode000"
+  chmod 600 "$TMP/mode000"
+fi
+expect     "scrubbed_clean accepts an invalid-byte file with nothing secret"        scrubbed_clean "$TMP/xff-clean"
+# spike.sh keeps its own copy of key_leak; it is lifted out of the file and tried the same way.
+sed -n '/^key_leak() {$/,/^}$/p' "$HERE/spike.sh" > "$TMP/spike-key-leak.sh"
+expect     "spike.sh key_leak was found in the file"                                test -s "$TMP/spike-key-leak.sh"
+spike_rc() { # <locale> <file>
+  local loc=$1 f=$2 rc=0
+  ( export LC_ALL="$loc" LANG="$loc"; KEY_PATTERNS_DATA=""; . "$TMP/spike-key-leak.sh"; key_leak "$f" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+[ "$(spike_rc en_US.UTF-8 "$TMP/xff-sk")" = 0 ] && ok "spike.sh key_leak finds an sk- key after an invalid byte (caller locale en_US.UTF-8)" \
+  || fail "spike.sh key_leak finds an sk- key after an invalid byte (caller locale en_US.UTF-8)"
+[ "$(spike_rc en_US.UTF-8 "$TMP/xff-clean")" = 1 ] && ok "spike.sh key_leak calls an invalid-byte file with no key clean" \
+  || fail "spike.sh key_leak calls an invalid-byte file with no key clean"
+[ "$(spike_rc C "$TMP/does-not-exist")" = 1 ] && ok "spike.sh key_leak on a missing file is clean" \
+  || fail "spike.sh key_leak on a missing file is clean"
+if [ "$(id -u)" != 0 ]; then
+  chmod 000 "$TMP/mode000"
+  [ "$(spike_rc C "$TMP/mode000")" = 2 ] && ok "spike.sh key_leak returns 2 (scan failed) for an unreadable file" \
+    || fail "spike.sh key_leak returns 2 (scan failed) for an unreadable file"
+  chmod 600 "$TMP/mode000"
+fi
+
 # Scrub: the fixture value, a passphrase file and a PEM key block.
 HERE_REAL="$HERE"
 PROJ="$TMP/proj"; AHOME="$TMP/ahome"
