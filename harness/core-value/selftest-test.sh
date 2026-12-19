@@ -63,7 +63,12 @@ set +u
 
 # parse_case <args...>: run the parser in a subshell and report "<status>:<no-golden flag>".
 parse_case() {
-  ( parse_args "$@" >/dev/null 2>&1; rc=$?; printf '%s:%s' "$rc" "${NO_GOLDEN:-}"; exit 0 )
+  local rc ng=""
+  rm -f "$T/ng"
+  ( parse_args "$@" && printf '%s' "$NO_GOLDEN" > "$T/ng" ) >/dev/null 2>&1
+  rc=$?
+  [ -f "$T/ng" ] && ng=$(cat "$T/ng")
+  printf '%s:%s' "$rc" "$ng"
 }
 
 if [ "$(parse_case --linux-binary "$BIN" --only golden,inline-passphrase)" = "0:0" ]; then
