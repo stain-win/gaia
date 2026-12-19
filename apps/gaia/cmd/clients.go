@@ -29,7 +29,9 @@ var (
 var clientsCmd = &cobra.Command{
 	Use:   "clients",
 	Short: "Manage Gaia clients and their certificates",
-	Long:  `The clients command provides subcommands to register new clients, list existing ones, and manage their lifecycle.`,
+	Long: `The clients command has one subcommand: 'gaia clients register <client-name>' registers a
+new client with the daemon and writes its complete mTLS credential bundle (CA
+certificate, client certificate and private key) to an output directory.`,
 }
 
 // bundlePaths holds the absolute paths of the three files writeClientBundle

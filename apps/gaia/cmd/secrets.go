@@ -23,7 +23,9 @@ var (
 var secretsCmd = &cobra.Command{
 	Use:   "secrets",
 	Short: "Manage secrets in Gaia",
-	Long:  `Provides subcommands to add, import, and manage secrets within Gaia's storage.`,
+	Long: `The secrets command has two subcommands: 'gaia secrets import <json-file>' bulk-loads
+secrets from a JSON file, and 'gaia secrets export' writes stored secrets out as
+JSON or YAML.`,
 }
 
 // importCmd represents the `secrets import` subcommand.
