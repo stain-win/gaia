@@ -35,7 +35,7 @@ tls:
   # Certificate validity period in days
   cert_expiry_days: {{ gaia_cert_expiry_days }}
 
-{% if gaia_audit_enabled %}
+{% if gaia_audit_enabled | bool %}
 # =============================================================================
 # AUDIT LOGGING CONFIGURATION
 # =============================================================================
@@ -48,10 +48,10 @@ audit:
   hmac_key: "{{ gaia_audit_hmac_key }}"
 
   # Log incoming requests
-  log_request: {{ gaia_audit_log_request | lower }}
+  log_request: {{ gaia_audit_log_request | bool | lower }}
 
   # Log outgoing responses
-  log_response: {{ gaia_audit_log_response | lower }}
+  log_response: {{ gaia_audit_log_response | bool | lower }}
 
   # Audit log backends
   backends:

@@ -14,7 +14,10 @@
 # Cases P1-P5: the passphrase file (roles/gaia/tasks/passphrase.yml).
 # Cases S1-S2: a symlink planted at the passphrase path is refused and its
 #   target is left alone (the play runs as root on a real host).
-# Cases G1-G9: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
+# Cases G1-G10: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
+# Cases R1-R3: the rendered templates (tests/render-templates.yml); a string
+#   "false" from -e must switch a feature off in the template as in the guard.
+# Case W1: the guard is wired into site.yml for --tags service (--list-tasks).
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -345,6 +348,91 @@ if [ "$RC" -ne 0 ]; then
   fail G6 "the guard refused a play with audit logging off"
 else
   pass G6
+fi
+
+# ---------------------------------------------------------------- R1-R3 ----
+
+# run_render [ansible-playbook args]: render the templates into DIR; sets OUT
+# and RC. The config render is no_log, so the output never carries the key.
+run_render() {
+  set +e
+  OUT=$("$PLAYBOOK" -i 'localhost,' -c local -e "test_dir=$DIR" "$@" \
+    "$here/render-templates.yml" 2>&1)
+  RC=$?
+  set -e
+}
+
+# count_in FILE PATTERN: number of lines in FILE matching the regex (0 if none).
+count_in() {
+  local n
+  n=$(grep -c -e "$2" "$1" || true)
+  printf '%s' "${n:-0}"
+}
+
+count_fixed() { # count_fixed FILE STRING
+  local n
+  n=$(grep -c -F -e "$2" "$1" || true)
+  printf '%s' "${n:-0}"
+}
+
+default_key='change-me-in-production-use-random-64-char-string'
+
+# R1 audit logging off by a STRING "false" (what -e passes): the rendered config
+# has no audit mapping, no hmac_key line and not the default placeholder key.
+new_dir r1
+run_render -e gaia_audit_enabled=false
+if [ "$RC" -ne 0 ] || [ ! -f "$DIR/gaia-config.yaml" ]; then
+  fail R1 "the render play failed (exit $RC)"
+elif [ "$(count_in "$DIR/gaia-config.yaml" '^audit:')" -ne 0 ]; then
+  fail R1 "audit off still renders an audit: block"
+elif [ "$(count_in "$DIR/gaia-config.yaml" 'hmac_key')" -ne 0 ]; then
+  fail R1 "audit off still renders an hmac_key line"
+elif [ "$(count_fixed "$DIR/gaia-config.yaml" "$default_key")" -ne 0 ]; then
+  fail R1 "audit off still renders the default placeholder key"
+else
+  pass R1
+fi
+
+# R2 audit on (the default) with a real key: the block carries that key, the
+# file is 0600, and the play output does not echo the key.
+new_dir r2
+r2_key="$hex64"
+printf 'gaia_audit_hmac_key: "%s"\n' "$r2_key" >"$work/g/r2.yml"
+run_render -e "@$work/g/r2.yml"
+if [ "$RC" -ne 0 ] || [ ! -f "$DIR/gaia-config.yaml" ]; then
+  fail R2 "the render play failed (exit $RC)"
+elif [ "$(count_in "$DIR/gaia-config.yaml" '^audit:')" -ne 1 ]; then
+  fail R2 "audit on does not render the audit: block"
+elif [ "$(count_fixed "$DIR/gaia-config.yaml" "hmac_key: \"$r2_key\"")" -ne 1 ]; then
+  fail R2 "the rendered hmac_key is not the supplied key"
+elif [ "$(mode_of "$DIR/gaia-config.yaml")" != 600 ]; then
+  fail R2 "the rendered config is not mode 0600"
+elif grep -qF -e "$r2_key" <<<"$OUT"; then
+  fail R2 "the output carries the key"
+else
+  pass R2
+fi
+
+# R3 log compression off by a STRING "false": no compress directive. A control
+# render with the default must still carry it, so the case can fail.
+new_dir r3
+run_render -e gaia_logrotate_compress=false
+r3_off=""
+if [ "$RC" -ne 0 ] || [ ! -f "$DIR/logrotate.conf" ]; then
+  fail R3 "the render play failed (exit $RC)"
+else
+  r3_off=$(count_in "$DIR/logrotate.conf" '^[[:space:]]*compress')
+  new_dir r3-default
+  run_render
+  if [ "$RC" -ne 0 ] || [ ! -f "$DIR/logrotate.conf" ]; then
+    fail R3 "the control render play failed (exit $RC)"
+  elif [ "$(count_in "$DIR/logrotate.conf" '^[[:space:]]*compress')" -ne 1 ]; then
+    fail R3 "the default render has no compress directive (control)"
+  elif [ "$r3_off" -ne 0 ]; then
+    fail R3 "compress false still renders a compress directive"
+  else
+    pass R3
+  fi
 fi
 
 # ------------------------------------------------------------------ end ----
