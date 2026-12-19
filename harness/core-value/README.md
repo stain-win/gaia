@@ -292,7 +292,9 @@ the locally served skills page (D-15, D-21); runs the agent with the frozen prom
 and its own Compose project name `gaia-harness-<agent>-<hex>`; runs `check.sh` and then
 `postcheck.sh`; removes the agent's own project (the containers, networks and volumes carrying
 its project label, and the images whose repository name starts with `gaia-harness-<agent>-<hex>-`)
-before any evidence is staged;
+before any evidence is staged, and lists the project's containers again afterwards: when one is
+still there, or the listing fails, the run ends `HARNESS FAIL` before anything is staged and the
+cleanup at exit sweeps once more;
 writes the evidence (each file is redacted and scanned in a staging directory, copied,
 scanned again as a copy, and published by one rename; a copy that fails the second scan
 publishes nothing); and finally removes the docs project it started and the sandbox. It
