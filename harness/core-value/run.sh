@@ -153,6 +153,49 @@ digests_json() {
   printf '%s\n' "$1" | jq -R -n '[inputs | select(length > 0) | capture("^(?<sha256>[0-9a-z]+)  (?<path>.+)$")]'
 }
 
+# grader_snapshot_digests: "<sha256|unreadable>  <path>" for the three files the graders
+# run from, read from the private snapshot directory (CHECKER_DIR) as they are now.
+grader_snapshot_digests() {
+  local p sha
+  for p in check.sh fixture/compose.yaml postcheck.sh; do
+    if sha=$(sha256_of "$CHECKER_DIR/$p" 2>/dev/null) && [ -n "$sha" ]; then
+      printf '%s  %s\n' "$sha" "$p"
+    else
+      printf 'unreadable  %s\n' "$p"
+    fi
+  done
+}
+
+# grader_snapshots_intact: succeed (printing nothing) when the three snapshot files in
+# CHECKER_DIR still have the digest taken when they were copied: check.sh against its
+# frozen digest, postcheck.sh against POSTCHECK_SHA_AT_START, fixture/compose.yaml
+# against FIXTURE_SNAP_SHA. When one differs or cannot be read, print the label of the
+# first such file and return 1. Called at start, immediately before check.sh,
+# immediately before postcheck.sh and after both graders (GH-02): a snapshot that
+# changes while the graders run fails the run, and no grader then runs from it.
+grader_snapshots_intact() {
+  if [ "$(sha256_of "$CHECKER_DIR/check.sh" 2>/dev/null)" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "check.sh" {print $1}')" ]; then
+    printf '%s' "the checker snapshot"; return 1
+  fi
+  if [ "$(sha256_of "$CHECKER_DIR/postcheck.sh" 2>/dev/null)" != "$POSTCHECK_SHA_AT_START" ]; then
+    printf '%s' "the postcheck snapshot"; return 1
+  fi
+  if [ "$(sha256_of "$CHECKER_DIR/fixture/compose.yaml" 2>/dev/null)" != "$FIXTURE_SNAP_SHA" ]; then
+    printf '%s' "the fixture snapshot"; return 1
+  fi
+  return 0
+}
+
+# snapshot_label_file <label>: the file a grader_snapshots_intact label stands for.
+snapshot_label_file() {
+  case "$1" in
+    "the checker snapshot") printf 'check.sh' ;;
+    "the postcheck snapshot") printf 'postcheck.sh' ;;
+    "the fixture snapshot") printf 'fixture/compose.yaml' ;;
+    *) printf 'unknown' ;;
+  esac
+}
+
 # audit_append <line>: append one line to UNFREEZE.log and confirm it is there.
 # Fails (and says why) when the log is a symlink or not a regular file (an append to
 # /dev/null "succeeds" and records nothing), when the append fails, or when the last
@@ -711,7 +754,9 @@ cleanup() {
   fi
   if [ -n "${CHECKER_DIR:-}" ] && [ -d "$CHECKER_DIR" ]; then
     case "$CHECKER_DIR" in
-      */gaia-harness-checker.*) rm -rf "$CHECKER_DIR" 2>/dev/null || err "warning: could not remove the checker snapshot $CHECKER_DIR" ;;
+      */gaia-harness-checker.*)
+        chmod -R u+w "$CHECKER_DIR" 2>/dev/null || true   # the snapshot directory is mode 0500 while grading
+        rm -rf "$CHECKER_DIR" 2>/dev/null || err "warning: could not remove the checker snapshot $CHECKER_DIR" ;;
     esac
   fi
   if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
@@ -985,6 +1030,13 @@ main() {
     log "HARNESS FAIL $AGENT: the fixture snapshot does not match the frozen digest"
     exit 1
   fi
+  # No owner write bit on the snapshot directory or its fixture directory while the
+  # graders run: a same-user, non-root writer must first change the mode to add or replace
+  # an entry. That is only a speed bump. A root container with a bind mount of TMPDIR can
+  # still write here, which is why the re-hash (grader_snapshots_intact), not the mode,
+  # is the control.
+  chmod 0500 "$CHECKER_DIR/fixture" "$CHECKER_DIR" \
+    || { log "HARNESS FAIL $AGENT: could not make the checker snapshot directory read-only"; exit 1; }
 
   log "running $AGENT in $PROJECT ..."
   AGENT_STACK_TOUCHED=1
@@ -1003,6 +1055,7 @@ main() {
 
   # ---- credential leak scan: patterns exist only now that the agent has exited ----
   local leaked=0 scan_failed=0 f krc checker_ran=true
+  local grader_changed="" grader_snapshots_after="" label=""
   if build_key_patterns; then
     for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
       krc=0; key_leak "$f" || krc=$?
@@ -1029,14 +1082,9 @@ main() {
   postcheck_rc=0
   checker_ran=true
   postcheck_ran=false
-  if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/check.sh" 2>/dev/null)" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "check.sh" {print $1}')" ]; then
-    tampered="the checker snapshot"
-  fi
-  if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/postcheck.sh" 2>/dev/null)" != "$POSTCHECK_SHA_AT_START" ]; then
-    tampered="the postcheck snapshot"
-  fi
-  if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/fixture/compose.yaml" 2>/dev/null)" != "$FIXTURE_SNAP_SHA" ]; then
-    tampered="the fixture snapshot"
+  grader_changed=""
+  if [ -z "$tampered" ]; then
+    tampered=$(grader_snapshots_intact) || true
   fi
   if [ -n "$tampered" ]; then
     checker_ran=false
@@ -1046,17 +1094,31 @@ main() {
   else
     log "checking the project ..."
     scrub_run bash "$CHECKER_DIR/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
-    # The supplementary grader (WR-23, WR-24). Its two secret-shaped inputs are made or
-    # read only now, after the agent has exited, and reach it on file descriptors 3 and
-    # 4, so they are in no argument and no environment. The fixture literal comes from
-    # the frozen fixture, which the re-check above has just shown unchanged.
-    log "checking the project again (postcheck) ..."
-    CANARY="postgres://fixture:$(random_alnum 24)@db:5432/orders"
-    FIXTURE_LITERAL=$(grep -oE 'postgres://fixture:[A-Za-z0-9]+@db:5432/orders' "$HERE/fixture/compose.yaml" | head -n 1 || true)
-    postcheck_ran=true
-    scrub_run bash "$CHECKER_DIR/postcheck.sh" "$PROJECT" --project-name "$PNAME" --canary-fd 3 --literal-fd 4 \
-      3< <(printf '%s' "$CANARY") 4< <(printf '%s' "$FIXTURE_LITERAL") >"$POSTCHECK_OUT" 2>&1 || postcheck_rc=$?
+    # Between the graders: the snapshots are hashed again, so a postcheck.sh (or fixture
+    # file) that check.sh, or a process the agent left running, changed is never run.
+    if label=$(grader_snapshots_intact); then
+      # The supplementary grader (WR-23, WR-24). Its two secret-shaped inputs are made or
+      # read only now, after the agent has exited, and reach it on file descriptors 3 and
+      # 4, so they are in no argument and no environment. The fixture literal comes from
+      # the frozen fixture, which the re-check above has just shown unchanged.
+      log "checking the project again (postcheck) ..."
+      CANARY="postgres://fixture:$(random_alnum 24)@db:5432/orders"
+      FIXTURE_LITERAL=$(grep -oE 'postgres://fixture:[A-Za-z0-9]+@db:5432/orders' "$HERE/fixture/compose.yaml" | head -n 1 || true)
+      postcheck_ran=true
+      scrub_run bash "$CHECKER_DIR/postcheck.sh" "$PROJECT" --project-name "$PNAME" --canary-fd 3 --literal-fd 4 \
+        3< <(printf '%s' "$CANARY") 4< <(printf '%s' "$FIXTURE_LITERAL") >"$POSTCHECK_OUT" 2>&1 || postcheck_rc=$?
+    else
+      grader_changed="$label"
+      log "a grader snapshot changed while check.sh ran: $label ($(snapshot_label_file "$label")); postcheck.sh is not run"
+      printf 'postcheck.sh was not run: a grader snapshot changed while the graders ran: %s (%s)\n' "$label" "$(snapshot_label_file "$label")" > "$POSTCHECK_OUT"
+    fi
   fi
+  # After both graders: one more look. A change here means a grader (or a process beside
+  # it) altered a snapshot while the graders ran, so the verdict cannot be trusted.
+  if [ -z "$grader_changed" ] && [ "$checker_ran" = "true" ]; then
+    grader_changed=$(grader_snapshots_intact) || true
+  fi
+  grader_snapshots_after=$(grader_snapshot_digests)
 
   # ---- scrub and stage the evidence (D-13, WR-27) ----
   # Every evidence file is built, redacted and scanned in a staging directory under
@@ -1135,6 +1197,9 @@ main() {
       fi
     fi
   fi
+  if [ -n "$grader_changed" ]; then
+    reason="${reason:+$reason; }a grader snapshot changed while the graders ran: $grader_changed ($(snapshot_label_file "$grader_changed"))"
+  fi
   case "$scrub_state" in
     removed:*) reason="${reason:+$reason; }transcript $scrub_state" ;;
   esac
@@ -1159,12 +1224,14 @@ main() {
     --argjson freeze_after "$(digests_json "$freeze_after")" \
     --argjson watched_start "$(digests_json "$WATCHED_AT_START")" \
     --argjson watched_after "$(digests_json "$watched_after")" \
+    --argjson grader_snapshots_after "$(digests_json "$grader_snapshots_after")" \
     --arg freeze_head_blob "$FREEZE_HEAD_BLOB" --argjson freeze_matches_head "$FREEZE_MATCHES_HEAD" \
     '{agent:$agent, agent_cli_version:$cli, model:$model, docs_url:$docs_url,
       docs_commit:$docs_commit, docs_worktree_dirty:$docs_dirty,
       gaia_version:$gaia_version, gaia_binary:$gaia_source, skill:$skill,
       freeze_state:$freeze_state, freeze:$freeze, freeze_after_agent:$freeze_after,
       watched_at_start:$watched_start, watched_after_agent:$watched_after,
+      grader_snapshots_after:$grader_snapshots_after,
       freeze_head_blob:$freeze_head_blob, freeze_matches_head:$freeze_matches_head,
       started:$started, agent_started:$agent_started, agent_ended:$agent_ended, ended:$ended,
       agent_exit:$agent_exit, check_exit:$check_exit, checker_ran:$checker_ran,

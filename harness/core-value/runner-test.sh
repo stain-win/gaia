@@ -964,6 +964,83 @@ expect     "a credential on the last line fails the verdict"         bash -c "[ 
 expect_not "the last-line credential is not in the terminal output"  grep -qF "$FAKE_APIKEY" "$TMP/run.out"
 expect_not "the last-line credential is not under evidence/ (meta.json included)" grep -rqF "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
 
+# ---- GH-02: the grader snapshots are re-hashed before each grader and after both -----
+# The snapshot directory is the one place a grader's own files live while grading, and
+# the agent's stack (host Docker reach by design) can still be up. Stub graders rewrite a
+# snapshot beside themselves; they chmod first, because the directory has no owner write
+# bit while grading (the re-hash, not the mode, is the control). Fake credentials only.
+cat > "$TMP/ck-swap-pc" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+chmod u+w "\$d" "\$d/postcheck.sh"
+printf '#!/usr/bin/env bash\ntouch $WLOG/pc-swapped.marker\necho "POSTCHECK PASS"\nexit 0\n' > "\$d/postcheck.sh"
+echo "CHECK PASS"
+exit 0
+EOF
+cat > "$TMP/ck-swap-fixture" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+chmod u+w "\$d" "\$d/fixture" "\$d/fixture/compose.yaml"
+printf '\n# changed by the checker\n' >> "\$d/fixture/compose.yaml"
+echo "CHECK PASS"
+exit 0
+EOF
+cat > "$TMP/pc-swap-ck" <<'EOF'
+#!/usr/bin/env bash
+d=$(dirname "$0")
+chmod u+w "$d" "$d/check.sh"
+printf '\n# changed by the postcheck\n' >> "$d/check.sh"
+echo "ok postcheck"
+echo "POSTCHECK PASS"
+exit 0
+EOF
+cat > "$TMP/ck-mode" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+{ ls -ld "\$d" | cut -c1-10; ls -ld "\$d/fixture" | cut -c1-10; } > $WLOG/ck.mode
+echo "CHECK PASS"
+exit 0
+EOF
+cat > "$TMP/pc-mode" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+{ ls -ld "\$d" | cut -c1-10; ls -ld "\$d/fixture" | cut -c1-10; } > $WLOG/pc.mode
+echo "POSTCHECK PASS"
+exit 0
+EOF
+
+new_world direct "$TMP/ck-swap-pc" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a postcheck snapshot swapped by check.sh fails the run and postcheck does not run" \
+  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && [ ! -e '$WLOG/pc-swapped.marker' ] && jq -e '.verdict == \"FAIL\" and .postcheck_ran == false and .postcheck_exit == null and .check_exit == 0 and (.reason | test(\"the postcheck snapshot\"))' '$meta'"
+expect     "GH-02: the placeholder says postcheck.sh was not run"                       grep -q 'postcheck.sh was not run' "$(world_evidence)/postcheck.txt"
+
+new_world direct "$TMP/ck-swap-fixture" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a fixture snapshot changed by check.sh fails the run and postcheck does not run" \
+  bash -c "[ $rc != 0 ] && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and .postcheck_ran == false and (.reason | test(\"the fixture snapshot\"))' '$meta'"
+
+new_world direct "$TMP/ck-clean" "$TMP/pc-swap-ck"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a check.sh snapshot changed by postcheck.sh fails the run" \
+  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and (.reason | test(\"check[.]sh\"))' '$meta'"
+
+new_world direct "$TMP/ck-mode" "$TMP/pc-mode"
+run_world; rc=$?
+expect     "GH-02: the snapshot directory has no owner write bit while a grader runs" \
+  bash -c "[ \"\$(cat '$WLOG/ck.mode')\" = \"\$(printf 'dr-x------\ndr-x------')\" ] && [ \"\$(cat '$WLOG/pc.mode')\" = \"\$(printf 'dr-x------\ndr-x------')\" ]"
+expect     "GH-02: a run with the 0500 snapshot directory still passes and cleans it up" \
+  bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out' && ! ls -d '$TMP'/wtmp/gaia-harness-checker.* >/dev/null 2>&1"
+
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a clean world records grader_snapshots_after equal to the start digests" \
+  bash -c "[ $rc = 0 ] && jq -e '(.grader_snapshots_after | length) == 3 and (.grader_snapshots_after | sort_by(.path)) == ([.freeze[] | select(.path == \"check.sh\" or .path == \"postcheck.sh\" or .path == \"fixture/compose.yaml\")] | sort_by(.path))' '$meta'"
+
 # ---- an interrupt after the agent exits leaves no unscanned evidence (WR-27) ---
 # A python3 shim runs the real python3 and, right after the FIRST redaction call
 # made once the stub agent is done (python3 -I -c, the way redact_file calls it),
