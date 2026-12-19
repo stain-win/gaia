@@ -9,6 +9,7 @@
     group: "{{ gaia_group }}"
     mode: "0600"  # holds the audit HMAC key; only the service user reads it
     backup: true
+  diff: false  # the file holds the audit HMAC key; a --diff run must not print it
   notify: restart gaia
 
 - name: Set up logrotate for Gaia logs

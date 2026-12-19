@@ -1,0 +1,36 @@
+---
+# Role test: attributes of a role task, checked as data. The config task writes
+# under /etc as root, which the non-root role tests cannot run, so this loads
+# roles/gaia/tasks/configure.yml as YAML and asserts on the task itself. It
+# proves the attribute is set, not a real --diff run as root. Driven by
+# run-role-tests.sh (case C1).
+
+- name: Role test - task attributes
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  vars:
+    config_task_name: Deploy Gaia configuration file
+    configure_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/gaia/tasks/configure.yml') | from_yaml }}"
+    matching_tasks: "{{ configure_tasks | selectattr('name', 'equalto', config_task_name) | list }}"
+
+  tasks:
+    - name: The task is found by its name, exactly once
+      ansible.builtin.assert:
+        that:
+          - matching_tasks | length == 1
+        fail_msg: >-
+          task "{{ config_task_name }}" was not found exactly once in
+          roles/gaia/tasks/configure.yml (found {{ matching_tasks | length }})
+
+    # The config file holds the audit HMAC key, so a --diff run must not print it.
+    - name: The task does not print a diff
+      ansible.builtin.assert:
+        that:
+          - matching_tasks[0].diff is defined
+          - matching_tasks[0].diff is sameas false
+        fail_msg: >-
+          task "{{ config_task_name }}" must set diff: false (the file holds
+          the audit HMAC key and --diff would print it)

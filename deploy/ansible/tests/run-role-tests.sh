@@ -19,6 +19,7 @@
 #   "false" from -e must switch a feature off in the template as in the guard.
 # Case I1: a second render with fresh facts and unchanged variables changes
 #   nothing (WR-11: no run-time timestamp in a template).
+# Case C1: the config template task sets diff: false (tests/task-attrs.yml).
 # Case W1: the guard is wired into site.yml for --tags service (--list-tasks).
 set -euo pipefail
 
@@ -518,6 +519,23 @@ elif grep -qF -e "$i1_key" <<<"$i1_out2"; then
   fail I1 "the output carries the key"
 else
   pass I1
+fi
+
+# ------------------------------------------------------------------- C1 ----
+
+# C1 the config template task sets diff: false (WR-11): the file holds the
+# audit HMAC key, so a --diff run must not print it. The task writes under /etc
+# as root, which these non-root tests cannot run, so the attribute is checked as
+# data (tests/task-attrs.yml loads configure.yml). This proves the attribute,
+# not a real --diff run as root.
+new_dir c1
+printf 'c1_unused: true\n' >"$DIR/vars.yml"
+run_playbook "$here/task-attrs.yml" "$DIR/vars.yml"
+if [ "$RC" -ne 0 ]; then
+  c1_reason=$(grep -m1 -oE 'task "[^"]*" (must set diff: false|was not found exactly once)[^"]*' <<<"$OUT" || true)
+  fail C1 "${c1_reason:-the task-attrs play failed (exit $RC)}"
+else
+  pass C1
 fi
 
 # ------------------------------------------------------------------- W1 ----
