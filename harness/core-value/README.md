@@ -333,8 +333,35 @@ Per D-16:
   `FREEZE` holds the sha256 of `PROMPT.md`, every file under `fixture/` and
   `check.sh`. `run.sh` refuses to run when any of them differs. The only way past
   it is `--unfreeze-with-user-approval "<reason>"`, which a person must choose; it
-  appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and rewrites
-  `FREEZE`. Nobody else (and no agent) uses that flag.
+  appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and only then
+  rewrites `FREEZE` (through a temp file and a rename). If the line cannot be
+  written (the log is a directory or a symlink, the disk is full) the run says
+  `cannot write UNFREEZE.log; not unfreezing`, exits non-zero and leaves `FREEZE`
+  alone. Nobody else (and no agent) uses that flag.
+- **Every rewrite of `FREEZE` leaves a line.** `--write-freeze` refuses when
+  `FREEZE` is known to git (in the index or in `HEAD`): restore it with
+  `git checkout -- FREEZE` and use the approval flag for any change. For an untracked
+  `FREEZE` it appends `write-freeze: FREEZE written` with the digests to
+  `UNFREEZE.log` before the new `FREEZE` is moved into place.
+- **The freeze is checked twice, and the checker that runs is a verified copy.**
+  `run.sh` hashes the frozen inputs before the agent starts and again after it
+  exits, together with the files that decide how the run is graded and cleaned up
+  but are not frozen: `run.sh`, `agents/claude.sh`, `agents/codex.sh`,
+  `agents/lib-paths.sh`, `FREEZE`, the repository `Makefile` and
+  `deploy/docker/docker-compose.docs.yml`. If any of them differs, the run is
+  `HARNESS FAIL`, `check.sh` is not run, and the reason names the changed files.
+  The checker that does run is a private copy of `check.sh` taken at start; its
+  sha256 is compared with the start digest immediately before it runs. The
+  transcript is still scanned and kept. A process the agent leaves running could
+  still change a file after the last re-check; that gap is narrowed, not closed.
+- **Nothing after the agent runs a file the agent could have edited.** The docs
+  container is stopped by its Compose project label with the same scrubbed Docker
+  calls that remove the agent's own stack, not with `make docs-down` or the docs
+  Compose file, and the git facts in `meta.json` (docs commit, dirty flag, the
+  `FREEZE` blob) are read before the agent starts. Cleanup removes only the
+  containers, networks and volumes labelled with this run's two project names; it
+  never touches a container named `gaia-docs` that the run did not start, nor the
+  `gaia-docs:local` image.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in
@@ -376,7 +403,19 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 | `transcript.jsonl` | The agent's event stream, scrubbed |
 | `transcript.stderr` | The agent CLI's stderr, scrubbed (absent when empty) |
 | `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
-| `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
+| `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason; see below for the freeze fields |
+
+The freeze fields of `meta.json`, each a list of `{sha256, path}` (`sha256` is
+`absent` for a watched file that does not exist):
+
+- `freeze` and `freeze_after_agent`: the frozen inputs (`PROMPT.md`, `check.sh`,
+  `fixture/**`) hashed before the agent started and after it exited.
+- `watched_at_start` and `watched_after_agent`: the graded-but-not-frozen files
+  listed under Rules, hashed at the same two moments.
+- `freeze_head_blob` and `freeze_matches_head`: the git blob of `FREEZE` in `HEAD`
+  (or `untracked`), and whether the working `FREEZE` hashes to it.
+- `checker_ran` and `check_exit`: `checker_ran` is `false` and `check_exit` is
+  `null` when a changed input stopped the checker from running.
 
 The evidence files are built and scanned in a staging directory inside the run's
 work directory, never in `evidence/` itself. Only after every file has passed its
@@ -423,7 +462,7 @@ commit it.
 | `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker, evidence, cleanup |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
 | `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
-| `UNFREEZE.log` | Appended only when the user approves a change to a frozen input |
+| `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written` |
 | `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line) with fake credentials and no agent or Docker |
 | `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
 | `evidence/` | One folder per run (created by the first run) |
