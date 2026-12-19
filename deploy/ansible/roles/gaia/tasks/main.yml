@@ -68,7 +68,11 @@
     group: "{{ item.group | default(gaia_group) }}"
     mode: "{{ item.mode | default('0755') }}"
   loop:
-    - { path: "{{ gaia_config_dir }}", mode: "0750" }
+    # root-owned, readable by the service group: the service user can read the
+    # config and the passphrase file but cannot plant a symlink where the play,
+    # running as root, later writes the passphrase file (certs/ below stays
+    # service-owned: it is the only part the daemon writes).
+    - { path: "{{ gaia_config_dir }}", owner: root, mode: "0750" }
     - { path: "{{ gaia_certs_dir }}", mode: "0750" }  # Owner-only keys; admin commands run as the service user
     - { path: "{{ gaia_data_dir }}", mode: "0750" }
     - { path: "{{ gaia_log_dir }}", mode: "0750" }

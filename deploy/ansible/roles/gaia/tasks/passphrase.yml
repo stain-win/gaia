@@ -11,6 +11,12 @@
 #     enforced; a different gaia_passphrase only produces a warning.
 # Changing the passphrase of an existing database is `gaia rotate-password`,
 # a human action on the host, not something a re-run does.
+#
+# Symlink safety: this role runs as root and the file lives in gaia_config_dir.
+# main.yml makes that directory root-owned (group gaia_group, 0750), so the
+# service user cannot plant a link there. As defence in depth the play also
+# refuses a path that exists and is not a regular file, and every task that
+# touches the file uses follow: false, so a link is never followed.
 
 - name: Check if database is initialized
   ansible.builtin.stat:
@@ -33,8 +39,19 @@
     path: "{{ gaia_passphrase_file }}"
     get_checksum: true
     checksum_algorithm: sha256
+    follow: false
   register: gaia_passphrase_stat
   no_log: true
+
+# No no_log here: this task handles no passphrase, and its message must be seen.
+- name: Refuse a passphrase path that is a symlink or not a regular file
+  ansible.builtin.assert:
+    that:
+      - not gaia_passphrase_stat.stat.exists or (gaia_passphrase_stat.stat.isreg | default(false))
+    fail_msg: >-
+      {{ gaia_passphrase_file }} exists but is not a regular file (a symlink,
+      directory or device). The play will not follow it or change it. Remove
+      it, or restore the real passphrase file, and run the play again.
 
 # The message carries no passphrase and no digest of it.
 - name: Warn when gaia_passphrase differs from the passphrase file of an existing database
@@ -62,6 +79,7 @@
     group: "{{ gaia_group }}"
     mode: "0600"
     force: "{{ not gaia_db_stat.stat.exists }}"
+    follow: false
   when:
     - gaia_passphrase is defined
     - gaia_passphrase | length > 0
@@ -77,4 +95,5 @@
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
     mode: "0600"
-  when: gaia_passphrase_stat.stat.exists
+    follow: false
+  when: gaia_passphrase_stat.stat.isreg | default(false)
