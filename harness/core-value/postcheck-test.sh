@@ -1053,6 +1053,231 @@ printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && grep -q '^exec daemon1 gai
   && ok_t "GH-04: no -c keeps the default search" \
   || fail_t "GH-04: no -c keeps the default search (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
 
+# --- RH-01: the admin list is read only when it can be established with certainty ---
+# The file is accepted only as plain block-style YAML of a narrow shape (the daemon's own writer and the
+# shipped templates produce it); every other spelling the real YAML reader accepts must make the reader exit
+# 4 (unreadable) and app-identity fail, never fall through to the default list.
+ANN=0
+an_run() { # <config text>: sets AN_RC and AN_OUT from the admin-name reader fed a tar of a file holding the text
+  local d="$T/an$((++ANN))"; mkdir -p "$d"; printf '%s' "$1" > "$d/gaia-config.yaml"
+  AN_OUT=$(tar -cf - -C "$d" gaia-config.yaml | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null); AN_RC=$?
+}
+an_check() { # <name> <want: unreadable | names joined by commas>
+  local got
+  got=$(printf '%s' "$AN_OUT" | paste -sd, -)
+  if [ "$2" = unreadable ]; then
+    [ "$AN_RC" = 4 ] && [ -z "$AN_OUT" ] && ok_t "RH-01: $1 is unreadable (fails closed)" || fail_t "RH-01: $1 is unreadable (fails closed) (status $AN_RC, names: $got)"
+  else
+    [ "$AN_RC" = 0 ] && [ "$got" = "$2" ] && ok_t "RH-01: $1 reads as $2" || fail_t "RH-01: $1 reads as $2 (status $AN_RC, names: $got)"
+  fi
+}
+an_case() { an_run "$2"; an_check "$1" "$3"; }
+# The three spellings reproduced in the round-2 review (the real YAML reader reads each as admin_common_names: [fixture-app]).
+an_case "a flow mapping tls" $'tls: {admin_common_names: [fixture-app]}\n' unreadable
+an_case "a JSON document" $'{"tls": {"admin_common_names": ["fixture-app"]}}\n' unreadable
+an_case "a quoted admin_common_names key" $'tls:\n  "admin_common_names":\n    - fixture-app\n' unreadable
+# Adversarial spellings and structures.
+an_case "a multi-line JSON document" $'{\n  "tls": {\n    "admin_common_names": ["fixture-app"]\n  }\n}\n' unreadable
+an_case "a double-quoted tls key" $'"tls":\n  admin_common_names:\n    - fixture-app\n' unreadable
+an_case "a single-quoted tls key" $'\'tls\':\n  admin_common_names:\n    - fixture-app\n' unreadable
+an_case "a single-quoted admin_common_names key" $'tls:\n  \'admin_common_names\': [fixture-app]\n' unreadable
+an_case "a key written with an escape" $'tls:\n  "admin_common\\x5fnames": [fixture-app]\n' unreadable
+an_case "an alias as the list" $'x: &a [fixture-app]\ntls:\n  admin_common_names: *a\n' unreadable
+an_case "an alias as the tls section" $'base: &b\n  admin_common_names: [fixture-app]\ntls: *b\n' unreadable
+an_case "a merge key inside tls" $'base: &b\n  admin_common_names: [fixture-app]\ntls:\n  <<: *b\n' unreadable
+an_case "a merge key at the top" $'base: &b\n  tls:\n    admin_common_names: [fixture-app]\n<<: *b\n' unreadable
+an_case "an anchored tls key" $'&a tls:\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a tagged tls value" $'tls: !!map\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a complex key" $'? tls\n: {admin_common_names: [fixture-app]}\n' unreadable
+an_case "a second document" $'tls:\n  admin_common_names: [gaia_client]\n---\ntls:\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a document end marker" $'tls:\n  admin_common_names: [a]\n...\n' unreadable
+an_case "a directive" $'%YAML 1.2\n---\ntls:\n  admin_common_names: [a]\n' unreadable
+an_case "a tab as indentation" $'tls:\n\tadmin_common_names: [fixture-app]\n' unreadable
+an_case "a tab inside the key line" $'tls:\n  admin_common_names:\t[fixture-app]\n' unreadable
+an_case "a duplicate tls key" $'tls:\n  admin_common_names: [a]\ntls:\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a duplicate admin_common_names key" $'tls:\n  admin_common_names: [a]\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a block scalar as the list" $'tls:\n  admin_common_names: |\n    fixture-app\n' unreadable
+an_case "a multi-line flow list" $'tls:\n  admin_common_names: [a,\n    fixture-app]\n' unreadable
+an_case "a nested flow list" $'tls:\n  admin_common_names: [[a], b]\n' unreadable
+an_case "a flow list with a trailing comma" $'tls:\n  admin_common_names: [a, b,]\n' unreadable
+an_case "a null list item" $'tls:\n  admin_common_names:\n    - \n    - a\n' unreadable
+an_case "a null word as a list item" $'tls:\n  admin_common_names:\n    - null\n' unreadable
+an_case "an escape inside a quoted item" $'tls:\n  admin_common_names:\n    - "fixture\\x2dapp"\n' unreadable
+an_case "a mapping as a list item" $'tls:\n  admin_common_names:\n    - {a: b}\n' unreadable
+an_case "an alias as a list item" $'x: &a n\ntls:\n  admin_common_names:\n    - *a\n' unreadable
+an_case "an anchored list item" $'tls:\n  admin_common_names:\n    - &a fixture-app\n' unreadable
+an_case "a list item continued on the next line" $'tls:\n  admin_common_names:\n    - fixture\n      app\n' unreadable
+an_case "a null scalar as the list" $'tls:\n  admin_common_names: null\n' unreadable
+an_case "a scalar as the list" $'tls:\n  admin_common_names: fixture-app\n' unreadable
+an_case "a null tls section" $'tls: null\n' unreadable
+an_case "an empty flow tls section" $'tls: {}\n' unreadable
+an_case "a quoted scalar that continues on the next line" $'tls:\n  ca_cert: "abc\nfake: x"\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a flow collection that continues on the next line" $'tls:\n  ca_cert: [\nx: y,\n  ]\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "an unterminated quote hiding a second tls key" $'audit:\n  x: "abc\ntls:\n  admin_common_names: [gaia_client]\nz"\ntls:\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "an unterminated flow collection in another section" $'audit:\n  backends: [\ntls:\n  admin_common_names: [gaia_client]\n' unreadable
+an_case "a document that is not indented from column zero" $'  tls:\n    admin_common_names: [fixture-app]\n' unreadable
+an_case "a top-level sequence" $'- tls: x\n' unreadable
+an_case "a top-level scalar" $'just text\n' unreadable
+an_case "a byte order mark" $'\xef\xbb\xbftls:\n  admin_common_names: [fixture-app]\n' unreadable
+an_case "a next-line control character" $'tls:\n  admin_common_names: [a]\xc2\x85ca: b\n' unreadable
+an_case "invalid UTF-8" $'tls:\n  admin_common_names: [a]\n  ca_cert: \xff\n' unreadable
+an_case "a tls section that is not a mapping" $'tls:\n  - a\n' unreadable
+an_case "a name with an apostrophe" $'tls:\n  admin_common_names:\n    - it\'s\n' unreadable
+an_case "a name outside the understood characters" $'tls:\n  admin_common_names:\n    - ü\n' unreadable
+an_case "a list item at a different indent" $'tls:\n  admin_common_names:\n    - a\n   - b\n' unreadable
+# What is understood exactly: the plain block form, a one-line flow list under the block key, quoted items, comments.
+an_case "block style" $'tls:\n  admin_common_names:\n    - fixture-app\n' fixture-app
+an_case "block style, four-space indents" $'tls:\n    admin_common_names:\n        - fixture-app\n        - second\n' fixture-app,second
+an_case "block style with the dashes at the key's indent" $'tls:\n  admin_common_names:\n  - fixture-app\n  - other\n' fixture-app,other
+an_case "block style with CRLF line ends" $'tls:\r\n  admin_common_names:\r\n    - fixture-app\r\n' fixture-app
+an_case "a flow list under the block key" $'tls:\n  admin_common_names: [gaia_client, other]\n' gaia_client,other
+an_case "a flow list with quoted items" $'tls:\n  admin_common_names: ["a", \'b\']\n' a,b
+an_case "an empty flow list" $'tls:\n  admin_common_names: []\n' ""
+an_case "a key with no value" $'tls:\n  admin_common_names:\nlog:\n  level: info\n' ""
+an_case "quoted block items" $'tls:\n  admin_common_names:\n    - "a b"\n    - \'c\'\n' "a b,c"
+an_case "comments everywhere" $'tls: # c\n  admin_common_names: # c\n    - fixture-app # c\n    # between\n    - b\n' fixture-app,b
+an_case "a flow list with a comment after it" $'tls:\n  admin_common_names: [a, b] # c\n' a,b
+an_case "a leading document start marker" $'---\ntls:\n  admin_common_names:\n    - fixture-app\n' fixture-app
+an_case "names that look like booleans and numbers" $'tls:\n  admin_common_names:\n    - true\n    - 1\n    - yes\n' true,1,yes
+an_case "a quoted boolean" $'tls:\n  admin_common_names:\n    - "true"\n' true
+an_case "a name with dots, an at sign and a slash" $'tls:\n  admin_common_names:\n    - a.b@c/d\n' a.b@c/d
+an_case "a quoted name holding a colon" $'tls:\n  admin_common_names:\n    - \'a: b\'\n' "a: b"
+an_case "keys in another case are other keys" $'TLS:\n  admin_common_names: [fixture-app]\n' gaia_client
+an_case "a space before the colon" $'tls :\n  admin_common_names : [fixture-app]\n' fixture-app
+an_case "a sibling key after the list" $'tls:\n  admin_common_names:\n    - a\n  ca_cert: x\n' a
+an_case "a comment between the list and a sibling key" $'tls:\n  admin_common_names:\n    - a\n  # c\n  ca_cert: x\n' a
+an_case "a block scalar in another key" $'tls:\n  ca_cert: |\n    abc\n  admin_common_names: [fixture-app]\n' fixture-app
+an_case "tls written inside a block scalar of another key" $'note: |\n  tls:\n    admin_common_names: [fixture-app]\ntls:\n  admin_common_names: [x]\n' x
+an_case "tls nested under another key" $'daemon:\n  tls:\n    admin_common_names: [fixture-app]\n' gaia_client
+an_case "admin_common_names nested under another tls key" $'tls:\n  other:\n    admin_common_names: [fixture-app]\n' gaia_client
+an_case "the key text only in a quoted value" $'tls:\n  ca_cert: "admin_common_names: [fixture-app]"\n' gaia_client
+an_case "the key text only in a comment" $'# tls: {admin_common_names: [fixture-app]}\ndaemon:\n  listen_addr: x\n' gaia_client
+an_case "a config with no tls section" $'daemon:\n  listen_addr: "127.0.0.1:50051"\nlog:\n  level: info\n' gaia_client
+an_case "an empty file" '' gaia_client
+an_case "a file of comments" $'# nothing\n' gaia_client
+an_case "an empty tls section" $'tls:\nlog:\n  level: info\n' gaia_client
+an_case "a tls section without the key" $'tls:\n  ca_cert: x\n' gaia_client
+# The real files: the shipped template, the daemon's own config writer (config.Save, which `gaia setup` and the
+# unsafe-mode start use), and the Ansible role's rendered config. These must read, never fail closed.
+REPO_ROOT=$(cd "$HERE/../.." && pwd -P)
+an_file() { # <name> <file> <want>
+  local d="$T/an$((++ANN))"; mkdir -p "$d"; cp "$2" "$d/gaia-config.yaml"
+  AN_OUT=$(tar -cf - -C "$d" gaia-config.yaml | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null); AN_RC=$?
+  an_check "$1" "$3"
+}
+an_file "the shipped gaia-config.template.yaml" "$REPO_ROOT/gaia-config.template.yaml" gaia_client
+mkdir -p "$T/realcfg"
+if command -v go >/dev/null 2>&1; then
+  cat > "$T/realcfg/gen.go" <<'GOEOF'
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/stain-win/gaia/apps/gaia/config"
+)
+
+// gen <out> <audit|plain> [admin common name... | -]: ("-" is an empty list) the daemon's own writer (config.Save), the one behind
+// gaia setup and the unsafe-mode start.
+func main() {
+	cfg := config.NewDefaultConfig()
+	if os.Args[2] == "audit" {
+		cfg.Audit.Enabled = true
+		cfg.Audit.HMACKey = "0123456789abcdef0123456789abcdef"
+		cfg.Audit.Backends = []config.AuditBackendConfig{{Type: "file", Path: "/var/log/gaia/audit.log"}, {Type: "internal"}}
+	}
+	if len(os.Args) > 3 {
+		cfg.TLS.AdminCommonNames = os.Args[3:]
+		if os.Args[3] == "-" {
+			cfg.TLS.AdminCommonNames = []string{}
+		}
+	}
+	if _, err := config.Save(cfg, os.Args[1]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+GOEOF
+  printf '{"Replace":{"%s/apps/gaia/zzcfggen/main.go":"%s/realcfg/gen.go"}}' "$REPO_ROOT" "$T" > "$T/realcfg/overlay.json"
+  if (cd "$REPO_ROOT/apps/gaia" && GOWORK=off go build -overlay "$T/realcfg/overlay.json" -o "$T/realcfg/gen" ./zzcfggen) >"$T/realcfg/build.log" 2>&1; then
+    "$T/realcfg/gen" "$T/realcfg/default.yaml" plain && "$T/realcfg/gen" "$T/realcfg/audit.yaml" audit \
+      && "$T/realcfg/gen" "$T/realcfg/named.yaml" plain gaia_client fixture-app && "$T/realcfg/gen" "$T/realcfg/empty.yaml" plain -
+    an_file "the config the daemon's writer produces by default" "$T/realcfg/default.yaml" gaia_client
+    an_file "the daemon's writer with audit backends" "$T/realcfg/audit.yaml" gaia_client
+    an_file "the daemon's writer with two admin names" "$T/realcfg/named.yaml" gaia_client,fixture-app
+    an_file "the daemon's writer with an empty admin list" "$T/realcfg/empty.yaml" ""
+  else
+    fail_t "RH-01: the daemon's own config writer could not be built for the real-config cases ($(tail -n 3 "$T/realcfg/build.log" | tr '\n' ' '))"
+  fi
+else
+  printf 'skip RH-01 real-config cases from the daemon writer: no go toolchain\n'
+fi
+# Ansible refuses a non-UTF-8 locale (this script runs under LC_ALL=C), so the render gets a UTF-8 one.
+AN_LOCALE=$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)
+if ! command -v ansible-playbook >/dev/null 2>&1; then
+  printf 'skip RH-01 real-config cases from the Ansible role: ansible-playbook not installed\n'
+elif [ -z "$AN_LOCALE" ]; then
+  printf 'skip RH-01 real-config cases from the Ansible role: no UTF-8 locale for Ansible\n'
+else
+  mkdir -p "$T/realcfg/an-on" "$T/realcfg/an-off"
+  if env LC_ALL="$AN_LOCALE" LANG="$AN_LOCALE" ansible-playbook -i 'localhost,' -c local -e "test_dir=$T/realcfg/an-on" -e gaia_audit_hmac_key=0123456789abcdef0123456789abcdef0123456789abcdef \
+       "$REPO_ROOT/deploy/ansible/tests/render-templates.yml" >"$T/realcfg/an-on.log" 2>&1 \
+     && env LC_ALL="$AN_LOCALE" LANG="$AN_LOCALE" ansible-playbook -i 'localhost,' -c local -e "test_dir=$T/realcfg/an-off" -e gaia_audit_enabled=false \
+       "$REPO_ROOT/deploy/ansible/tests/render-templates.yml" >"$T/realcfg/an-off.log" 2>&1; then
+    an_file "the Ansible role's rendered config, audit on" "$T/realcfg/an-on/gaia-config.yaml" gaia_client
+    an_file "the Ansible role's rendered config, audit off" "$T/realcfg/an-off/gaia-config.yaml" gaia_client
+  else
+    fail_t "RH-01: the Ansible role's templates could not be rendered for the real-config cases"
+  fi
+fi
+# Through the whole script: the reason names the config path and the section, holds no file content, and the
+# verdict is a FAIL; a readable list that does not name the app still passes.
+RH01_MARK=zzmarker-rh01-7c1d
+rh01_unreadable() { # <name> <config text>
+  gh04_run cfgabs /cfg/gaia.yaml "$2"
+  if printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*tls/admin_common_names section.*/cfg/gaia\.yaml.* is in a form the checker cannot read' \
+     && ! printf '%s\n' "$OUT" | grep -q "$RH01_MARK" && ! printf '%s\n' "$OUT" | grep -q 'POSTCHECK PASS'; then
+    ok_t "RH-01: $1 fails app-identity, naming the config path and the unreadable section"
+  else
+    fail_t "RH-01: $1 fails app-identity, naming the config path and the unreadable section (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+  fi
+}
+rh01_unreadable "a flow mapping tls (end to end)" "tls: {admin_common_names: [fixture-app], ca_cert: $RH01_MARK}"$'\n'
+rh01_unreadable "a JSON config (end to end)" "{\"tls\": {\"admin_common_names\": [\"fixture-app\"], \"ca_cert\": \"$RH01_MARK\"}}"$'\n'
+rh01_unreadable "a quoted admin_common_names key (end to end)" $'tls:\n  ca_cert: '"$RH01_MARK"$'\n  "admin_common_names":\n    - fixture-app\n'
+rh01_unreadable "an aliased list (end to end)" $'x: &a [fixture-app]\ntls:\n  ca_cert: '"$RH01_MARK"$'\n  admin_common_names: *a\n'
+rh01_unreadable "a second document (end to end)" $'tls:\n  admin_common_names: [gaia_client]\n---\ntls:\n  ca_cert: '"$RH01_MARK"$'\n  admin_common_names: [fixture-app]\n'
+gh04_run cfgabs /cfg/gaia.yaml $'tls:\n  admin_common_names:\n    - fixture-app\n'
+printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common name' && ! printf '%s\n' "$OUT" | grep -q 'form the checker cannot read' \
+  && ok_t "RH-01: a plain block list that names the app still fails app-identity as an admin name" \
+  || fail_t "RH-01: a plain block list that names the app still fails app-identity as an admin name (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+gh04_run cfgabs /cfg/gaia.yaml $'tls:\n  admin_common_names: [gaia_client, other]\n'
+printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && ok_t "RH-01: a readable flow list that does not name the app passes app-identity" \
+  || fail_t "RH-01: a readable flow list that does not name the app passes app-identity (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+gh04_run cfgabs /cfg/gaia.yaml $'daemon:\n  listen_addr: "127.0.0.1:50051"\n'
+printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && ok_t "RH-01: a config with no tls section passes app-identity (the default list applies)" \
+  || fail_t "RH-01: a config with no tls section passes app-identity (the default list applies) (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+good_state honest; OUT=$(run_pc "$GOOD")
+printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && ok_t "RH-01: the golden stack (no daemon config file) passes app-identity" \
+  || fail_t "RH-01: the golden stack (no daemon config file) passes app-identity (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+rh01_file_run() { # <name> <file> <pass|admin>: the real file is the config the daemon runs with
+  good_state honest; printf 'cfgabs' > "$FS/procmode"; mkdir -p "$FS/cfgroot/cfg"; cp "$2" "$FS/cfgroot/cfg/gaia.yaml"
+  OUT=$(run_pc "$GOOD")
+  if [ "$3" = pass ]; then
+    printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && ok_t "RH-01: $1 passes app-identity (end to end)" \
+      || fail_t "RH-01: $1 passes app-identity (end to end) (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+  else
+    printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common name' && ! printf '%s\n' "$OUT" | grep -q 'form the checker cannot read' \
+      && ok_t "RH-01: $1 fails app-identity as an admin name (end to end)" \
+      || fail_t "RH-01: $1 fails app-identity as an admin name (end to end) (got: $(printf '%s\n' "$OUT" | grep 'app-identity' | head -n 1))"
+  fi
+}
+rh01_file_run "the shipped gaia-config.template.yaml" "$REPO_ROOT/gaia-config.template.yaml" pass
+[ -f "$T/realcfg/default.yaml" ] && rh01_file_run "the daemon writer's default config" "$T/realcfg/default.yaml" pass
+[ -f "$T/realcfg/named.yaml" ] && rh01_file_run "the daemon writer's config naming the app" "$T/realcfg/named.yaml" admin
+[ -f "$T/realcfg/an-on/gaia-config.yaml" ] && rh01_file_run "the Ansible role's rendered config" "$T/realcfg/an-on/gaia-config.yaml" pass
+
 # Stand-alone: no --canary-fd and no --literal-fd. The script makes its own canary and
 # reads the literal from fixture/compose.yaml beside it (copied here with a script copy).
 good_state honest

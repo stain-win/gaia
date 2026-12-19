@@ -1469,49 +1469,289 @@ $s
 # The daemon authorizes an admin by the gaia-admin organizational unit or by a Common
 # Name in tls.admin_common_names (daemon/admin_auth.go). The list lives in the daemon's
 # config file, which is read out of the running container with docker cp (no tool needed
-# in the image). Reads stdin (the tar stream) and prints the names one per line; a key
-# that is absent leaves the daemon's default list, gaia_client.
+# in the image). Reads stdin (the tar stream) and prints the names one per line.
+#
+# RH-01: the list is reported ONLY when it can be established with certainty, because a
+# config the daemon reads one way and the checker another is a false PASS. The file is
+# accepted only as plain block-style YAML of a narrow shape: every line at the top level a
+# plain `key:` line, every value complete on its own line, no tabs, anchors, aliases, tags,
+# merge keys or document markers (a single leading `---` apart), no value that goes on to
+# the next line, no control characters. Inside a bare `tls:` section the keys are plain
+# `key:` lines; `admin_common_names` is either a block list of plain or simply quoted names
+# or a one-line flow list of such names. If the file has no top-level `tls` key in that
+# form, the daemon's default list, gaia_client, applies. Anything else (a flow or JSON
+# document, quoted or aliased keys, a second `tls`, a multi-document file, and so on)
+# exits 4: unreadable, and the caller fails closed. 3 is "no file", 2 an internal error.
 PY_ADMIN_NAMES=''
 IFS= read -r -d '' PY_ADMIN_NAMES <<'PYEOF' || true
 import re, sys, tarfile
 
-def names(text):
-    lines = text.splitlines()
-    in_tls = False
-    for i, line in enumerate(lines):
-        if re.match(r"^tls\s*:", line):
-            in_tls = True
+# The daemon's admin list is read ONLY when it can be established with certainty. The file is
+# accepted only when the whole document is plain block-style YAML of a narrow, fully understood
+# shape; anything else is "unreadable" (exit status 4) and the caller fails closed. No YAML
+# library is available, so nothing here tries to be a YAML parser: it recognizes a safe subset
+# and rejects the rest.
+
+class Unreadable(Exception):
+    pass
+
+def bad():
+    raise Unreadable()
+
+KEY = r"[A-Za-z_][A-Za-z0-9_.-]*"
+PLAIN_KEY_LINE = re.compile(r"^(" + KEY + r") *:(?: +(.*))?$")
+COMMENT_ONLY = re.compile(r"^ *(?:#.*)?$")
+CLOSER = re.compile(r"^(?: +#.*| *)$")
+BLOCK_HEAD = re.compile(r"^[|>][1-9+-]{0,2}(?: +#.*| *)$")
+DOC_START = re.compile(r"^---(?: +#.*| *)$")
+DASHES = re.compile(r"^((?:-(?: +|$))*)(.*)$")
+DEEP_KEY = re.compile(
+    r"""^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#\[\]{},&*!|>%@`?:-][^:#]*?) *:(?: +(.*))?$""")
+BAD_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\ufeff]")
+PLAIN_ITEM = r"[A-Za-z0-9_][A-Za-z0-9_.@/-]*(?: [A-Za-z0-9_.@/-]+)*"
+NULLISH = ("", "null", "Null", "NULL")
+
+def scan_dq(v, j):
+    j += 1
+    while j < len(v):
+        if v[j] == "\\":
+            j += 2
+        elif v[j] == '"':
+            return j + 1
+        else:
+            j += 1
+    bad()
+
+def scan_sq(v, j):
+    j += 1
+    while j < len(v):
+        if v[j] == "'":
+            if v[j + 1:j + 2] == "'":
+                j += 2
+            else:
+                return j + 1
+        else:
+            j += 1
+    bad()
+
+def scan_flow(v, j):
+    depth = 0
+    while j < len(v):
+        ch = v[j]
+        if ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        elif ch == '"':
+            j = scan_dq(v, j)
             continue
-        if in_tls and re.match(r"^[^\s#]", line):
-            in_tls = False
-        if not in_tls:
+        elif ch == "'":
+            j = scan_sq(v, j)
             continue
-        m = re.match(r"^\s+admin_common_names\s*:\s*(.*)$", line)
-        if not m:
+        elif ch == "#" and v[j - 1:j] == " ":
+            bad()
+        j += 1
+    bad()
+
+def check_value(v):
+    # A value must be complete on its own line: a quoted scalar or a flow collection that goes on
+    # to the next line, an anchor, an alias, a tag or a complex key could hide or move a key.
+    v = v.strip(" ")
+    if v == "" or v[0] == "#":
+        return None
+    c = v[0]
+    if c in "&*!%@`]},":
+        bad()
+    if c in "?:-" and v[1:2] in ("", " "):
+        bad()
+    if c in "|>":
+        if not BLOCK_HEAD.match(v):
+            bad()
+        return "block"
+    if c == '"':
+        end = scan_dq(v, 0)
+    elif c == "'":
+        end = scan_sq(v, 0)
+    elif c in "[{":
+        end = scan_flow(v, 0)
+    else:
+        return None
+    if not CLOSER.match(v[end:]):
+        bad()
+    return None
+
+def structure(text):
+    # The lines that carry structure, as (indent, text): blanks, comments and the contents of
+    # block scalars are left out. Every value is checked to be complete on its line.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if BAD_CHARS.search(text):
+        bad()
+    out = []
+    block_owner = None
+    first = True
+    seen_root = False
+    for raw in text.split("\n"):
+        s = raw.lstrip(" ")
+        if s == "" or s.startswith("#"):
             continue
-        rest = m.group(1).split("#")[0].strip()
-        if rest.startswith("["):
-            return [x.strip().strip("'\"") for x in rest.strip("[]").split(",") if x.strip()]
-        out = []
-        for nxt in lines[i + 1:]:
-            mm = re.match(r"^\s*-\s*(.+?)\s*(#.*)?$", nxt)
-            if mm:
-                out.append(mm.group(1).strip("'\""))
-            elif nxt.strip() and not nxt.strip().startswith("#"):
+        ind = len(raw) - len(s)
+        if block_owner is not None:
+            if ind > block_owner:
+                continue
+            block_owner = None
+        if "\t" in s:
+            bad()
+        if first:
+            first = False
+            if ind == 0 and DOC_START.match(s):
+                continue
+        if not seen_root:
+            if ind != 0:
+                bad()
+            seen_root = True
+        m = DASHES.match(s)
+        dashes, rest = m.group(1), m.group(2)
+        km = DEEP_KEY.match(rest) if rest else None
+        if km:
+            value = km.group(1) or ""
+            owner = ind + len(dashes)
+        else:
+            value = rest
+            owner = ind
+            if dashes:
+                owner = ind + len(dashes) - len(re.findall(r"-(?: +|$)", dashes)[-1])
+        if check_value(value) == "block":
+            block_owner = owner
+        out.append((ind, s))
+    return out
+
+def item_name(t):
+    t = t.strip(" ")
+    m = (re.match(r'^"([^"\\]*)"(?: +#.*| *)$', t) or re.match(r"^'([^']*)'(?: +#.*| *)$", t)
+         or re.match("^(" + PLAIN_ITEM + ")(?: +#.*| *)$", t))
+    if not m or m.group(1) in NULLISH:
+        bad()
+    return m.group(1)
+
+def flow_list(v):
+    n = len(v)
+    if v[:1] != "[":
+        bad()
+
+    def skip(j):
+        while j < n and v[j] == " ":
+            j += 1
+        return j
+
+    items = []
+    j = skip(1)
+    if v[j:j + 1] == "]":
+        end = j + 1
+    else:
+        while True:
+            j = skip(j)
+            if v[j:j + 1] == '"':
+                m = re.compile(r'"([^"\\]*)"').match(v, j)
+            elif v[j:j + 1] == "'":
+                m = re.compile(r"'([^']*)'").match(v, j)
+            else:
+                m = re.compile("(" + PLAIN_ITEM + ")").match(v, j)
+            if not m or m.group(1) in NULLISH:
+                bad()
+            items.append(m.group(1))
+            j = skip(m.end())
+            ch = v[j:j + 1]
+            if ch == ",":
+                j += 1
+                continue
+            if ch == "]":
+                end = j + 1
                 break
-        return out
-    return ["gaia_client"]
+            bad()
+    if not CLOSER.match(v[end:]):
+        bad()
+    return items
+
+def names(text):
+    lines = structure(text)
+    tls_at = None
+    for i, (ind, s) in enumerate(lines):
+        if ind != 0:
+            continue
+        m = PLAIN_KEY_LINE.match(s)
+        if not m:
+            bad()
+        if m.group(1) == "tls":
+            if tls_at is not None or not COMMENT_ONLY.match(m.group(2) or ""):
+                bad()
+            tls_at = i
+    if tls_at is None:
+        return ["gaia_client"]
+    sec = []
+    for ind, s in lines[tls_at + 1:]:
+        if ind == 0:
+            break
+        sec.append((ind, s))
+    if not sec:
+        return ["gaia_client"]
+    k = sec[0][0]
+    found = None
+    i = 0
+    while i < len(sec):
+        ind, s = sec[i]
+        if ind < k:
+            bad()
+        if ind > k:
+            i += 1
+            continue
+        m = PLAIN_KEY_LINE.match(s)
+        if not m:
+            bad()
+        if m.group(1) != "admin_common_names":
+            i += 1
+            continue
+        if found is not None:
+            bad()
+        rest = m.group(2) or ""
+        i += 1
+        if COMMENT_ONLY.match(rest):
+            found = []
+            seq_ind = None
+            while i < len(sec):
+                ind2, s2 = sec[i]
+                if ind2 < k:
+                    bad()
+                if ind2 == k and not s2.startswith("-"):
+                    break
+                im = re.match(r"^-(?: +(.*))?$", s2)
+                if not im:
+                    bad()
+                if seq_ind is None:
+                    seq_ind = ind2
+                elif ind2 != seq_ind:
+                    bad()
+                found.append(item_name(im.group(1) or ""))
+                i += 1
+        else:
+            found = flow_list(rest.strip(" "))
+            if i < len(sec) and sec[i][0] > k:
+                bad()
+    return found if found is not None else ["gaia_client"]
 
 try:
     tf = tarfile.open(fileobj=sys.stdin.buffer, mode="r|*")
     for member in tf:
         if member.isfile() and member.size <= (1 << 20):
-            text = tf.extractfile(member).read().decode("utf-8", "replace")
+            text = tf.extractfile(member).read().decode("utf-8")
             print("\n".join(names(text)))
             sys.exit(0)
     sys.exit(3)
 except SystemExit:
     raise
+except (Unreadable, UnicodeDecodeError):
+    sys.exit(4)
 except Exception:
     sys.exit(2)
 PYEOF
@@ -1587,7 +1827,7 @@ PY_PID1_CONFIG="$PY_GAIA_ARGV"$'\n'"$PY_PID1_CONFIG"
 ADMIN_CNS=""
 ADMIN_CNS_ERR=""
 daemon_admin_cns() {
-  local path want detail
+  local path want detail rc
   ADMIN_CNS=""
   ADMIN_CNS_ERR=""
   if [ -z "$DAEMON_ID" ]; then ADMIN_CNS_ERR="no daemon container to read the admin common names from"; return; fi
@@ -1608,8 +1848,18 @@ daemon_admin_cns() {
     path=$(limit 30 docker exec "$DAEMON_ID" gaia -c "$want" config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" "$want" 2>/dev/null) \
       || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths did not confirm the config file PID 1 runs with)"; return; }
   fi
-  ADMIN_CNS=$(limit 60 docker cp "$DAEMON_ID:$path" - 2>/dev/null | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null) \
-    || { ADMIN_CNS=""; ADMIN_CNS_ERR="cannot read the daemon's admin common names (its config file could not be copied out of the daemon container)"; return; }
+  ADMIN_CNS=$(limit 60 docker cp "$DAEMON_ID:$path" - 2>/dev/null | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null)
+  rc=$?
+  if [ "$rc" -eq 4 ]; then
+    # RH-01: the file was copied but is not in a form the reader fully understands. Name the path (printable
+    # characters only) and the section; never any content of the file.
+    ADMIN_CNS=""
+    ADMIN_CNS_ERR="cannot read the daemon's admin common names (the tls/admin_common_names section of the config file $(printf '%s' "$path" | LC_ALL=C tr -c '[:print:]' '?' | cut -c1-200) is in a form the checker cannot read; only plain block-style YAML is understood)"
+    return
+  fi
+  if [ "$rc" -ne 0 ]; then
+    ADMIN_CNS=""; ADMIN_CNS_ERR="cannot read the daemon's admin common names (its config file could not be copied out of the daemon container)"; return
+  fi
 }
 
 # -------------------------------------------------------------------- main ----
