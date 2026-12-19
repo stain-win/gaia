@@ -26,6 +26,8 @@ gaia_cert_expiry_days: 30
 
 # Audit logging (enabled for testing)
 gaia_audit_enabled: true
+# The play refuses this value (a shipped placeholder). Set a random key from
+# Ansible Vault, for example: openssl rand -hex 32
 gaia_audit_hmac_key: "staging-test-key-change-for-production"
 gaia_audit_log_request: true
 gaia_audit_log_response: true
