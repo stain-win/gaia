@@ -2,7 +2,9 @@
 # Setup the systemd service for Gaia and end with an unlocked daemon.
 #
 # Order matters:
-#   1. write the 0600 passphrase file (from gaia_passphrase, never logged)
+#   1. write the 0600 passphrase file (from gaia_passphrase, never logged), only
+#      while the database does not exist yet: a later run never replaces it,
+#      because it is what unlocks the existing database (see passphrase.yml)
 #   2. initialise the database once (gaia init, skipped when the database exists)
 #   3. install the unit, start it, and poll `gaia status` until it is unlocked
 #

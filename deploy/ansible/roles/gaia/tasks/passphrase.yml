@@ -2,6 +2,15 @@
 # The database check, the first-run assert and the master passphrase file.
 # Imported by service.yml; split out so deploy/ansible/tests/passphrase.yml can
 # run exactly these tasks on a host without systemd.
+#
+# The passphrase file is what unlocks the database at boot (D-06), so once the
+# database exists this role never replaces it, whatever gaia_passphrase says:
+#   - no database yet:  the file is written from gaia_passphrase;
+#   - database exists, file missing:  the file is recreated from gaia_passphrase;
+#   - database exists, file present:  the file is kept; owner and mode are
+#     enforced; a different gaia_passphrase only produces a warning.
+# Changing the passphrase of an existing database is `gaia rotate-password`,
+# a human action on the host, not something a re-run does.
 
 - name: Check if database is initialized
   ansible.builtin.stat:
@@ -19,6 +28,32 @@
   when: not gaia_db_stat.stat.exists
   no_log: true
 
+- name: Inspect the existing passphrase file
+  ansible.builtin.stat:
+    path: "{{ gaia_passphrase_file }}"
+    get_checksum: true
+    checksum_algorithm: sha256
+  register: gaia_passphrase_stat
+  no_log: true
+
+# The message carries no passphrase and no digest of it.
+- name: Warn when gaia_passphrase differs from the passphrase file of an existing database
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: gaia_passphrase differs from the passphrase file
+      {{ gaia_passphrase_file }}. The play kept the file, because it is what
+      unlocks the existing database, and did not restart the service for it.
+      To change the passphrase, run `gaia rotate-password` on the host, then
+      write the new value to {{ gaia_passphrase_file }} and to your vars file.
+  when:
+    - gaia_db_stat.stat.exists
+    - gaia_passphrase is defined
+    - gaia_passphrase | length > 0
+    - gaia_passphrase_stat.stat.exists
+    - gaia_passphrase_stat.stat.checksum != (gaia_passphrase | ansible.builtin.hash('sha256'))
+
+# force is false once the database exists: copy then writes the file only when
+# it is missing and never replaces one that is there.
 - name: Write the master passphrase file (owner-only)
   ansible.builtin.copy:
     content: "{{ gaia_passphrase }}"
@@ -26,8 +61,20 @@
     owner: "{{ gaia_user }}"
     group: "{{ gaia_group }}"
     mode: "0600"
+    force: "{{ not gaia_db_stat.stat.exists }}"
   when:
     - gaia_passphrase is defined
     - gaia_passphrase | length > 0
   no_log: true
   notify: restart gaia
+
+# copy leaves an existing file alone under force false, attributes included, so
+# owner and mode are enforced here.
+- name: Enforce owner and mode on the passphrase file
+  ansible.builtin.file:
+    path: "{{ gaia_passphrase_file }}"
+    state: file
+    owner: "{{ gaia_user }}"
+    group: "{{ gaia_group }}"
+    mode: "0600"
+  when: gaia_passphrase_stat.stat.exists
