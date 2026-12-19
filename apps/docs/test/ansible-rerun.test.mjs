@@ -26,15 +26,67 @@ const blocksOf = async (file) => runnableBlocks(await readFile(path.join(APP_DIR
 /** The block that writes the vars file: it redirects into ~/.gaia/ansible-vars.yml. */
 const writesVarsFile = (b) => /^\s*\}\s*>\s*~\/\.gaia\/ansible-vars\.yml\s*$/m.test(b.code)
 
+const VARS_PATH = String.raw`(?:~|\$HOME|\$\{HOME\})/\.gaia/ansible-vars\.yml`
+// A plain existence test of the vars file and nothing else: `[ -e F ]`, `[[ -f F ]]`,
+// `test -e F`, each optionally negated with `!` inside or outside. A compound condition
+// (`&&`, `||`, a command substitution) is not matched, so it never counts as a guard.
+const PLAIN_TEST = new RegExp(
+  String.raw`^(!\s*)?(?:\[\[?|test)\s+(!\s+)?-[ef]\s+"?${VARS_PATH}"?\s*(?:\]\]?)?$`
+)
+
+/** Whether `cond` is a plain test of the vars file, and whether it is negated (true = file absent). */
+function parseCondition(cond) {
+  const m = PLAIN_TEST.exec(cond.trim())
+  if (!m) return null
+  return { negated: Boolean(m[1]) !== Boolean(m[2]) }
+}
+
 /**
- * Whether a block tests for the vars file before it writes it: an `if`/`test`/`[ ]`
- * on the path appears earlier in the code than the redirect that writes it.
+ * Whether the line that writes the vars file runs only when the file is absent.
+ *
+ * A small line-based reader of sh `if` / `then` / `elif` / `else` / `fi`. It keeps a stack of
+ * the open `if` blocks, each with the plain test it started with (or none) and the branch the
+ * current line is in. The write is protected only when some enclosing `if` tests the vars file
+ * with -e or -f and the write sits in the branch that runs when the file is absent: the `else`
+ * branch of a positive test, or the `then` branch of a negated one. No enclosing `if`, an `if`
+ * already closed by `fi`, the `then` branch of a positive test, the `else` branch of a negated
+ * one, and any `elif` branch do not protect it. Anything the reader does not recognise fails
+ * closed.
  */
 export function guardsBeforeWrite(code) {
-  const write = /^\s*\}\s*>\s*~\/\.gaia\/ansible-vars\.yml\s*$/m.exec(code)
-  if (!write) return false
-  const before = code.slice(0, write.index)
-  return /(^|\n)\s*if\s+(\[\s+-[ef]\s+|test\s+-[ef]\s+)~\/\.gaia\/ansible-vars\.yml\b/.test(before)
+  const stack = []
+  for (const raw of code.split('\n')) {
+    const line = raw.trim()
+    if (line === '' || line.startsWith('#')) continue
+    if (/^\}\s*>\s*~\/\.gaia\/ansible-vars\.yml$/.test(line)) {
+      return stack.some((f) => f.test !== null && (f.test.negated ? f.branch === 'then' : f.branch === 'else'))
+    }
+    let rest = line
+    let m = /^if\s+(.*)$/.exec(rest)
+    if (m) {
+      const [cond, ...after] = m[1].split(/;\s*then\b/)
+      stack.push({ test: parseCondition(cond), branch: 'cond' })
+      if (after.length) {
+        stack[stack.length - 1].branch = 'then'
+        rest = after.join(';then')
+      } else continue
+    } else if ((m = /^elif\s+(.*)$/.exec(rest))) {
+      const top = stack[stack.length - 1]
+      if (top) top.branch = /;\s*then\b/.test(m[1]) ? 'elif-then' : 'elif-cond'
+      continue
+    } else if (/^then\b/.test(rest)) {
+      const top = stack[stack.length - 1]
+      if (top) top.branch = top.branch === 'elif-cond' ? 'elif-then' : 'then'
+      rest = rest.replace(/^then\b/, '')
+    }
+    // Words that can follow on the same line (`then echo kept; fi`, `else`, `fi`).
+    for (const word of rest.split(/[;\s]+/)) {
+      const top = stack[stack.length - 1]
+      if (word === 'else' && top) top.branch = 'else'
+      else if (word === 'fi') stack.pop()
+    }
+  }
+  return false
 }
 
 test('ansible-rerun: the helper tells a guarded vars-file block from an unguarded one', () => {
@@ -63,12 +115,95 @@ test('ansible-rerun: the helper tells a guarded vars-file block from an unguarde
   assert.equal(guardsBeforeWrite(guardAfter), false, 'a test after the write does not protect the file')
 })
 
+const WRITE_BLOCK = ['{', '  printf x', '} > ~/.gaia/ansible-vars.yml']
+
+test('guardsBeforeWrite rejects a guard closed before the write', () => {
+  const closedBefore = ['cd ~', '# Requires: none', 'if [ -e ~/.gaia/ansible-vars.yml ]; then echo kept; fi', ...WRITE_BLOCK].join('\n')
+  assert.equal(guardsBeforeWrite(closedBefore), false)
+  const closedMultiLine = ['cd ~', 'if [ -e ~/.gaia/ansible-vars.yml ]; then', '  echo kept', 'fi', ...WRITE_BLOCK].join('\n')
+  assert.equal(guardsBeforeWrite(closedMultiLine), false)
+})
+
+test('guardsBeforeWrite rejects a write in the then branch of a positive test', () => {
+  const thenOfPositive = ['cd ~', 'if [ -e ~/.gaia/ansible-vars.yml ]; then', ...WRITE_BLOCK, 'fi'].join('\n')
+  assert.equal(guardsBeforeWrite(thenOfPositive), false)
+  const thenOwnLine = ['cd ~', 'if test -f ~/.gaia/ansible-vars.yml', 'then', ...WRITE_BLOCK, 'fi'].join('\n')
+  assert.equal(guardsBeforeWrite(thenOwnLine), false)
+})
+
+test('guardsBeforeWrite accepts a write in the then branch of a negated test', () => {
+  const negated = ['cd ~', 'if [ ! -e ~/.gaia/ansible-vars.yml ]; then', ...WRITE_BLOCK, 'fi'].join('\n')
+  assert.equal(guardsBeforeWrite(negated), true)
+})
+
+test('guardsBeforeWrite follows else, elif, nesting and the negated forms of the test', () => {
+  const F = '~/.gaia/ansible-vars.yml'
+  const yes = (name, lines) => assert.equal(guardsBeforeWrite(lines.join('\n')), true, name)
+  const no = (name, lines) => assert.equal(guardsBeforeWrite(lines.join('\n')), false, name)
+  yes('else of a positive -f test, then on its own line', [`if [ -f ${F} ]`, 'then', '  echo kept', 'else', ...WRITE_BLOCK, 'fi'])
+  yes('test form, negated with !', [`if ! test -e ${F}; then`, ...WRITE_BLOCK, 'fi'])
+  yes('bracket negated outside', [`if ! [ -e ${F} ]; then`, ...WRITE_BLOCK, 'fi'])
+  yes('nested: an unrelated if inside the protected branch', [`if [ -e ${F} ]; then`, '  echo kept', 'else', '  if [ -d ~/.gaia ]; then', '    umask 077', '  fi', ...WRITE_BLOCK, 'fi'])
+  no('else of a negated test', [`if [ ! -e ${F} ]; then`, '  echo fresh', 'else', ...WRITE_BLOCK, 'fi'])
+  no('elif branch does not protect', [`if [ -e ${F} ]; then`, '  echo kept', 'elif [ -d ~/.gaia ]; then', ...WRITE_BLOCK, 'fi'])
+  no('the test is on another path', ['if [ -e ~/.gaia/other.yml ]; then', '  echo kept', 'else', ...WRITE_BLOCK, 'fi'])
+  no('a compound condition is not a plain test', [`if [ -e ${F} ] || true; then`, '  echo kept', 'else', ...WRITE_BLOCK, 'fi'])
+  no('the guard closed before an else of another if', [`if [ -e ${F} ]; then`, '  echo kept', 'fi', 'if [ -d ~/.gaia ]; then', '  echo dir', 'else', ...WRITE_BLOCK, 'fi'])
+  no('no if at all', WRITE_BLOCK)
+})
+
 test('ansible-rerun: guide step 3 tests for the vars file before writing it', async () => {
   const writers = (await blocksOf(GUIDE)).filter(writesVarsFile)
   assert.equal(writers.length, 1, `${GUIDE} has exactly one block that writes ~/.gaia/ansible-vars.yml`)
   assert.equal(guardsBeforeWrite(writers[0].code), true, `${GUIDE}:${writers[0].line} writes the vars file without testing for it first`)
   assert.match(writers[0].code, /ansible-vars\.yml already exists; leaving it as it is/)
   assert.match(writers[0].code, /stat -c '%a' ~\/\.gaia\/ansible-vars\.yml\s*$/, 'the last line stays the mode check')
+})
+
+/** The guide's prose: fenced code blocks removed, split into sections at the `## ` headings. */
+const proseSections = async (file) => {
+  const text = (await readFile(path.join(APP_DIR, file), 'utf8')).replace(/^```[\s\S]*?^```[^\n]*$/gm, '')
+  const sections = { intro: '' }
+  let key = 'intro'
+  for (const line of text.split('\n')) {
+    const h = /^##\s+(\d+)\./.exec(line)
+    if (h) {
+      key = h[1]
+      sections[key] = ''
+    } else if (/^##\s/.test(line)) {
+      key = line
+      sections[key] = ''
+    }
+    sections[key] += line + '\n'
+  }
+  return { sections, all: Object.values(sections).join('\n') }
+}
+
+test('the ansible guide prose states the prerequisites and the become password', async () => {
+  const { sections, all } = await proseSections(GUIDE)
+  const beforeStep1 = sections.intro
+  assert.match(beforeStep1, /`sudo apt-get install -y python3-venv`/, 'the intro tells Debian and Ubuntu readers to install python3-venv before step 1')
+  assert.match(beforeStep1, /Debian/)
+  for (const need of ['curl', 'ca-certificates', 'tar']) {
+    assert.match(all, new RegExp(`\\b${need}\\b`), `the prose names ${need} as a target-host requirement`)
+  }
+  assert.match(all, /target host/i, 'the prerequisites are stated as target-host requirements')
+  for (const step of ['4', '6']) {
+    assert.match(sections[step], /--ask-become-pass/, `step ${step} prose mentions --ask-become-pass`)
+    assert.match(sections[step], /\bsudo\b/, `step ${step} prose says the play uses sudo`)
+  }
+})
+
+test('the ansible guide keeps the step-1 Requires line and states re-run behaviour the role has', async () => {
+  const guide = await readFile(path.join(APP_DIR, GUIDE), 'utf8')
+  assert.match(guide, /^# Requires: python3$/m, 'python3-venv is a package, not a command: it stays out of the Requires line')
+  const { sections } = await proseSections(GUIDE)
+  assert.doesNotMatch(sections['6'], /never replaces it/, 'the absolute never-replaced claim is gone')
+  assert.doesNotMatch(sections['6'], /reports what it changed/, 'the page does not promise a change report on an unchanged run')
+  assert.match(sections['6'], /does not restart the daemon/, 'an unchanged second run restarts nothing')
+  assert.match(sections['6'], /non-empty passphrase file/, 'a non-empty passphrase file is the thing that is never replaced')
+  assert.match(sections['6'], /empty one is rewritten/, 'an empty file is rewritten')
+  assert.match(sections['6'], /stops the play/, 'a missing file with no gaia_passphrase stops the play')
 })
 
 test('ansible-rerun: the re-run page replays the guide step-3 block verbatim', async () => {
