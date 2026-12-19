@@ -3,16 +3,9 @@
 #
 # Orchestrates all installation and configuration tasks
 
-- name: Refuse to deploy with the shipped default audit HMAC key
-  ansible.builtin.assert:
-    that:
-      - not (gaia_audit_enabled | bool) or
-        gaia_audit_hmac_key != "change-me-in-production-use-random-64-char-string"
-    fail_msg: >-
-      gaia_audit_hmac_key is still the default shipped with this role.
-      Audit-log hashes would be forgeable. Set a unique key, e.g.:
-      openssl rand -hex 32
-    success_msg: "Audit HMAC key has been customized"
+# The audit HMAC guard runs first, whatever tags the operator passes.
+- name: Check the audit HMAC key before changing anything
+  ansible.builtin.import_tasks: preflight.yml
   tags: always
 
 - name: Include OS-specific variables
@@ -75,7 +68,11 @@
     group: "{{ item.group | default(gaia_group) }}"
     mode: "{{ item.mode | default('0755') }}"
   loop:
-    - { path: "{{ gaia_config_dir }}", mode: "0750" }
+    # root-owned, readable by the service group: the service user can read the
+    # config and the passphrase file but cannot plant a symlink where the play,
+    # running as root, later writes the passphrase file (certs/ below stays
+    # service-owned: it is the only part the daemon writes).
+    - { path: "{{ gaia_config_dir }}", owner: root, mode: "0750" }
     - { path: "{{ gaia_certs_dir }}", mode: "0750" }  # Owner-only keys; admin commands run as the service user
     - { path: "{{ gaia_data_dir }}", mode: "0750" }
     - { path: "{{ gaia_log_dir }}", mode: "0750" }

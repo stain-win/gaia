@@ -1,0 +1,25 @@
+---
+# Role test: the passphrase tasks of the gaia role, run on the host without
+# systemd. Driven by run-role-tests.sh, which passes test_dir, gaia_db_file,
+# gaia_passphrase_file, gaia_user, gaia_group and (optionally) gaia_passphrase.
+#
+# The play-level handler named "restart gaia" replaces the role's systemd
+# handler: it writes a marker file, so a case can assert whether a restart was
+# queued without touching any service.
+
+- name: Role test - passphrase tasks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Run the role's passphrase tasks
+      ansible.builtin.import_tasks: ../roles/gaia/tasks/passphrase.yml
+
+  handlers:
+    - name: restart gaia
+      ansible.builtin.copy:
+        content: "restart requested\n"
+        dest: "{{ test_dir }}/restart-marker"
+        mode: "0600"

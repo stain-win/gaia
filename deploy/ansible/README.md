@@ -8,8 +8,11 @@ Step-by-step guide: `/deployment/ansible` on the Gaia docs site.
 
 ## What the role does
 
-1. Checks that `gaia_version` is set (there is no `latest` lookup) and that the
-   audit HMAC key was changed from the shipped placeholder.
+1. Checks that `gaia_version` is set (there is no `latest` lookup) and, while
+   audit logging is on, that the audit HMAC key is usable: the play refuses any
+   key shorter than 32 characters, the role default, the placeholders in the
+   shipped inventories, and any key containing "change", "placeholder",
+   "example" or "test-key" in any letter case.
 2. Creates the `gaia` system user and group and the directories under
    `/etc/gaia`, `/var/lib/gaia` and `/var/log/gaia`.
 3. Downloads the release archive, verifies it against the release
@@ -19,7 +22,14 @@ Step-by-step guide: `/deployment/ansible` on the Gaia docs site.
 4. Writes the config file (`/etc/gaia/gaia-config.yaml`).
 5. Generates the mTLS certificates (CA, server, admin client).
 6. Writes the master passphrase to `/etc/gaia/passphrase` (mode `0600`, owned by
-   `gaia`) and runs `gaia init` once, when the database does not exist yet.
+   `gaia`) only while the database does not exist yet, and runs `gaia init`
+   once. A later run never replaces that file, because it is what unlocks the
+   existing database: it recreates a missing file, enforces its owner and mode,
+   and, when `gaia_passphrase` differs from the file, prints a warning (no
+   value in it) and leaves the file and the service alone. It refuses to run
+   when the path is a symlink or not a regular file. To change the passphrase,
+   use `gaia rotate-password` on the host, then write the new value to the file
+   and to your vars file.
 7. Installs the systemd unit, starts it, and polls `gaia status` until the
    daemon reports `unlocked`. The unit unlocks the daemon from the passphrase
    file on every start.
@@ -67,7 +77,7 @@ Required:
 |----------|-------------|
 | `gaia_version` | Release to install, WITHOUT a leading `v` (for example `0.0.1-rc.17`). The inventories set it. |
 | `gaia_passphrase` | The master passphrase. Supply it from Ansible Vault. Needed on the first run, when the database does not exist yet. Never commit the value. |
-| `gaia_audit_hmac_key` | Audit-log HMAC key. The play refuses to run with the shipped placeholder while audit logging is enabled. Generate one with `openssl rand -hex 32`. |
+| `gaia_audit_hmac_key` | Audit-log HMAC key. While audit logging is on, the play refuses any key shorter than 32 characters, the role default, the inventory placeholders, and any key containing "change", "placeholder", "example" or "test-key" (any letter case). Generate one with `openssl rand -hex 32`. |
 
 Optional:
 
@@ -129,7 +139,7 @@ There is no admin group: admin access is `sudo -u gaia`.
 
 | File or directory | Mode | Purpose |
 |-------------------|------|---------|
-| `/etc/gaia/` | `0750` | Configuration directory, owned by `gaia` |
+| `/etc/gaia/` | `0750` | Configuration directory, owned by `root`, group `gaia` (the service cannot create files here) |
 | `certs/` | `0750` | Certificates directory, owned by `gaia` |
 | `ca.key` | `0600` | CA private key (critical) |
 | `server.key` | `0600` | Daemon private key |
@@ -155,8 +165,10 @@ to `TimeoutStopSec=10s` before it kills the process.
 **Unlock failure.** A wrong passphrase or an unreadable passphrase file makes
 the daemon exit with status 3. `RestartPreventExitStatus=3` stops systemd from
 restarting it in a loop, because a restart cannot fix either cause. Read the
-reason with `journalctl -u gaia`, correct the passphrase or the file's owner and
-mode, then run the playbook again or `sudo systemctl start gaia`.
+reason with `journalctl -u gaia`, then fix `/etc/gaia/passphrase` by hand (as
+root) or its owner and mode, and run `sudo systemctl start gaia`. The play does
+not rewrite that file once the database exists, so running it again does not
+repair a wrong passphrase file (it does recreate a missing one).
 
 ## Directory structure
 
@@ -187,7 +199,7 @@ ansible/
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `gaia_version` | *(none, required)* | Release to install, no leading `v` |
-| `gaia_passphrase` | *(none, required on first run)* | Master passphrase, from Ansible Vault |
+| `gaia_passphrase` | *(none, required on first run)* | Master passphrase, from Ansible Vault; written to the file only before the database exists |
 | `gaia_passphrase_file` | `/etc/gaia/passphrase` | Where the role writes the passphrase file |
 | `gaia_server_name` | `""` | Extra DNS name for the server certificate |
 | `gaia_user` / `gaia_group` | `gaia` | Service user and group |
@@ -203,7 +215,7 @@ ansible/
 | `gaia_configure_firewall` | `false` | Configure firewall rules |
 | `gaia_firewall_allowed_ips` | `[]` | IPs allowed to reach the Gaia port |
 | `gaia_audit_enabled` | `true` | Enable audit logging |
-| `gaia_audit_hmac_key` | *(placeholder, must change)* | Audit HMAC key; the play fails if left at the default |
+| `gaia_audit_hmac_key` | *(placeholder, must be set)* | Audit HMAC key; the play refuses keys shorter than 32 characters and placeholders (see the required variables above) |
 | `gaia_docker_acl_enabled` | `false` | Docker group read access to client certificates |
 | `gaia_docker_group` | `docker` | Group for Docker access |
 
@@ -277,8 +289,10 @@ sudo systemctl status gaia
 ls -l /etc/gaia/passphrase     # expect: -rw------- gaia gaia
 ```
 
-Fix the passphrase or the file's mode and owner (`0600`, owned by `gaia`), then
-`sudo systemctl start gaia`.
+Fix the passphrase file or its mode and owner (`0600`, owned by `gaia`) by
+hand, then `sudo systemctl start gaia`; the play does not rewrite the file once
+the database exists. Check the daemon afterwards with
+`sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml`.
 
 ### Commands fail with "permission denied" or "could not connect"
 
@@ -291,7 +305,9 @@ sudo -u gaia gaia doctor --config /etc/gaia/gaia-config.yaml
 
 ### The play stops at the audit HMAC key
 
-`gaia_audit_hmac_key` is still the shipped placeholder. Set a random value:
+`gaia_audit_hmac_key` is shorter than 32 characters, is a placeholder shipped
+with the role or the inventories, or contains "change", "placeholder",
+"example" or "test-key". Set a random value from Ansible Vault:
 
 ```bash
 openssl rand -hex 32

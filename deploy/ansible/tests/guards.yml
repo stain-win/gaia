@@ -1,0 +1,17 @@
+---
+# Role test: the preflight guards of the gaia role (the audit HMAC key), run on
+# the host. include_role loads the role defaults, so a case with no extra vars
+# sees exactly what an operator who sets nothing sees. Driven by
+# run-role-tests.sh (cases G1-G6).
+
+- name: Role test - preflight guards
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Run the role's preflight tasks
+      ansible.builtin.include_role:
+        name: gaia
+        tasks_from: preflight

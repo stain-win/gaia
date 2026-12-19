@@ -2,7 +2,9 @@
 # Setup the systemd service for Gaia and end with an unlocked daemon.
 #
 # Order matters:
-#   1. write the 0600 passphrase file (from gaia_passphrase, never logged)
+#   1. write the 0600 passphrase file (from gaia_passphrase, never logged), only
+#      while the database does not exist yet: a later run never replaces it,
+#      because it is what unlocks the existing database (see passphrase.yml)
 #   2. initialise the database once (gaia init, skipped when the database exists)
 #   3. install the unit, start it, and poll `gaia status` until it is unlocked
 #
@@ -10,34 +12,9 @@
 # finishes. Only `gaia status` reporting "unlocked" proves the daemon can serve
 # secrets, so the last task polls for it.
 
-- name: Check if database is initialized
-  ansible.builtin.stat:
-    path: "{{ gaia_db_file }}"
-  register: gaia_db_stat
-
-- name: Require gaia_passphrase (Ansible Vault or -e @file) on first run, when the database does not exist yet
-  ansible.builtin.assert:
-    that:
-      - gaia_passphrase is defined
-      - gaia_passphrase | length > 0
-    fail_msg: >-
-      gaia_passphrase is required on the first run. Supply it from Ansible Vault
-      or an extra-vars file (-e @/secure/path/gaia-secrets.yml); never commit it.
-  when: not gaia_db_stat.stat.exists
-  no_log: true
-
-- name: Write the master passphrase file (owner-only)
-  ansible.builtin.copy:
-    content: "{{ gaia_passphrase }}"
-    dest: "{{ gaia_passphrase_file }}"
-    owner: "{{ gaia_user }}"
-    group: "{{ gaia_group }}"
-    mode: "0600"
-  when:
-    - gaia_passphrase is defined
-    - gaia_passphrase | length > 0
-  no_log: true
-  notify: restart gaia
+# Database check, first-run assert and the passphrase file: see passphrase.yml.
+- name: Check the database and write the passphrase file
+  ansible.builtin.import_tasks: passphrase.yml
 
 - name: Initialise the Gaia database (first run only)
   ansible.builtin.command:
