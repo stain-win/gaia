@@ -332,6 +332,31 @@ printf 'gaia_audit_hmac_key: "%s"\n' "$short" >"$work/g/short2.yml"
 run_guard -e "@$work/g/short2.yml"
 expect_refused G9 "$short"
 
+# G10 long enough but built from too few distinct characters (the keys are
+# built here and never printed).
+zeros=$(printf '0%.0s' $(seq 1 32))
+abcd=$(printf 'abcd%.0s' $(seq 1 8))
+seven=$(printf 'k3Zq9Xw%.0s' $(seq 1 6) | cut -c1-40)
+g10_bad=""
+n=0
+for lowkey in "$zeros" "$abcd" "$seven"; do
+  n=$((n + 1))
+  printf 'gaia_audit_hmac_key: "%s"\n' "$lowkey" >"$work/g/low$n.yml"
+  run_guard -e "@$work/g/low$n.yml"
+  if [ "$RC" -eq 0 ]; then
+    g10_bad="$g10_bad low-variety key $n was let through;"
+  elif ! grep -qF "$guard_msg" <<<"$OUT"; then
+    g10_bad="$g10_bad key $n failed, but not with the guard's message;"
+  elif grep -qF -e "$lowkey" <<<"$OUT"; then
+    g10_bad="$g10_bad the output carries key $n;"
+  fi
+done
+if [ -n "$g10_bad" ]; then
+  fail G10 "${g10_bad# }"
+else
+  pass G10
+fi
+
 # G5 a random 64-hex key.
 run_guard -e "@$work/g/good.yml"
 if [ "$RC" -ne 0 ]; then
@@ -433,6 +458,54 @@ else
   else
     pass R3
   fi
+fi
+
+# ------------------------------------------------------------------- W1 ----
+
+# W1 the guard is wired into site.yml for --tags service: the preflight task is
+# listed with --list-tasks (no host is contacted). The negative half runs the
+# same listing against a copy of this tree whose main.yml has the preflight
+# import removed, so the case is shown to fail when the wiring is gone.
+guard_task='Refuse to deploy with a placeholder or short audit HMAC key'
+inv="$PWD/inventories/production/hosts.yml"
+
+list_tasks() { # list_tasks ROOT: --tags service listing of ROOT/site.yml; sets OUT and RC
+  set +e
+  OUT=$(cd "$1" && ANSIBLE_ROLES_PATH="$1/roles" "$PLAYBOOK" -i "$inv" \
+    --list-tasks --tags service site.yml 2>&1)
+  RC=$?
+  set -e
+}
+
+list_tasks "$PWD"
+w1_real_rc=$RC
+w1_real=$(grep -cF "$guard_task" <<<"$OUT" || true)
+
+w1copy="$work/w1copy"
+mkdir -p "$w1copy"
+cp -R "$PWD/." "$w1copy/"
+# Drop the three-line preflight import (name, import_tasks, tags) from the COPY.
+awk '
+  /^- name: Check the audit HMAC key before changing anything/ { skip = 3 }
+  skip > 0 { skip--; next }
+  { print }
+' "$w1copy/roles/gaia/tasks/main.yml" >"$w1copy/roles/gaia/tasks/main.yml.new"
+mv "$w1copy/roles/gaia/tasks/main.yml.new" "$w1copy/roles/gaia/tasks/main.yml"
+list_tasks "$w1copy"
+w1_cut_rc=$RC
+w1_cut=$(grep -cF "$guard_task" <<<"$OUT" || true)
+w1_removed=$(grep -c 'preflight' "$w1copy/roles/gaia/tasks/main.yml" || true)
+
+if [ "$w1_real_rc" -ne 0 ]; then
+  fail W1 "--list-tasks failed on site.yml (exit $w1_real_rc)"
+elif [ "$w1_real" -lt 1 ]; then
+  fail W1 "--tags service does not list the HMAC guard task"
+elif [ "$w1_cut_rc" -ne 0 ] || [ "$w1_removed" -ne 0 ]; then
+  fail W1 "the negative half could not remove the import (exit $w1_cut_rc)"
+elif [ "$w1_cut" -ne 0 ]; then
+  fail W1 "the guard is still listed with the import removed: the case cannot fail"
+else
+  pass W1
 fi
 
 # ------------------------------------------------------------------ end ----
