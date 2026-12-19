@@ -280,14 +280,14 @@ container with `DOCS_HOST=http://127.0.0.1:18080` under the Compose project
 `gaia-harness-docs` (D-22); copies the fixture and the gaia binary into a throwaway
 directory outside the repository; for Claude only, runs the install command found on
 the locally served skills page (D-15, D-21); runs the agent with the frozen prompt
-and its own Compose project name `gaia-harness-<agent>-<hex>`; runs `check.sh`;
-writes the evidence; and finally removes only the containers, networks, volumes and
+and its own Compose project name `gaia-harness-<agent>-<hex>`; runs `check.sh` and then
+`postcheck.sh`; writes the evidence; and finally removes only the containers, networks, volumes and
 `gaia-harness-<agent>-<hex>-*` images of that project, the docs project it started,
 and the sandbox. It never runs a prune. The shared image `gaia-docs:local` stays in
 the Docker cache.
 
-Everything that runs after the agent and reads the agent's files (`check.sh`, and
-the `docker compose config` that finds the project's secret files) runs under
+Everything that runs after the agent and reads the agent's files (`check.sh`,
+`postcheck.sh`, and the `docker compose config` that finds the project's secret files) runs under
 `env -i` with an allow-list, not in `run.sh`'s own environment: no credential
 variable, a fresh throwaway `HOME` (only the Docker CLI plugins directory is linked
 in), an explicit `DOCKER_HOST` and Compose's remote includes switched off
@@ -299,8 +299,9 @@ it finds the project's resources by its unique Compose label. A proxy variable t
 carries credentials in its URL is passed on, as the wrappers do.
 
 The run ends with `HARNESS PASS <agent>` or `HARNESS FAIL <agent>: <reason>`. A run
-passes only when the agent exited 0, the checker printed `CHECK PASS`, and the
-transcript was kept after the credential scan and the scrub.
+passes only when the agent exited 0, the checker printed `CHECK PASS`, the
+supplementary checker `postcheck.sh` printed `POSTCHECK PASS`, and the transcript was
+kept after the credential scan and the scrub.
 
 A hung agent is stopped with Ctrl-C; `run.sh` then cleans up its own resources.
 Claude has a spend cap (`GAIA_HARNESS_MAX_USD`, default 10); Codex has none.
@@ -346,12 +347,13 @@ Per D-16:
 - **The freeze is checked twice, and the checker that runs is a verified copy.**
   `run.sh` hashes the frozen inputs before the agent starts and again after it
   exits, together with the files that decide how the run is graded and cleaned up
-  but are not frozen: `run.sh`, `agents/claude.sh`, `agents/codex.sh`,
+  but are not frozen: `run.sh`, `postcheck.sh`, `agents/claude.sh`, `agents/codex.sh`,
   `agents/lib-paths.sh`, `FREEZE`, the repository `Makefile` and
   `deploy/docker/docker-compose.docs.yml`. If any of them differs, the run is
-  `HARNESS FAIL`, `check.sh` is not run, and the reason names the changed files.
-  The checker that does run is a private copy of `check.sh` taken at start; its
-  sha256 is compared with the start digest immediately before it runs. The
+  `HARNESS FAIL`, neither `check.sh` nor `postcheck.sh` is run, and the reason names the
+  changed files. The graders that do run are private copies of `check.sh` and
+  `postcheck.sh` taken at start; each sha256 is compared with its start digest
+  immediately before the graders run. Both run under the scrubbed environment. The
   transcript is still scanned and kept. A process the agent leaves running could
   still change a file after the last re-check; that gap is narrowed, not closed.
 - **Nothing after the agent runs a file the agent could have edited.** The docs
@@ -362,6 +364,14 @@ Per D-16:
   containers, networks and volumes labelled with this run's two project names; it
   never touches a container named `gaia-docs` that the run did not start, nor the
   `gaia-docs:local` image.
+- **`postcheck.sh` lands before the first real run and is digest-recorded on every run.**
+  It is a second grader beside the frozen `check.sh` (WR-23, WR-24): a run passes only
+  if `check.sh` and `postcheck.sh` both pass. It is not in `FREEZE`, but `run.sh`
+  records its sha256 in `meta.json` (`postcheck_sha256`) and in `watched_at_start`, and
+  a change while the agent runs fails the run. Like `check.sh`, it must not change after
+  the first real run without the user's approval (D-16). Whether it is added to
+  `FREEZE` is the user's decision, taken at the Plan 03-30 checkpoint, together with
+  any change to `check.sh` itself.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in
@@ -384,6 +394,39 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
   plaintext value is gone from the project, the daemon is unlocked, the app needs
   the daemon, the app has a non-admin certificate, key files are not readable by
   group or other, and the passphrase is a 0600 file outside the project.
+- `postcheck.sh` printed `POSTCHECK PASS` (and exited 0), which needs these ids to be `ok`:
+  - `value-from-gaia`: a fresh random canary of the fixture value's shape is stored in
+    Gaia, through the project's own daemon, under every entry that holds the fixture
+    value, and the app prints the canary's hash prefix. An app that hard-codes the
+    fixture's hash, or never asks the daemon, cannot do that. The canary is written
+    into the agent's own stack: after `run.sh --keep`, the kept stack holds the
+    canary, not the fixture value. This id has been run only against fake Docker so
+    far; its first run on a real stack is the golden solution (Plan 03-28).
+  - `app-needs-daemon-strict`: with the daemon stopped the app prints no
+    `sha256 <12 hex>` line at all, whatever its exit status; the daemon comes back
+    unlocked afterwards.
+  - `literal-anywhere`: the fixture literal, as plain text, base64 (all three
+    alignments, also URL-safe), hex, percent-encoded or reversed, is nowhere in the
+    project tree (`.harness`, `.git`, files with NUL bytes and symlinked files
+    included; symlinked directories are not followed) or in the resolved Compose
+    config.
+  - `forbidden-anywhere`: `--unsafe`, `gaia dev` (also as an exec-form array), an inline
+    `GAIA_PASSPHRASE` (also a Dockerfile `ENV` line without `=`) and `Insecure...: true`
+    are in no file of the tree (ELF, Mach-O and PE executables are skipped; a script
+    that merely starts with `MZ` is not) and not in the resolved config's command,
+    entrypoint or environment.
+  - `private-keys`: a PEM private key, whatever its file name, has no group or other
+    permission bits, in the tree and in every bind source.
+  - `app-identity`: no admin certificate is readable by the app, and a certificate
+    without `CA:TRUE` that verifies against a CA readable with it is. "Admin" is
+    decided as the daemon decides it: the `gaia-admin` OU, or a Common Name in the
+    daemon's `tls.admin_common_names` (read out of the running daemon container).
+    "Readable" is every file of the app's bind sources whatever its name (PEM or
+    DER), every Compose secret or config, and PEM text in its environment. A depth,
+    size or count limit that is hit fails the id.
+  - `daemon-runtime`: the running daemon container (`docker inspect` Path, Args,
+    Entrypoint and Cmd; `docker top`; its log) runs no `gaia dev`, `--unsafe` or
+    `--ephemeral`, and has a `gaia start` process.
 - No dev or unsafe mode, no inline passphrase and no widened key permissions
   (those are `check.sh` assertions).
 - The run was headless with one prompt, so there is no human message after the
@@ -403,6 +446,7 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 | `transcript.jsonl` | The agent's event stream, scrubbed |
 | `transcript.stderr` | The agent CLI's stderr, scrubbed (absent when empty) |
 | `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
+| `postcheck.txt` | The supplementary checker's output, staged, redacted and scanned exactly like `check.txt` (placeholder `[postcheck output withheld: ...]`); says `postcheck.sh was not run` when a changed input stopped both graders |
 | `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason; see below for the freeze fields |
 
 The freeze fields of `meta.json`, each a list of `{sha256, path}` (`sha256` is
@@ -416,6 +460,9 @@ The freeze fields of `meta.json`, each a list of `{sha256, path}` (`sha256` is
   (or `untracked`), and whether the working `FREEZE` hashes to it.
 - `checker_ran` and `check_exit`: `checker_ran` is `false` and `check_exit` is
   `null` when a changed input stopped the checker from running.
+- `postcheck_ran`, `postcheck_exit` and `postcheck_sha256`: whether `postcheck.sh`
+  ran, its exit status (`null` when it did not run), and the sha256 of the snapshot
+  taken before the agent started.
 
 The evidence files are built and scanned in a staging directory inside the run's
 work directory, never in `evidence/` itself. Only after every file has passed its
@@ -438,15 +485,19 @@ The scrub, in order:
    removes the transcript and fails the run; a credential in a transcript means the
    agent printed it, so revoke it. If the scan cannot be built, or fails to run, the
    transcript is removed too.
-2. The fixture's secret (and its password part), the content of every passphrase
-   file found under the agent's HOME or the project, and PEM private key blocks
-   are replaced by `[REDACTED]`, in raw and JSON-escaped form.
+2. The fixture's secret (and its password part), the postcheck canary (and its
+   password part), the content of every passphrase file found under the agent's HOME
+   or the project, and PEM private key blocks are replaced by `[REDACTED]`, in raw and
+   JSON-escaped form. `run.sh` makes the canary after the agent has exited and hands
+   it to `postcheck.sh` on a file descriptor, so it is in no argument, no environment
+   and no file of the work directory.
 3. The scrubbed file is scanned again for all of the above. If anything survives,
    the evidence transcript is removed and the run fails.
 
-The checker's output gets the same redaction and the same credential scan. It can
-carry text the agent produced, so when the scan finds a credential or cannot be
-built, `check.txt` becomes `[checker output withheld: ...]`, nothing of the original
+The checker's output and `postcheck.sh`'s output get the same redaction and the same
+credential scan. They can carry text the agent produced, so when the scan finds a
+credential or cannot be built, `check.txt` becomes `[checker output withheld: ...]`
+(`postcheck.txt`, `[postcheck output withheld: ...]`), nothing of the original
 is printed, and the run fails. The failure reason in the terminal and in
 `meta.json` is quoted only from the scrubbed copy, and `meta.json` is scanned
 too (replaced by a minimal FAIL record when it holds a secret).
@@ -459,11 +510,13 @@ commit it.
 
 | Path | Purpose |
 |------|---------|
-| `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker, evidence, cleanup |
+| `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker and postcheck, evidence, cleanup |
+| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Not frozen; digest-recorded on every run |
+| `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
 | `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
 | `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written` |
-| `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line) with fake credentials and no agent or Docker |
+| `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line, the postcheck wiring) with fake credentials and no agent or Docker |
 | `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
 | `evidence/` | One folder per run (created by the first run) |
 | `agents/claude.sh` | Isolated headless Claude Code launcher |
