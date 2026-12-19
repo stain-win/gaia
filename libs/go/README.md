@@ -91,14 +91,20 @@ A name that resolves to none of these is checked against the caller's own path `
 
 ```go
 import (
+    "context"
+    "fmt"
+
     "google.golang.org/grpc/codes"
     "google.golang.org/grpc/status"
 )
 
+ctx := context.Background()
+
 secret, err := gaiaClient.GetSecret(ctx, "production", "database_url")
 switch status.Code(err) {
 case codes.OK:
-    // use secret
+    // Report the length, never the secret itself.
+    fmt.Printf("database_url has %d characters\n", len(secret))
 case codes.PermissionDenied: // PERMISSION_DENIED: grant read on my-app/production/* in the policy
 case codes.NotFound: // NOT_FOUND: the secret id does not exist in that namespace
 case codes.FailedPrecondition: // FAILED_PRECONDITION: the daemon is locked, unlock it first
