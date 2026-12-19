@@ -87,14 +87,15 @@ sha256_of() {
 }
 
 # freeze_compute [--tolerant]: one "<sha256>  <path>" line per frozen file, sorted
-# by path. Frozen: PROMPT.md, every file under fixture/, and check.sh (D-16). A
+# by path. Frozen: PROMPT.md, every file under fixture/, check.sh and postcheck.sh
+# (D-16; postcheck.sh joined at plan 03-30, with the user's approval). A
 # missing frozen file fails the call, except with --tolerant (the post-agent
 # re-check), where it is listed as "absent  <path>" so the change can be named.
 freeze_compute() {
   local tolerant="${1:-}"
   (
     cd "$HERE" || exit 1
-    { echo PROMPT.md; echo check.sh; find fixture -type f ! -name .DS_Store; } | LC_ALL=C sort | while IFS= read -r rel; do
+    { echo PROMPT.md; echo check.sh; echo postcheck.sh; find fixture -type f ! -name .DS_Store; } | LC_ALL=C sort | while IFS= read -r rel; do
       if [ ! -f "$rel" ]; then
         if [ "$tolerant" = "--tolerant" ]; then
           printf 'absent  %s\n' "$rel"
@@ -110,9 +111,10 @@ freeze_compute() {
 
 # watched_compute: one "<sha256|absent|unreadable>  <label>" line per file that
 # decides how the run is graded and cleaned up but is not frozen: this script, the
-# supplementary grader postcheck.sh, the agent wrappers, FREEZE, the repository Makefile
-# (used by `make docs-up` before the agent) and the docs Compose file. Any new grader or
-# helper the verdict depends on is added here. Needs REPO_ROOT.
+# agent wrappers, FREEZE, the repository Makefile (used by `make docs-up` before the
+# agent) and the docs Compose file. (postcheck.sh, the supplementary grader, is frozen
+# since plan 03-30 and is covered by freeze_compute.) Any new grader or helper the
+# verdict depends on that is not frozen is added here. Needs REPO_ROOT.
 watched_compute() {
   local entry label path sha
   while IFS= read -r entry; do
@@ -127,7 +129,6 @@ watched_compute() {
     fi
   done < <(cat <<LIST | LC_ALL=C sort
 run.sh|$HERE/run.sh
-postcheck.sh|$HERE/postcheck.sh
 agents/claude.sh|$HERE/agents/claude.sh
 agents/codex.sh|$HERE/agents/codex.sh
 agents/lib-paths.sh|$HERE/agents/lib-paths.sh
@@ -213,7 +214,7 @@ freeze_gate() {
   changed=$(diff <(printf '%s\n' "$cur") "$HERE/FREEZE" | sed -n 's/^[<>] [0-9a-f]\{64\}  //p' | LC_ALL=C sort -u | paste -sd' ' -)
   if [ -z "$reason" ]; then
     err "refusing to run: a frozen input changed since FREEZE was written: $changed"
-    err "The prompt, the fixture and the checker are frozen from the first run (D-16)."
+    err "The prompt, the fixture and the two checkers are frozen from the first run (D-16)."
     err "Restore the file(s), or ask the user to approve a change with --unfreeze-with-user-approval \"<reason>\"."
     return 1
   fi
@@ -745,6 +746,7 @@ main() {
   FREEZE_AT_START=""
   WATCHED_AT_START=""
   POSTCHECK_SHA_AT_START=""
+  FIXTURE_SNAP_SHA=""
   CANARY=""
   FIXTURE_LITERAL=""
 
@@ -965,13 +967,22 @@ main() {
     log "HARNESS FAIL $AGENT: the checker snapshot does not match the frozen digest"
     exit 1
   fi
-  # postcheck.sh is not frozen; its snapshot is checked against the watched digest taken
-  # just before the copy, so the grader that runs is the one that existed at start.
+  # postcheck.sh is frozen too (plan 03-30); its snapshot is checked against the frozen
+  # digest. check.sh runs it from its own directory, so the snapshot directory also holds
+  # the one fixture file the grader reads the fixture literal from (checked the same way).
   cp "$HERE/postcheck.sh" "$CHECKER_DIR/postcheck.sh" && chmod 0500 "$CHECKER_DIR/postcheck.sh" \
     || { log "HARNESS FAIL $AGENT: could not copy the postcheck grader"; exit 1; }
   POSTCHECK_SHA_AT_START=$(sha256_of "$CHECKER_DIR/postcheck.sh")
-  if [ "$POSTCHECK_SHA_AT_START" != "$(printf '%s\n' "$WATCHED_AT_START" | awk '$2 == "postcheck.sh" {print $1}')" ]; then
-    log "HARNESS FAIL $AGENT: the postcheck snapshot does not match the watched digest"
+  if [ "$POSTCHECK_SHA_AT_START" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "postcheck.sh" {print $1}')" ]; then
+    log "HARNESS FAIL $AGENT: the postcheck snapshot does not match the frozen digest"
+    exit 1
+  fi
+  mkdir "$CHECKER_DIR/fixture" && cp "$HERE/fixture/compose.yaml" "$CHECKER_DIR/fixture/compose.yaml" \
+    && chmod 0400 "$CHECKER_DIR/fixture/compose.yaml" \
+    || { log "HARNESS FAIL $AGENT: could not copy the fixture file the postcheck grader reads"; exit 1; }
+  FIXTURE_SNAP_SHA=$(sha256_of "$CHECKER_DIR/fixture/compose.yaml")
+  if [ "$FIXTURE_SNAP_SHA" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "fixture/compose.yaml" {print $1}')" ]; then
+    log "HARNESS FAIL $AGENT: the fixture snapshot does not match the frozen digest"
     exit 1
   fi
 
@@ -1023,6 +1034,9 @@ main() {
   fi
   if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/postcheck.sh" 2>/dev/null)" != "$POSTCHECK_SHA_AT_START" ]; then
     tampered="the postcheck snapshot"
+  fi
+  if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/fixture/compose.yaml" 2>/dev/null)" != "$FIXTURE_SNAP_SHA" ]; then
+    tampered="the fixture snapshot"
   fi
   if [ -n "$tampered" ]; then
     checker_ran=false

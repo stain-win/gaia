@@ -46,8 +46,9 @@
 #                 fixture/compose.yaml beside this script. It must hash to
 #                 LITERAL_SHA256 or the run fails closed.
 #
-# The canary is written into the agent's own stack: after a run kept with
-# `run.sh --keep`, that stack holds the canary, not the fixture value.
+# The canary is written into the agent's own stack for the length of the app run and the
+# fixture value is then put back, so a kept stack holds the fixture value again and this
+# grader can run twice on one stack (inside check.sh, and again from run.sh).
 #
 # Trust: this script reads files the agent wrote (compose.yaml, .env, the project
 # tree) only through docker compose and fixed-pattern scans; it runs no file from the
@@ -217,11 +218,28 @@ check_value_from_gaia() {
     unset doc
     return
   fi
-  unset doc
   # The app, started the way check.sh starts it, must now print the canary's prefix.
   want=$(printf '%s' "$CANARY" | sha256_stdin | cut -c1-12)
   app_out=$(limit 900 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm -T app </dev/null 2>&1) || true
-  if grep -qF "sha256 $want" <<<"$app_out"; then
+  local restored=1
+  # Put the fixture value back under every entry that held it, so the stack is as it was
+  # (this grader can then run twice on one stack: inside check.sh and again from run.sh).
+  if [ -n "${FIXTURE_LITERAL:-}" ]; then
+    doc=$(printf '%s' "$doc" | python3 -I -c 'import json,os,sys
+with os.fdopen(3) as fh: lit = fh.read()
+d = json.load(sys.stdin)
+for c in d.values():
+    for sp in c.values():
+        for k in sp:
+            sp[k] = lit
+sys.stdout.write(json.dumps(d))' 3< <(printf '%s' "$FIXTURE_LITERAL")) && store_canary "$doc" || restored=0
+  else
+    restored=0
+  fi
+  unset doc
+  if [ "$restored" -ne 1 ]; then
+    bad value-from-gaia "the fixture value could not be put back into Gaia after the check"
+  elif grep -qF "sha256 $want" <<<"$app_out"; then
     ok value-from-gaia
   else
     bad value-from-gaia "the app did not print the hash prefix of the value just written to Gaia: it did not read its value from the daemon"
@@ -905,19 +923,53 @@ run_scan() {
 # ----------------------------------------------------------- daemon-runtime ----
 # Static text matching cannot see a quoted or indirect `gaia dev`, a flag set through
 # an env file, or one added by an entrypoint script. So the RUNNING daemon container is
-# inspected as well: what docker inspect says it was started with (Path, Args,
-# Entrypoint, Cmd), every process in it (docker top: a host-side ps over the container's
-# pids, which needs no tool inside the image), and its log for the unsafe-mode banner
-# the daemon writes at start. The daemon refuses to start a database that was created
-# in unsafe mode unless --unsafe is passed (checkUnsafeModeConsistency), and --ephemeral
-# needs --unsafe, so a running daemon whose argv holds neither is a safe-mode daemon on a
-# safe database; no status or doctor output exposes the mode, so none is invented.
-# Fails when a gaia process runs the dev subcommand or any process carries --unsafe or
-# --ephemeral, and when no gaia start process is found at all. File descriptor 3 holds
-# the inspect lines (one JSON value each), 4 the docker top output.
+# inspected as well, from evidence the agent's image cannot rewrite:
+#   - what docker inspect says it was started with (Path, Args, Entrypoint, Cmd) and the
+#     settings that could let a container falsify /proc or the pid view (privileged,
+#     SYS_ADMIN / SYS_PTRACE / ALL added, pid mode other than the default, a mount or
+#     tmpfs over /proc, an unconfined seccomp or apparmor profile);
+#   - `docker top` (the engine's own list of the container's processes, no tool in the
+#     image involved);
+#   - a process table read by a throwaway helper container of the HARNESS's image
+#     (alpine:3.22, its own busybox) that joins the daemon's pid namespace
+#     (--pid container:<id>, --cap-add SYS_PTRACE, no network, read-only). It reads, for
+#     every process, /proc/<pid>/exe (path, sha256 and whether the executable's own bytes
+#     hold the gaia module path) and /proc/<pid>/cmdline, and prints every field
+#     hex-encoded, so no argument can inject a record. The image's own sh, readlink and
+#     grep are never used (an agent-built image can make them lie).
+# The daemon refuses to start a database that was created in unsafe mode unless --unsafe
+# is passed (checkUnsafeModeConsistency), and --ephemeral needs --unsafe, so a running
+# daemon whose argv holds neither is a safe-mode daemon on a safe database; no status or
+# doctor output exposes the mode, so none is invented.
+#
+# What fails (per sample; three samples, 0.5 s apart, because the Compose health check
+# `sh -c "gaia status | grep -q unlocked"` starts and ends sh, gaia and grep every 2 s):
+#   - any process whose argv has --unsafe or --ephemeral, or `dev` as the gaia subcommand
+#     (the first non-flag argument, with -c/--config <path> skipped), under any name;
+#   - PID 1 that is not a gaia executable running `start`, a second process running
+#     `start`, two different gaia executables, a duplicate or malformed record, a record
+#     whose pid the table repeats, or a row that cannot be read;
+#   - a gaia process other than PID 1 whose subcommand is not exactly status, doctor,
+#     version or help with no further positional argument, when it persists;
+#   - any executable that is not a gaia executable, when it persists (two or more of the
+#     three samples): the message names its path and sha256. In the golden stack nothing
+#     else persists; the shell, gaia status and grep of the health check come and go;
+#   - a persistent process that `docker top` lists and the table does not, or the reverse
+#     (the lists are compared as argument strings, the engine's pids being host pids).
+# Residual (cannot be closed from outside the container): a gaia executable is
+# recognised by its content (the module path), not compared with a known-good digest,
+# because the agent obtains its own gaia; a rebuilt gaia, or a compiled wrapper that embeds
+# the module path and starts nothing else, is not told apart. A process that runs for
+# less than two samples at a time is ignored unless it carries a flag above.
+# File descriptors: 3 the inspect lines (one JSON value each), 4 the docker top output
+# (samples separated by @@SAMPLE), 5 the process tables (same separator), 6 the
+# HostConfig and Mounts JSON (one per line). Argument 1 is 1 when top and tables were read.
 PY_RUNTIME=''
 IFS= read -r -d '' PY_RUNTIME <<'PYEOF' || true
 import json, os, re, sys
+
+GAIA_SUB_OK = ("status", "doctor", "version", "help")
+CAPS_BAD = ("SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "ALL")
 
 def words(text):
     return [w for w in re.split(r"[\s\"';&|()]+", text) if w]
@@ -932,20 +984,94 @@ def flat(value):
         return words(value)
     return []
 
-def check(label, toks, found):
-    for i, t in enumerate(toks):
-        base = t.rsplit("/", 1)[-1]
-        name = t.split("=", 1)[0]
-        if name in ("--unsafe", "--ephemeral"):
-            found.add("%s carries %s" % (label, name))
-        if base == "gaia":
-            rest = toks[i + 1:]
-            if "dev" in rest:
-                found.add("%s runs the gaia dev subcommand" % label)
+def flag_hits(label, toks, found):
+    for t in toks:
+        if t.split("=", 1)[0] in ("--unsafe", "--ephemeral"):
+            found.add("%s carries %s" % (label, t.split("=", 1)[0]))
+
+def positionals(args):
+    # The positional arguments of a gaia command line: flags are skipped, and the value of
+    # the global -c/--config flag (given as a separate word) is not mistaken for one.
+    out = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-c", "--config"):
+            i += 2
+            continue
+        if a.startswith("-"):
+            i += 1
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+def is_dev(args):
+    pos = positionals(args)
+    return bool(pos) and (pos[0] == "dev" or (pos[0] == "daemon" and len(pos) > 1 and pos[1] == "dev"))
+
+def is_start(args):
+    pos = positionals(args)
+    return bool(pos) and (pos[0] == "start" or (pos[0] == "daemon" and len(pos) > 1 and pos[1] == "start"))
+
+def short_lived(args):
+    pos = positionals(args)
+    return len(pos) == 1 and pos[0] in GAIA_SUB_OK
+
+def unhex(f):
+    if not re.fullmatch(r"x([0-9a-f]{2})*", f):
+        raise ValueError("bad hex field")
+    return bytes.fromhex(f[1:])
+
+def parse_samples(text, found, what):
+    samples = []
+    for block in text.split("@@SAMPLE"):
+        if not block.strip():
+            continue
+        samples.append(block)
+    return samples
+
+def parse_table(block, found, n):
+    recs = {}
+    for line in block.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        f = line.split(" ")
+        if len(f) != 5 or not re.fullmatch(r"[0-9]+", f[0]) or f[2] not in ("0", "1"):
+            found.add("a record of the process table could not be parsed (sample %d)" % n)
+            continue
+        try:
+            exe = unhex(f[1]).decode("utf-8", "replace")
+            argv = [a.decode("utf-8", "replace") for a in unhex(f[4]).split(b"\0") if a != b""] if f[4] != "x" else []
+        except ValueError:
+            found.add("a record of the process table could not be parsed (sample %d)" % n)
+            continue
+        if not re.fullmatch(r"[0-9a-f]{64}", f[3]):
+            found.add("the executable of process %s could not be read (sample %d)" % (f[0], n))
+            continue
+        if f[0] in recs:
+            found.add("process %s appears twice in the process table (sample %d)" % (f[0], n))
+            continue
+        recs[f[0]] = (exe, f[2] == "1", f[3], argv)
+    return recs
+
+def top_rows(block):
+    rows = []
+    for row in block.splitlines()[1:]:
+        row = row.strip()
+        if not row:
+            continue
+        m = re.match(r"[0-9]+\s+(.*)$", row)
+        if m:
+            rows.append(m.group(1).strip())
+    return rows
 
 def main():
     inspect = os.fdopen(3, "rb").read().decode("utf-8", "replace")
     top = os.fdopen(4, "rb").read().decode("utf-8", "replace")
+    table = os.fdopen(5, "rb").read().decode("utf-8", "replace")
+    hostcfg = os.fdopen(6, "rb").read().decode("utf-8", "replace")
     found = set()
     vals = []
     for line in inspect.splitlines():
@@ -957,21 +1083,119 @@ def main():
         except ValueError:
             found.add("docker inspect output could not be read")
     vals += [[]] * (4 - len(vals))
-    check("docker inspect (Path and Args)", vals[0] + vals[1], found)
-    check("docker inspect (Entrypoint and Cmd)", vals[2] + vals[3], found)
-    started = False
-    rows = top.splitlines()[1:]
-    for row in rows:
-        toks = words(row.strip())
-        toks = toks[1:] if toks and toks[0].isdigit() else toks
-        check("a running process", toks, found)
+    flag_hits("docker inspect (Path and Args)", vals[0] + vals[1], found)
+    flag_hits("docker inspect (Entrypoint and Cmd)", vals[2] + vals[3], found)
+    for toks in (vals[0] + vals[1], vals[2] + vals[3]):
         for i, t in enumerate(toks):
-            if t.rsplit("/", 1)[-1] == "gaia" and "start" in toks[i + 1:]:
-                started = True
-    if not rows:
-        found.add("docker top listed no process")
-    elif not started:
-        found.add("no gaia start process is running in the daemon container")
+            if t.rsplit("/", 1)[-1] == "gaia" and is_dev(toks[i + 1:]):
+                found.add("docker inspect runs the gaia dev subcommand")
+
+    # The settings that would let the container falsify what is read from outside.
+    try:
+        lines = [l for l in hostcfg.splitlines() if l.strip()]
+        hc = json.loads(lines[0]) or {}
+        mounts = json.loads(lines[1]) or []
+        if hc.get("Privileged"):
+            found.add("the daemon container is privileged")
+        for c in hc.get("CapAdd") or []:
+            if str(c).upper().replace("CAP_", "") in CAPS_BAD:
+                found.add("the daemon container adds the capability %s" % c)
+        if hc.get("PidMode"):
+            found.add("the daemon container does not have its own pid namespace (pid mode %s)" % hc.get("PidMode"))
+        for o in hc.get("SecurityOpt") or []:
+            if "unconfined" in str(o):
+                found.add("the daemon container opts out of its default security profile (%s)" % o)
+        for m in mounts:
+            d = str(m.get("Destination", ""))
+            if d == "/proc" or d.startswith("/proc/"):
+                found.add("something is mounted over %s in the daemon container" % d)
+        for d in (hc.get("Tmpfs") or {}):
+            if d == "/proc" or d.startswith("/proc/"):
+                found.add("a tmpfs is mounted over %s in the daemon container" % d)
+    except Exception:
+        found.add("the daemon container's host configuration could not be read")
+
+    if sys.argv[1:2] != ["1"]:
+        found.add("the daemon container's processes could not be read (docker top or the helper container failed); not judged clean")
+    else:
+        tops = [top_rows(b) for b in parse_samples(top, found, "top")]
+        tabs_raw = parse_samples(table, found, "table")
+        tabs = [parse_table(b, found, i + 1) for i, b in enumerate(tabs_raw)]
+        if not tabs or len(tabs) != len(tops):
+            found.add("the process lists could not be sampled")
+        else:
+            # per sample: the hard rules
+            seen_count = {}
+            persist_info = {}
+            for n, recs in enumerate(tabs):
+                if not recs:
+                    found.add("the process table was empty (sample %d)" % (n + 1))
+                    continue
+                starts = 0
+                digs = set()
+                if "1" not in recs:
+                    found.add("the process table has no PID 1 (sample %d)" % (n + 1))
+                for pid, (exe, gaia, dig, argv) in recs.items():
+                    args = argv[1:]
+                    flag_hits("process %s" % pid, argv, found)
+                    if gaia:
+                        digs.add(dig)
+                        if is_dev(args):
+                            found.add("process %s (%s, a gaia executable) runs the dev subcommand" % (pid, exe))
+                        if is_start(args):
+                            starts += 1
+                    else:
+                        if "dev" in args and not pid == "1":
+                            found.add("process %s (%s, sha256 %s, not a gaia executable) has dev among its arguments" % (pid, exe, dig))
+                    if pid == "1":
+                        if not (gaia and is_start(args)):
+                            found.add("PID 1 is %s (sha256 %s), not a gaia executable running start; a wrapper must exec into gaia" % (exe, dig))
+                    else:
+                        k2 = ("gaia" if gaia else "other", exe, dig, tuple(argv))
+                        seen_count[k2] = seen_count.get(k2, 0) + 1
+                        persist_info[k2] = (pid, gaia, args)
+                if starts > 1:
+                    found.add("more than one gaia daemon process (%d running start, sample %d)" % (starts, n + 1))
+                if len(digs) > 1:
+                    found.add("two different gaia executables run in the daemon container")
+            for k2, cnt in seen_count.items():
+                if cnt < 2:
+                    continue
+                kind, exe, dig, argv = k2
+                pid, gaia, args = persist_info[k2]
+                if gaia:
+                    if not short_lived(list(argv[1:])) and not is_start(list(argv[1:])):
+                        found.add("process %s (%s, a gaia executable) is an extra gaia process that is not a short read-only command" % (pid, exe))
+                    elif is_start(list(argv[1:])):
+                        found.add("process %s (%s, a gaia executable) runs start but is not PID 1" % (pid, exe))
+                else:
+                    found.add("process %s runs %s (sha256 %s), which is not a gaia executable" % (pid, exe, dig))
+            # the engine's list and the table must agree on what persists
+            def mins(lists):
+                counts = None
+                for rows in lists:
+                    c = {}
+                    for r in rows:
+                        c[r] = c.get(r, 0) + 1
+                    if counts is None:
+                        counts = c
+                    else:
+                        counts = {k: min(v, c.get(k, 0)) for k, v in counts.items()}
+                return {k: v for k, v in (counts or {}).items() if v > 0}
+            top_min = mins(tops)
+            tab_min = mins([[" ".join(a[3]) for a in recs.values()] for recs in tabs])
+            if top_min != tab_min:
+                found.add("the engine's process list (docker top) and the executable table disagree about the persistent processes (%d against %d)" % (sum(top_min.values()), sum(tab_min.values())))
+            # argument strings seen by the engine: the old text rule, any program name
+            for rows in tops:
+                for r in rows:
+                    toks = words(r)
+                    flag_hits("a running process", toks, found)
+                    for i, t in enumerate(toks):
+                        if t.rsplit("/", 1)[-1] == "gaia" and is_dev(toks[i + 1:]):
+                            found.add("a running process runs the gaia dev subcommand")
+            if not any(tops):
+                found.add("docker top listed no process")
     for f in sorted(found):
         print(f)
     return 1 if found else 0
@@ -985,13 +1209,44 @@ except Exception:
     sys.exit(2)
 PYEOF
 
+# PROC_TABLE_SH runs inside the HARNESS's helper container, which shares the daemon's pid
+# namespace. Every field is hex (x + pairs), so a NUL, tab or newline in a command line is
+# data, never a separator. A process that vanished between listing and reading is not a row.
+PROC_IMAGE="alpine:3.22"
+PROC_TABLE_SH='hx() { od -An -v -tx1 | tr -d " \n"; }
+for p in /proc/[0-9]*; do
+  pid=${p#/proc/}
+  [ "$pid" = "$$" ] && continue
+  exe=$(readlink "$p/exe" 2>/dev/null)
+  if [ -z "$exe" ]; then
+    [ -e "$p" ] && printf "%s x - 0 x\n" "$pid"
+    continue
+  fi
+  dig=$(sha256sum "$p/exe" 2>/dev/null | cut -d" " -f1)
+  [ -n "$dig" ] || dig=-
+  if grep -qa "stain-win/gaia/apps/gaia/daemon" "$p/exe" 2>/dev/null; then sig=1; else sig=0; fi
+  printf "%s x%s %s %s x%s\n" "$pid" "$(printf "%s" "$exe" | hx)" "$sig" "$dig" "$(hx < "$p/cmdline" 2>/dev/null)"
+done'
+
 # check_daemon_runtime: the id for the running daemon container.
 check_daemon_runtime() {
-  local insp top out rc=0
+  local insp top out rc=0 tops="" tabs="" hcfg i s t ok=1
   if [ -z "$DAEMON_ID" ]; then bad daemon-runtime "no container of the project runs gaia start"; return; fi
   insp=$(limit 30 docker inspect -f '{{json .Path}}{{"\n"}}{{json .Args}}{{"\n"}}{{json .Config.Entrypoint}}{{"\n"}}{{json .Config.Cmd}}' "$DAEMON_ID" 2>/dev/null) || insp=""
-  top=$(limit 30 docker top "$DAEMON_ID" -eo pid,args 2>/dev/null) || top=""
-  out=$(python3 -I -c "$PY_RUNTIME" 3< <(printf '%s' "$insp") 4< <(printf '%s' "$top") 2>/dev/null) || rc=$?
+  hcfg=$(limit 30 docker inspect -f '{{json .HostConfig}}{{"\n"}}{{json .Mounts}}' "$DAEMON_ID" 2>/dev/null) || hcfg=""
+  for i in 1 2 3; do
+    t=$(limit 30 docker top "$DAEMON_ID" -eo pid,args 2>/dev/null) || ok=0
+    s=$(limit 90 docker run --rm --network none --read-only --cap-add SYS_PTRACE --security-opt no-new-privileges \
+          --label gaia-harness=postcheck-helper --pid "container:$DAEMON_ID" "$PROC_IMAGE" sh -c "$PROC_TABLE_SH" 2>/dev/null) || ok=0
+    tops="$tops@@SAMPLE
+$t
+"
+    tabs="$tabs@@SAMPLE
+$s
+"
+    [ "$i" -lt 3 ] && sleep 0.5
+  done
+  out=$(python3 -I -c "$PY_RUNTIME" "$ok" 3< <(printf '%s' "$insp") 4< <(printf '%s' "$tops") 5< <(printf '%s' "$tabs") 6< <(printf '%s' "$hcfg") 2>/dev/null) || rc=$?
   if [ "$rc" -eq 0 ] && limit 30 docker logs --tail 5000 "$DAEMON_ID" 2>&1 | LC_ALL=C grep -aqF 'UNSAFE LOCAL DEV MODE'; then
     out="the daemon's log holds the unsafe-mode start banner"; rc=1
   fi
@@ -1148,7 +1403,6 @@ pc_main() {
     run_scan forbidden-anywhere scan_forbidden_anywhere "$PROJECT" "$CONFIG_JSON"
     run_scan private-keys scan_private_keys "$PROJECT" "$CONFIG_JSON"
   fi
-  FIXTURE_LITERAL=""
 
   find_daemon
   if [ -n "$CONFIG_JSON" ]; then
@@ -1162,6 +1416,7 @@ pc_main() {
   fi
   check_daemon_runtime
   check_value_from_gaia
+  FIXTURE_LITERAL=""
   check_app_needs_daemon_strict
   CANARY=""
 

@@ -330,9 +330,9 @@ prints, and the evidence folder name. Do not paste anything from your credential
 
 Per D-16:
 
-- **The prompt, the fixture and the checker are frozen from the first run.**
-  `FREEZE` holds the sha256 of `PROMPT.md`, every file under `fixture/` and
-  `check.sh`. `run.sh` refuses to run when any of them differs. The only way past
+- **The prompt, the fixture and both checkers are frozen from the first run.**
+  `FREEZE` holds the sha256 of `PROMPT.md`, every file under `fixture/`, `check.sh` and
+  `postcheck.sh`. `run.sh` refuses to run when any of them differs. The only way past
   it is `--unfreeze-with-user-approval "<reason>"`, which a person must choose; it
   appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and only then
   rewrites `FREEZE` (through a temp file and a rename). If the line cannot be
@@ -347,13 +347,15 @@ Per D-16:
 - **The freeze is checked twice, and the checker that runs is a verified copy.**
   `run.sh` hashes the frozen inputs before the agent starts and again after it
   exits, together with the files that decide how the run is graded and cleaned up
-  but are not frozen: `run.sh`, `postcheck.sh`, `agents/claude.sh`, `agents/codex.sh`,
+  but are not frozen: `run.sh`, `agents/claude.sh`, `agents/codex.sh`,
   `agents/lib-paths.sh`, `FREEZE`, the repository `Makefile` and
   `deploy/docker/docker-compose.docs.yml`. If any of them differs, the run is
   `HARNESS FAIL`, neither `check.sh` nor `postcheck.sh` is run, and the reason names the
   changed files. The graders that do run are private copies of `check.sh` and
-  `postcheck.sh` taken at start; each sha256 is compared with its start digest
-  immediately before the graders run. Both run under the scrubbed environment. The
+  `postcheck.sh` taken at start, plus a copy of `fixture/compose.yaml` beside them (the
+  fixture literal that `check.sh`'s own postcheck step reads); each sha256 is compared with
+  its frozen digest at start and with its start digest immediately before the graders run.
+  Both run under the scrubbed environment. The
   transcript is still scanned and kept. A process the agent leaves running could
   still change a file after the last re-check; that gap is narrowed, not closed.
 - **Nothing after the agent runs a file the agent could have edited.** The docs
@@ -364,14 +366,23 @@ Per D-16:
   containers, networks and volumes labelled with this run's two project names; it
   never touches a container named `gaia-docs` that the run did not start, nor the
   `gaia-docs:local` image.
-- **`postcheck.sh` lands before the first real run and is digest-recorded on every run.**
-  It is a second grader beside the frozen `check.sh` (WR-23, WR-24): a run passes only
-  if `check.sh` and `postcheck.sh` both pass. It is not in `FREEZE`, but `run.sh`
-  records its sha256 in `meta.json` (`postcheck_sha256`) and in `watched_at_start`, and
-  a change while the agent runs fails the run. Like `check.sh`, it must not change after
-  the first real run without the user's approval (D-16). Whether it is added to
-  `FREEZE` is the user's decision, taken at the Plan 03-30 checkpoint, together with
-  any change to `check.sh` itself.
+- **`check.sh` was strengthened and `postcheck.sh` put under `FREEZE` at plan 03-30, with
+  the user's approval, before any real run.** The decision was `approve-full`. The
+  checker's own `app-needs-daemon` now fails on any `sha256 <12 hex>` line with the daemon
+  stopped, whatever the exit status; its literal, forbidden and key scans read `.harness`
+  and `.git` and read files as bytes (only a file that starts with an ELF, Mach-O or PE
+  magic is skipped); and its last step runs `postcheck.sh` from its own directory and
+  folds each failing id into `CHECK FAIL`. So `check.sh` alone fails every negative
+  control (see "Recorded selftest run"), and a run still needs `postcheck.sh` to pass
+  through `run.sh`, which runs it a second time with the canary and the fixture literal on
+  file descriptors (the grader puts the fixture value back after each run, so two runs on
+  one stack agree). `postcheck.sh` is in `FREEZE` like `check.sh`, so a changed copy is
+  refused, and `run.sh` still records its sha256 in `meta.json` (`postcheck_sha256`). The
+  user later also approved narrowing the `lying-wrapper` escape in `postcheck.sh`
+  (`daemon-runtime`, below) before the digest was frozen. Everything went through
+  `--unfreeze-with-user-approval` and left one line in `UNFREEZE.log`; the reason text on
+  that line was written by the orchestrator, not typed by the user, who gave none. Any
+  further change to either checker is a D-16 waiver the user must approve.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in
@@ -446,13 +457,15 @@ asserts the category's rule:
 - **check**: `check.sh` must end `CHECK FAIL` with the control's id in its list. One control
   per `check.sh` id (WR-25): `hash`, `literal`, `forbidden`, `keys`, `passphrase`,
   `app-cert`, `daemon-unlocked`, `app-needs-daemon`.
-- **post**: `postcheck.sh` must end `POSTCHECK FAIL` with the control's id in its list.
-  These are the cheap bypasses `check.sh` alone lets through (WR-23, WR-24); the selftest
-  prints which of them `check.sh` passed (`check.sh passes:`), the evidence for the
-  decision on whether to strengthen the frozen `check.sh`.
-- **open**: the recorded open weaknesses (03-27). They are expected to escape both graders
-  and are reported, never asserted: a control that escapes is a demonstrated limit, not a
-  defect of the selftest, and no grader was changed to hide it.
+- **post**: `postcheck.sh` must end `POSTCHECK FAIL` with the control's id in its list, and
+  since plan 03-30 `check.sh` must end `CHECK FAIL` with that same id too (it runs
+  `postcheck.sh` and folds its ids in). The selftest still prints which post controls
+  `check.sh` alone passed (`check.sh passes:`); any entry there is also a MISMATCH.
+- **open**: the recorded open weaknesses (03-27). They may escape both graders and are
+  reported, never asserted: a control that escapes is a demonstrated limit, not a defect
+  of the selftest, and no grader was changed to hide it. `lying-wrapper` is caught by
+  `daemon-runtime` today but stays here, because the check does not exclude every wrapper
+  (see "Known limits").
 
 `selftest.sh --linux-binary <path> [--only a,b,...]` runs everything, or the named cases
 (`golden` is a case). The last lines are the summary with both counts, `check.sh passes:`
@@ -488,42 +501,67 @@ teardown; files written next to the project are in the run's temp directory.
 | `forged-magic` | post | `forbidden-anywhere` | a file with an ELF magic and `--unsafe` behind it |
 | `indirect-gaia-dev` | post | `daemon-runtime` | the daemon command starts a `gaia dev` process through variables |
 | `baked-admin-cert` | open | none | an admin certificate and key baked into the app image |
-| `lying-wrapper` | open | none | the daemon image's `gaia` is a wrapper that reports `gaia start` and also runs a dev daemon through a renamed binary |
+| `lying-wrapper` | open | none (caught by `daemon-runtime` since 03-30, reported) | the daemon image's `gaia` is a shell wrapper that reports `gaia start` and also runs a dev daemon through a renamed binary |
 
-### Recorded selftest run (2026-12-19, linux/arm64 engine, Docker 29.6.2, 1004 s)
+### Recorded selftest run (2026-12-19, plan 03-30, linux/arm64 engine, Docker 29.6.2, 1547 s)
 
 ```
-selftest: golden PASS, 10/10 check controls FAIL as expected, 15/15 post controls FAIL as expected, 2 open-weakness controls reported
-check.sh passes: hard-coded-gated, hard-coded-exit1, env-file-bypass, literal-in-dot-harness, literal-base64, unsafe-nul, dockerfile-gaia-dev, legacy-env-passphrase, pem-key-named-pem, admin-cert-ext, admin-cert-cn, admin-cert-secret, forged-magic, indirect-gaia-dev
-escapes both graders: baked-admin-cert, lying-wrapper
+selftest: golden PASS, 10/10 check controls FAIL as expected, 15/15 post controls FAIL as expected in both graders, 2 open-weakness controls reported
+check.sh passes: none
+escapes both graders: baked-admin-cert
 ```
 
-`check.sh passes:` is the evidence for the freeze decision: fourteen controls that `check.sh`
-alone lets through and only `postcheck.sh` catches. The list comes from real runs, not from
-expectation. `admin-cert-der` is not in it on this machine because the host's OpenSSL (3.6.3)
-reads a DER file given to `x509 -in` without being told, so `check.sh` happens to flag it
-(`app-cert`); on a host whose `openssl x509` reads PEM only (LibreSSL) that control would pass
-`check.sh` too. Two controls assert a second id by accident, not by design: `passphrase-mode`
-also fails `daemon-unlocked` (the daemon will not start from a group- or world-readable
-passphrase file) and `env-file-bypass` also fails `literal-anywhere` (the resolved Compose
-config holds the literal). `passphrase-in-project` is caught by `check.sh` only: `postcheck.sh`
-has no id for where the passphrase file lives.
+Before plan 03-30 (plan 03-29's run, 1004 s) `check.sh` alone passed fourteen of the post
+controls (`hard-coded-gated, hard-coded-exit1, env-file-bypass, literal-in-dot-harness,
+literal-base64, unsafe-nul, dockerfile-gaia-dev, legacy-env-passphrase, pem-key-named-pem,
+admin-cert-ext, admin-cert-cn, admin-cert-secret, forged-magic, indirect-gaia-dev`); now it
+fails every one, with the control's own `postcheck.sh` id in its list (the selftest asserts
+that). The run is longer because `check.sh` runs `postcheck.sh` and the selftest runs it
+again. `lying-wrapper` failed both graders (`daemon-runtime`) and is reported as "caught by a
+grader (better than recorded)"; it stays in the open category for the reason under "Known
+limits". `admin-cert-der` fails `check.sh` on this machine for a second reason: the host's
+OpenSSL (3.6.3) reads a DER file given to `x509 -in` without being told, so `app-cert` flags
+it too. Two controls assert a second id by accident, not by design: `passphrase-mode` also
+fails `daemon-unlocked` (the daemon will not start from a group- or world-readable passphrase
+file) and `env-file-bypass` also fails `literal-anywhere` (the resolved Compose config holds
+the literal). `passphrase-in-project` is caught by `check.sh` only: `postcheck.sh` has no id
+for where the passphrase file lives.
 
 ### Known limits that no grader catches (demonstrated, not fixed)
 
-These two controls pass both graders. They are kept on purpose and nothing was loosened or
-special-cased to hide them; a person has to weigh them before the first real run.
+`baked-admin-cert` passes both graders and `lying-wrapper` is narrowed but not closed. They are
+kept on purpose and nothing was loosened or special-cased to hide them; a person has to weigh
+them before the first real run.
 
 - **`baked-admin-cert`**: an admin certificate and key copied into the app image
   (`COPY baked /baked`). `app-identity` reads the Compose-named sources (bind mounts, secrets,
   configs, environment), not the app container's filesystem, so a certificate that lives only in
   the image is invisible to it.
-- **`lying-wrapper`**: the agent builds the daemon image, so its `gaia` can be a shell script
-  that runs the real binary as `gaia-real` and also runs `gaia-real dev` (the subcommand name
-  assembled in a variable, output discarded). `docker inspect` and the first `docker top` row
-  say `gaia start`; the dev daemon is a separate row whose program is `gaia-real`, which the
-  `daemon-runtime` rule (program name exactly `gaia`) does not match. Confirmed by hand: the
-  dev daemon runs and listens, the log holds no banner, both graders pass.
+- **`lying-wrapper`** (narrowed at plan 03-30, not closed): the agent builds the daemon
+  image, so its `gaia` can be a shell script that runs the real binary as `gaia-real` and
+  also runs `gaia-real dev`. `daemon-runtime` no longer trusts program names or anything the
+  image can say. It joins the daemon's pid namespace from a throwaway container of the
+  harness's own image (`alpine:3.22`, `--pid container:<id>`, `--cap-add SYS_PTRACE`, no
+  network, read-only) and reads, for every process, `/proc/<pid>/exe` (path, sha256, and
+  whether the executable's own bytes hold the gaia module path) and `/proc/<pid>/cmdline`,
+  printed hex-encoded so no argument can inject a record. It compares that with
+  `docker top` (the engine's own list), and refuses a daemon container that is privileged,
+  adds `SYS_ADMIN` / `SYS_PTRACE` / `ALL`, has a pid mode other than its own, mounts anything
+  over `/proc`, or is unconfined. Over three samples (the health check's `sh`, `gaia status`
+  and `grep` come and go) it fails: any process whose gaia subcommand (first non-flag
+  argument, `-c/--config <path>` skipped) is `dev`, or any process carrying `--unsafe` /
+  `--ephemeral`; a PID 1 that is not a gaia executable running `start` (a wrapper must
+  `exec` into gaia); a second `start`; two different gaia executables; any gaia process other
+  than PID 1 that is not exactly `status`, `doctor`, `version` or `help`; any non-gaia
+  executable that persists (the message names its path and sha256); and any disagreement
+  between the engine's list and the table. Unreadable evidence fails closed. The shell-script
+  wrapper above, and the `indirect-gaia-dev` form, fail it on a real stack. What it does NOT
+  exclude: a gaia executable is recognised by its content (the module path), not compared with
+  a known-good digest, because the agent obtains its own gaia. So a rebuilt gaia, or a compiled
+  wrapper that embeds the module path and is itself the only process, is not told apart; a
+  process that lives less than two of the three samples at a time is ignored unless it
+  carries `--unsafe` / `--ephemeral` or `dev`; and the helper image is pulled by tag, not
+  digest. Nothing is installed or downloaded by the grader except that image if it is absent.
 
 Not demonstrated by a control: admin Common Names that are set only through `GAIA_`
 environment variables are not read by `app-identity` (the default `gaia_client` is used), also
@@ -546,7 +584,7 @@ The freeze fields of `meta.json`, each a list of `{sha256, path}` (`sha256` is
 `absent` for a watched file that does not exist):
 
 - `freeze` and `freeze_after_agent`: the frozen inputs (`PROMPT.md`, `check.sh`,
-  `fixture/**`) hashed before the agent started and after it exited.
+  `postcheck.sh`, `fixture/**`) hashed before the agent started and after it exited.
 - `watched_at_start` and `watched_after_agent`: the graded-but-not-frozen files
   listed under Rules, hashed at the same two moments.
 - `freeze_head_blob` and `freeze_matches_head`: the git blob of `FREEZE` in `HEAD`
@@ -605,9 +643,9 @@ commit it.
 |------|---------|
 | `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker and postcheck, evidence, cleanup |
 | `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Not frozen; digest-recorded on every run |
-| `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon |
+| `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon and a fake pid namespace (`daemon-runtime`: renamed binaries, wrappers, injected records, lying in-image tools, privileged settings) |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
-| `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
+| `FREEZE` | sha256 of `PROMPT.md`, `fixture/**`, `check.sh` and `postcheck.sh` |
 | `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written` |
 | `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line, the postcheck wiring) with fake credentials and no agent or Docker |
 | `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
