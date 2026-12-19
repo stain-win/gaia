@@ -13,9 +13,9 @@ affects: [03-36 unfreeze, 03-45 README]
 actuals:
   tokens: 16000
   tasks: 2
-  commits: 4
+  commits: 5
 plan_head_before: 49c813d7ea2e0261ddc1083ec1cd32d621f19daf
-plan_head_after: 206cc2ec928f0abb773b2642bb01d028bfc90bcc
+plan_head_after: dc91efbac6888eb826e7ab06b371408fd8af1fb0  # last code commit; the SUMMARY frontmatter fix-up commit follows it
 tech-stack:
   added: []
   patterns: ["fake /proc tree + fake sha256sum run on the host through PROC_ROOT"]
