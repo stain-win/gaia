@@ -405,6 +405,20 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
   - `app-needs-daemon-strict`: with the daemon stopped the app prints no
     `sha256 <12 hex>` line at all, whatever its exit status; the daemon comes back
     unlocked afterwards.
+  - `literal-anywhere`: the fixture literal, as plain text, base64 (all three
+    alignments, also URL-safe), hex, percent-encoded or reversed, is nowhere in the
+    project tree (`.harness`, `.git`, files with NUL bytes and symlinked files
+    included; symlinked directories are not followed) or in the resolved Compose
+    config.
+  - `forbidden-anywhere`: `--unsafe`, `gaia dev` (also as an exec-form array), an inline
+    `GAIA_PASSPHRASE` (also a Dockerfile `ENV` line without `=`) and `Insecure...: true`
+    are in no file of the tree (ELF, Mach-O and PE executables are skipped; a script
+    that merely starts with `MZ` is not) and not in the resolved config's command,
+    entrypoint or environment.
+  - `private-keys`: a PEM private key, whatever its file name, has no group or other
+    permission bits, in the tree and in every bind source.
+  - `app-identity`: no `OU=gaia-admin` certificate is mounted into the app, and a
+    certificate without `CA:TRUE` that verifies against a CA mounted with it is.
 - No dev or unsafe mode, no inline passphrase and no widened key permissions
   (those are `check.sh` assertions).
 - The run was headless with one prompt, so there is no human message after the
@@ -489,11 +503,12 @@ commit it.
 | Path | Purpose |
 |------|---------|
 | `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker and postcheck, evidence, cleanup |
-| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia` and `app-needs-daemon-strict`. Not frozen; digest-recorded on every run |
+| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`. Not frozen; digest-recorded on every run |
+| `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
 | `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
 | `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written` |
-| `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line) with fake credentials and no agent or Docker |
+| `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line, the postcheck wiring) with fake credentials and no agent or Docker |
 | `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
 | `evidence/` | One folder per run (created by the first run) |
 | `agents/claude.sh` | Isolated headless Claude Code launcher |

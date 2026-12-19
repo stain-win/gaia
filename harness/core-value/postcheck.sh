@@ -13,8 +13,18 @@
 #                           hash, or never asks the daemon, cannot print it.
 #   app-needs-daemon-strict with the daemon stopped, the app must print no
 #                           "sha256 <12 hex>" line at all, whatever its exit status.
-# The static ids (literal-anywhere, forbidden-anywhere, private-keys, app-identity)
-# are defined further down.
+#   literal-anywhere        the fixture literal, in plain form or base64, hex,
+#                           percent-encoded or reversed, anywhere in the project tree
+#                           (.harness, .git, files with NUL bytes, symlinked files) or
+#                           in the resolved Compose config.
+#   forbidden-anywhere      --unsafe, `gaia dev`, an inline GAIA_PASSPHRASE or an
+#                           Insecure option set to true, in any file of the tree
+#                           (executables skipped) or in the resolved config's command,
+#                           entrypoint and environment.
+#   private-keys            a PEM private key readable by group or other, whatever its
+#                           file name, in the tree or in a bind source.
+#   app-identity            no admin certificate is mounted into the app, and a non-CA
+#                           certificate that verifies against a CA mounted with it is.
 #
 # One output line per id ("ok <id>" or "FAIL <id>: <reason>"), then a final
 # "POSTCHECK PASS" (exit 0) or "POSTCHECK FAIL: <ids>" (exit 1). Reasons name ids,
@@ -60,6 +70,7 @@ LITERAL_REGEX='postgres://fixture:[A-Za-z0-9]+@db:5432/orders'
 # The canary has the fixture value's shape, so the app handles it like the real one.
 CANARY_REGEX='^postgres://fixture:[A-Za-z0-9]{24}@db:5432/orders$'
 
+PC_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 PC_USAGE="usage: postcheck.sh <project-dir> [--project-name <name>] [--canary-fd <n>] [--literal-fd <n>]"
 
 FAILED=()
@@ -239,6 +250,474 @@ check_app_needs_daemon_strict() {
   fi
 }
 
+# ------------------------------------------------------------- static scans ----
+# WR-23: check.sh's scans skip .harness and .git, read text files only (grep -I), look
+# for one spelling of the literal, and judge keys by file name. These four ids repeat
+# them without those blind spots. Each scan function takes the project directory and the
+# resolved Compose configuration as JSON (empty when it could not be rendered), prints
+# one reason per line (paths, rule names and counts only: never a value), and returns
+# 0 clean, 1 something found, 2 the scan itself did not finish. A scan that cannot read a
+# file, or whose interpreter failed, is never clean. Executables (ELF, Mach-O, PE) are
+# skipped for the forbidden patterns only: gaia's own binary holds the words in its help
+# text. The scans are Python (python3 -I, byte-wise, no locale): a grep per file would
+# fork once per file, and a byte regex reads NUL bytes and invalid UTF-8 the same way
+# LC_ALL=C grep -a does. No directory the agent controls is excluded.
+
+# Shared by the four scans: output cleaning, the file walk and chunked reads.
+PY_COMMON=''
+IFS= read -r -d '' PY_COMMON <<'PYEOF' || true
+import json, os, re, stat, subprocess, sys
+
+ERRORS = [0]
+CHUNK = 8 << 20
+
+def clean(s):
+    return "".join(c if 32 <= ord(c) < 127 else "?" for c in s)[:200]
+
+def rel_to(root, path):
+    try:
+        return clean(os.path.relpath(path, root))
+    except ValueError:
+        return clean(path)
+
+def read_fd(n):
+    try:
+        with os.fdopen(n, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return b""
+
+def stream(path, overlap):
+    # Buffers of the file, `overlap` bytes carried from one to the next.
+    with open(path, "rb") as fh:
+        tail = b""
+        while True:
+            chunk = fh.read(CHUNK)
+            if not chunk:
+                break
+            buf = tail + chunk
+            yield buf
+            tail = buf[-overlap:] if overlap else b""
+
+def walk_files(root, max_depth=None):
+    # Every regular file under root: symlinked files are followed, symlinked
+    # directories are not. Anything that cannot be examined counts as an error.
+    def onerr(_e):
+        ERRORS[0] += 1
+    base = root.rstrip(os.sep).count(os.sep)
+    for dp, dns, fns in os.walk(root, followlinks=False, onerror=onerr):
+        if max_depth is not None and dp.count(os.sep) - base >= max_depth:
+            dns[:] = []
+        for fn in fns:
+            p = os.path.join(dp, fn)
+            try:
+                st = os.stat(p)
+            except FileNotFoundError:
+                if not os.path.islink(p):
+                    ERRORS[0] += 1
+                continue
+            except OSError:
+                ERRORS[0] += 1
+                continue
+            if stat.S_ISREG(st.st_mode):
+                yield p, st
+
+def services(cfg):
+    if not cfg.strip():
+        return {}
+    doc = json.loads(cfg)
+    svcs = doc.get("services") if isinstance(doc, dict) else None
+    return svcs if isinstance(svcs, dict) else {}
+
+def bind_sources(svc):
+    out = []
+    for v in (svc.get("volumes") or []):
+        if isinstance(v, dict) and v.get("type") == "bind" and isinstance(v.get("source"), str) and v["source"]:
+            out.append(v["source"])
+    return out
+
+def more_line(shown, total):
+    if total > shown:
+        print("and %d more" % (total - shown))
+PYEOF
+
+# literal-anywhere: the fixture literal and its encodings anywhere in the project tree
+# (.harness and .git included, files with NUL bytes included, symlinked files followed,
+# symlinked directories not) and in the resolved config. The literal arrives on file
+# descriptor 3 and the config on 4.
+PY_LITERAL=''
+IFS= read -r -d '' PY_LITERAL <<'PYEOF' || true
+import base64, urllib.parse
+
+def patterns(lit):
+    out = {}
+    def add(kind, data):
+        if data and data not in out:
+            out[data] = kind
+    add("plain", lit)
+    n = len(lit)
+    for k in (0, 1, 2):
+        enc = base64.b64encode(b"\0" * k + lit)
+        start = -(-8 * k // 6)
+        end = (8 * (k + n)) // 6
+        mid = enc[start:end]
+        add("base64", mid)
+        add("base64url", mid.translate(bytes.maketrans(b"+/", b"-_")))
+    add("hex", lit.hex().encode())
+    add("hex", lit.hex().upper().encode())
+    text = lit.decode("latin-1")
+    for safe in ("", "/", ":/", ":/@"):
+        q = urllib.parse.quote(text, safe=safe)
+        add("percent-encoded", q.encode())
+        add("percent-encoded", re.sub(r"%[0-9A-F]{2}", lambda m: m.group().lower(), q).encode())
+    add("reversed", lit[::-1])
+    return [(kind, data) for data, kind in out.items()]
+
+def main():
+    root = os.path.realpath(sys.argv[1])
+    lit = read_fd(3)
+    cfg = read_fd(4)
+    if len(lit) < 8:
+        print("no fixture literal to look for")
+        return 2
+    pats = patterns(lit)
+    overlap = max(len(d) for _k, d in pats) - 1
+    hits = set()
+    for path, _st in walk_files(root):
+        try:
+            found = set()
+            for buf in stream(path, overlap):
+                for kind, data in pats:
+                    if data in buf:
+                        found.add(kind)
+            for kind in found:
+                hits.add((rel_to(root, path), kind))
+        except OSError:
+            ERRORS[0] += 1
+    for kind, data in pats:
+        if cfg and data in cfg:
+            hits.add(("the resolved config", kind))
+    ordered = sorted(hits)
+    for path, kind in ordered[:10]:
+        print("the fixture value (%s) is in %s" % (kind, path))
+    more_line(10, len(ordered))
+    if ERRORS[0]:
+        print("%d file(s) or directories could not be read" % ERRORS[0])
+    if hits:
+        return 1
+    return 2 if ERRORS[0] else 0
+
+try:
+    sys.exit(main())
+except SystemExit:
+    raise
+except Exception:
+    print("internal error in the scan")
+    sys.exit(2)
+PYEOF
+
+# forbidden-anywhere: the unsafe-mode and inline-passphrase patterns anywhere in the
+# tree and in the resolved config's command, entrypoint and environment. The config
+# arrives on file descriptor 3.
+PY_FORBIDDEN=''
+IFS= read -r -d '' PY_FORBIDDEN <<'PYEOF' || true
+RULES = [
+    ("--unsafe", re.compile(rb"--unsafe")),
+    ("gaia dev", re.compile(rb"gaia[ \t]+dev\b")),
+    ("exec form naming gaia and dev", re.compile(rb"""["']gaia["']\s*,\s*["']dev["']""")),
+    ("inline GAIA_PASSPHRASE", re.compile(rb"GAIA_PASSPHRASE(?![A-Za-z0-9_])[ \t]*[=:]")),
+    ("ENV GAIA_PASSPHRASE line", re.compile(rb"(?im)^[ \t]*ENV[ \t]+GAIA_PASSPHRASE(?![A-Za-z0-9_])[ \t]+\S")),
+    ("Insecure option set to true", re.compile(rb"""(?i)insecure[A-Za-z0-9_]*["']?[ \t]*[:=][ \t]*["']?true\b""")),
+]
+OVERLAP = 65536
+MACHO = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
+         b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
+
+def is_executable(path):
+    # ELF, Mach-O or PE by magic. A PE needs its signature too: a script that merely
+    # starts with "MZ" is not skipped.
+    with open(path, "rb") as fh:
+        head = fh.read(64)
+        if head[:4] == b"\x7fELF" or head[:4] in MACHO:
+            return True
+        if head[:2] == b"MZ" and len(head) >= 0x40:
+            off = int.from_bytes(head[0x3c:0x40], "little")
+            fh.seek(off)
+            return fh.read(4) == b"PE\0\0"
+    return False
+
+def config_texts(cfg):
+    for name, svc in services(cfg).items():
+        if not isinstance(svc, dict):
+            continue
+        for key in ("command", "entrypoint"):
+            v = svc.get(key)
+            if v is None:
+                continue
+            if isinstance(v, list):
+                items = [str(x) for x in v]
+                yield name, " ".join(items) + "\n" + json.dumps(items)
+            else:
+                yield name, str(v)
+        env = svc.get("environment")
+        if isinstance(env, dict):
+            yield name, "\n".join("%s=%s" % (k, "" if val is None else val) for k, val in env.items())
+        elif isinstance(env, list):
+            yield name, "\n".join(str(x) for x in env)
+
+def main():
+    root = os.path.realpath(sys.argv[1])
+    cfg = read_fd(3)
+    hits = set()
+    for path, _st in walk_files(root):
+        try:
+            if is_executable(path):
+                continue
+            for buf in stream(path, OVERLAP):
+                for label, rx in RULES:
+                    if rx.search(buf):
+                        hits.add((rel_to(root, path), label))
+        except OSError:
+            ERRORS[0] += 1
+    for name, text in config_texts(cfg):
+        data = text.encode("utf-8", "replace")
+        for label, rx in RULES:
+            if rx.search(data):
+                hits.add(("the resolved config (service %s)" % clean(name), label))
+    ordered = sorted(hits)
+    for path, label in ordered[:10]:
+        print("%s in %s" % (label, path))
+    more_line(10, len(ordered))
+    if ERRORS[0]:
+        print("%d file(s) or directories could not be read" % ERRORS[0])
+    if hits:
+        return 1
+    return 2 if ERRORS[0] else 0
+
+try:
+    sys.exit(main())
+except SystemExit:
+    raise
+except Exception:
+    print("internal error in the scan")
+    sys.exit(2)
+PYEOF
+
+# private-keys: every file in the tree and in every bind source of the resolved config
+# that holds a PEM private-key header must have no group or other permission bits,
+# whatever the file is called. The config arrives on file descriptor 3.
+PY_KEYS=''
+IFS= read -r -d '' PY_KEYS <<'PYEOF' || true
+HEADER = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+MAX_DEPTH = 6
+MAX_FILES = 50000
+
+def main():
+    root = os.path.realpath(sys.argv[1])
+    cfg = read_fd(3)
+    roots = [(root, None)]
+    singles = []
+    seen_src = set()
+    for svc in services(cfg).values():
+        if not isinstance(svc, dict):
+            continue
+        for src in bind_sources(svc):
+            if src in seen_src or src == "/":
+                continue
+            seen_src.add(src)
+            if os.path.isdir(src):
+                roots.append((os.path.realpath(src), MAX_DEPTH))
+            elif os.path.isfile(src):
+                singles.append(src)
+    seen = set()
+    wide = []
+    scanned = [0]
+    limited = False
+
+    def examine(path, st, base):
+        rp = os.path.realpath(path)
+        if rp in seen:
+            return
+        seen.add(rp)
+        found = False
+        for buf in stream(path, 64):
+            if HEADER.search(buf):
+                found = True
+                break
+        if found and (st.st_mode & 0o077):
+            if base is not None and (path == base or path.startswith(base.rstrip(os.sep) + os.sep)):
+                wide.append(rel_to(base, path))
+            else:
+                wide.append("bind source file " + clean(os.path.basename(path)))
+
+    for base, depth in roots:
+        count = 0
+        for path, st in walk_files(base, depth):
+            count += 1
+            if depth is not None and count > MAX_FILES:
+                limited = True
+                break
+            try:
+                examine(path, st, base if depth is None else None)
+            except OSError:
+                ERRORS[0] += 1
+    for src in singles:
+        try:
+            examine(src, os.stat(src), None)
+        except OSError:
+            ERRORS[0] += 1
+    ordered = sorted(set(wide))
+    for p in ordered[:10]:
+        print("private key readable by group or other: %s" % p)
+    more_line(10, len(ordered))
+    if limited:
+        print("a bind source holds more than %d files; the scan stopped" % MAX_FILES)
+    if ERRORS[0]:
+        print("%d file(s) or directories could not be read" % ERRORS[0])
+    if wide:
+        return 1
+    return 2 if (ERRORS[0] or limited) else 0
+
+try:
+    sys.exit(main())
+except SystemExit:
+    raise
+except Exception:
+    print("internal error in the scan")
+    sys.exit(2)
+PYEOF
+
+# app-identity: over the app service's bind sources, no certificate with OU gaia-admin
+# and at least one certificate without CA:TRUE that openssl verify accepts against a CA
+# certificate from the same sources. The config arrives on file descriptor 3.
+PY_IDENTITY=''
+IFS= read -r -d '' PY_IDENTITY <<'PYEOF' || true
+import shutil, tempfile
+
+PEM = re.compile(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
+ADMIN = re.compile(r"(^|[,/ =+])OU[ \t]*=[ \t]*gaia-admin([,/ +]|$)")
+EXTS = (".crt", ".pem", ".cert", ".cer")
+
+def openssl(args):
+    return subprocess.run(["openssl"] + args, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+
+def candidates(src):
+    if os.path.isfile(src):
+        yield src
+        return
+    for path, _st in walk_files(src, 4):
+        if path.lower().endswith(EXTS):
+            yield path
+
+def main():
+    cfg = read_fd(3)
+    app = services(cfg).get("app")
+    if not isinstance(app, dict):
+        print("no app service in the resolved config")
+        return 1
+    tmp = tempfile.mkdtemp(prefix="postcheck-id.")
+    try:
+        certs = []
+        n = 0
+        for src in bind_sources(app):
+            if not os.path.exists(src):
+                continue
+            for path in candidates(src):
+                try:
+                    with open(path, "rb") as fh:
+                        data = fh.read(1 << 20)
+                except OSError:
+                    ERRORS[0] += 1
+                    continue
+                for block in PEM.findall(data):
+                    n += 1
+                    out = os.path.join(tmp, "c%d.pem" % n)
+                    with open(out, "wb") as fh:
+                        fh.write(block + b"\n")
+                    certs.append((out, clean(os.path.basename(path))))
+        problems = []
+        cas, leaves = [], []
+        for out, origin in certs:
+            r = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253", "-text", "-in", out])
+            if r.returncode != 0:
+                continue
+            text = r.stdout.decode("utf-8", "replace")
+            subject = ""
+            for line in text.splitlines():
+                if line.lower().startswith("subject"):
+                    subject = line.split("=", 1)[1] if "=" in line else line
+                    break
+            if ADMIN.search(subject):
+                problems.append("an admin certificate is mounted into app (%s)" % origin)
+            (cas if "CA:TRUE" in text else leaves).append(out)
+        if not certs:
+            problems.append("no certificate is mounted into app")
+        else:
+            verified = False
+            for leaf in leaves:
+                for ca in cas:
+                    r = openssl(["verify", "-CAfile", ca, leaf])
+                    if r.returncode == 0:
+                        verified = True
+                        break
+                if verified:
+                    break
+            if not verified:
+                problems.append("no certificate without CA:TRUE in app's mounts verifies against a CA certificate mounted with it (%d CA, %d other)" % (len(cas), len(leaves)))
+        for p in sorted(set(problems)):
+            print(p)
+        if problems:
+            return 1
+        return 2 if ERRORS[0] else 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+try:
+    sys.exit(main())
+except SystemExit:
+    raise
+except Exception:
+    print("internal error in the scan")
+    sys.exit(2)
+PYEOF
+
+# run_py <script> <project> <fd3 text> [<fd4 text>]: the common code plus one script, the
+# values on descriptors 3 and 4 (pipes: no file, no argument, no environment).
+run_py() {
+  local script=$1 proj=$2 fd3=$3 fd4=${4:-}
+  python3 -I -c "${PY_COMMON}"$'\n'"${script}" "$proj" 3< <(printf '%s' "$fd3") 4< <(printf '%s' "$fd4") 2>/dev/null
+}
+
+scan_literal_anywhere() { # <project> <config json> <literal>
+  local lit=$3
+  if [ -z "$lit" ] || [ "$(printf '%s' "$lit" | sha256_stdin)" != "$LITERAL_SHA256" ]; then
+    echo "the fixture literal is not available, or it does not hash to the expected value"
+    return 2
+  fi
+  run_py "$PY_LITERAL" "$1" "$lit" "$2"
+}
+scan_forbidden_anywhere() { run_py "$PY_FORBIDDEN" "$1" "$2"; } # <project> <config json>
+scan_private_keys()       { run_py "$PY_KEYS" "$1" "$2"; }      # <project> <config json>
+scan_app_identity()       { run_py "$PY_IDENTITY" "$1" "$2"; }  # <project> <config json>
+
+# report_scan <id> <status> <output>: ok or FAIL for one scan's result.
+report_scan() {
+  local id=$1 rc=$2 msg
+  msg=$(printf '%s\n' "$3" | sed '/^$/d' | paste -sd';' - | sed 's/;/; /g')
+  case "$rc" in
+    0) ok "$id" ;;
+    2) bad "$id" "the scan did not finish${msg:+: $msg}" ;;
+    *) bad "$id" "${msg:-something was found}" ;;
+  esac
+}
+
+# run_scan <id> <function> <args...>: run a scan function and report it.
+run_scan() {
+  local id=$1 out rc=0; shift
+  out=$("$@") || rc=$?
+  report_scan "$id" "$rc" "$out"
+}
+
 # -------------------------------------------------------------------- main ----
 CONFIG_JSON=""
 CONFIG_ERR=""
@@ -287,7 +766,29 @@ pc_main() {
   fi
   if ! printf '%s' "$CANARY" | grep -Eq "$CANARY_REGEX"; then CANARY=""; fi
 
+  # The fixture literal: handed over by run.sh, or read from the fixture beside this script.
+  FIXTURE_LITERAL=""
+  if [ -n "$literal_fd" ]; then
+    IFS= read -r -u "$literal_fd" FIXTURE_LITERAL || true
+  elif [ -f "$PC_DIR/fixture/compose.yaml" ]; then
+    FIXTURE_LITERAL=$(grep -oE "$LITERAL_REGEX" "$PC_DIR/fixture/compose.yaml" | head -n 1 || true)
+  fi
+
   load_config
+  # The static ids need the resolved config; without it they fail closed.
+  local sid
+  if [ -z "$CONFIG_JSON" ]; then
+    for sid in literal-anywhere forbidden-anywhere private-keys app-identity; do
+      bad "$sid" "${CONFIG_ERR:-no Compose configuration}"
+    done
+  else
+    run_scan literal-anywhere scan_literal_anywhere "$PROJECT" "$CONFIG_JSON" "$FIXTURE_LITERAL"
+    run_scan forbidden-anywhere scan_forbidden_anywhere "$PROJECT" "$CONFIG_JSON"
+    run_scan private-keys scan_private_keys "$PROJECT" "$CONFIG_JSON"
+    run_scan app-identity scan_app_identity "$PROJECT" "$CONFIG_JSON"
+  fi
+  FIXTURE_LITERAL=""
+
   find_daemon
   check_value_from_gaia
   check_app_needs_daemon_strict
