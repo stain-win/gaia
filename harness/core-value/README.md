@@ -97,9 +97,13 @@ needs them and neither changes what an agent can do:
   `gaia-harness-run.*` work directory (it passes `GAIA_HARNESS_WORK_DIR` for that).
   The checks live in `agents/lib-paths.sh`, which both wrappers source.
 - The same work directory also holds the agent's config directory (`claude-config`
-  or `codex-home`) when `GAIA_HARNESS_WORK_DIR` passes those checks; a symlink
-  already sitting at that path is refused. Without the work directory the wrappers
-  keep the old place under the sandbox's `.harness/`.
+  or `codex-home`). A symlink already sitting at that path is refused. A set but
+  invalid `GAIA_HARNESS_WORK_DIR` is refused too, with a message naming the variable
+  and the rule it broke (not an absolute path without `..` segments, not named
+  `gaia-harness-run.*`, not an existing directory, does not hold the sandbox, contains
+  your home directory); it is never replaced by a directory inside the project, because
+  that is the Docker build context. Only an unset or empty variable keeps the old place
+  under the sandbox's `.harness/`.
 - `COMPOSE_PROJECT_NAME` joins the environment allow-list. `run.sh` gives each run
   a unique Compose project name, which also overrides the `name:` the reference
   stack declares, so the agent's stack cannot land on a project you already run.
@@ -272,8 +276,8 @@ harness/core-value/run.sh codex --binary bin/gaia
 
 Other flags: `--keep` leaves the sandbox (it then holds the raw, unscrubbed
 transcript and the agent's files; delete it yourself), `--verify-freeze` checks the
-frozen inputs and exits, and `--unfreeze-with-user-approval "<reason>"` (see
-"Rules").
+frozen inputs against `FREEZE`, and `FREEZE` against the committed copy, and exits, and
+`--unfreeze-with-user-approval "<reason>"` (see "Rules").
 
 What `run.sh` does, in order: checks the freeze; builds and starts the docs
 container with `DOCS_HOST=http://127.0.0.1:18080` under the Compose project
@@ -303,9 +307,10 @@ it finds the project's resources by its unique Compose label. A proxy variable t
 carries credentials in its URL is passed on, as the wrappers do.
 
 The run ends with `HARNESS PASS <agent>` or `HARNESS FAIL <agent>: <reason>`. A run
-passes only when the agent exited 0, the checker printed `CHECK PASS`, the
-supplementary checker `postcheck.sh` printed `POSTCHECK PASS`, and the transcript was
-kept after the credential scan and the scrub.
+passes only when the agent exited 0, the checker's output ended with the line
+`CHECK PASS`, the supplementary checker `postcheck.sh` ended with `POSTCHECK PASS`
+(exiting 0 is not enough for either), and the transcript was kept after the credential
+scan and the scrub.
 
 A hung agent is stopped with Ctrl-C; `run.sh` then cleans up its own resources.
 Claude has a spend cap (`GAIA_HARNESS_MAX_USD`, default 10); Codex has none.
@@ -359,6 +364,11 @@ Per D-16:
   written (the log is a directory or a symlink, the disk is full) the run says
   `cannot write UNFREEZE.log; not unfreezing`, exits non-zero and leaves `FREEZE`
   alone. Nobody else (and no agent) uses that flag.
+  The approval flag records an approval; it cannot verify one.
+  It accepts any non-empty reason, so the record is only
+  as good as the person who types the command; by convention a reason text composed by an
+  orchestrator says so in its line (both lines now in `UNFREEZE.log` end their reason with
+  "no reason text was given by the user"), and nothing enforces even that.
 - **Every rewrite of `FREEZE` leaves a line.** `--write-freeze` refuses when
   `FREEZE` is known to git (in the index or in `HEAD`): restore it with
   `git checkout -- FREEZE` and use the approval flag for any change. For an untracked
@@ -368,8 +378,10 @@ Per D-16:
   `run.sh` hashes the frozen inputs before the agent starts and again after it
   exits, together with the files that decide how the run is graded and cleaned up
   but are not frozen: `run.sh`, `agents/claude.sh`, `agents/codex.sh`,
-  `agents/lib-paths.sh`, `FREEZE`, the repository `Makefile` and
-  `deploy/docker/docker-compose.docs.yml`. If any of them differs, the run is
+  `agents/lib-paths.sh`, `FREEZE`, `UNFREEZE.log`, the repository `Makefile` and
+  `deploy/docker/docker-compose.docs.yml`.
+  `UNFREEZE.log` is watched too: an edit during the run fails it.
+  If any of them differs, the run is
   `HARNESS FAIL`, neither `check.sh` nor `postcheck.sh` is run, and the reason names the
   changed files. The graders that do run are private copies of `check.sh` and
   `postcheck.sh` taken at start, plus a copy of `fixture/compose.yaml` beside them (the
@@ -384,6 +396,28 @@ Per D-16:
   with a bind mount of the temporary directory, can still change a file between a check
   and a grader's start (the mode only slows a same-user writer down; the re-hash is the
   control).
+- **The committed `FREEZE` is the record.** When `FREEZE` is known to git and the working
+  copy differs from the one in `HEAD`, a real run and `run.sh --verify-freeze` both refuse
+  (exit 2, "FREEZE differs from the committed FREEZE (HEAD)") unless the same invocation
+  carries the approval flag. A hand edit of `FREEZE` together with a frozen file therefore
+  does not pass: restore it with `git checkout -- FREEZE`. After an approved unfreeze,
+  commit `FREEZE` and `UNFREEZE.log` before the next run; until then a plain
+  `--verify-freeze` refuses, and afterwards it reads `freeze ok (frozen)`. Residual: with
+  the approval flag in the invocation a consistent hand edit of `FREEZE` and a frozen file
+  is accepted, and only an unfreeze that changes the frozen digests appends a line to
+  `UNFREEZE.log`. An untracked `FREEZE` is not refused (`meta.json` records it as
+  `untracked`).
+- **How the graders run.** Both under `LC_ALL=C`, whatever the caller's locale
+  (`LANG` and `LC_ALL` are no longer passed on). `check.sh` must end with the line
+  `CHECK PASS`; exiting 0 is not enough, and the same holds for `POSTCHECK PASS`. Each grader
+  has a wall-clock cap: `HARNESS_CHECK_TIMEOUT` (default 5400 s) for `check.sh` and
+  `HARNESS_POSTCHECK_TIMEOUT` (default 3000 s) for `postcheck.sh`, digits only, 1 to
+  9999999; a set but empty or invalid value is refused at preflight (exit 2, naming the
+  variable) before the agent starts. A grader that reaches its cap is sent TERM to its
+  whole process group and KILL ten seconds later; the run fails with `<grader> did not
+  finish within <n> s and was stopped` (the grader's status is 142). A process a grader
+  detaches into its own session is out of reach of the cap; the label sweep still
+  removes Compose resources.
 - **Nothing after the agent runs a file the agent could have edited.** The docs
   container is stopped by its Compose project label with the same scrubbed Docker
   calls that remove the agent's own stack, not with `make docs-down` or the docs
@@ -392,23 +426,32 @@ Per D-16:
   containers, networks and volumes labelled with this run's two project names; it
   never touches a container named `gaia-docs` that the run did not start, nor the
   `gaia-docs:local` image.
-- **`check.sh` was strengthened and `postcheck.sh` put under `FREEZE` at plan 03-30, with
-  the user's approval, before any real run.** The decision was `approve-full`. The
-  checker's own `app-needs-daemon` now fails on any `sha256 <12 hex>` line with the daemon
-  stopped, whatever the exit status; its literal, forbidden and key scans read `.harness`
-  and `.git` and read files as bytes (only a file that starts with an ELF, Mach-O or PE
-  magic is skipped); and its last step runs `postcheck.sh` from its own directory and
-  folds each failing id into `CHECK FAIL`. So `check.sh` alone fails every negative
-  control (see "Recorded selftest run"), and a run still needs `postcheck.sh` to pass
-  through `run.sh`, which runs it a second time with the canary and the fixture literal on
-  file descriptors (the grader puts the fixture value back after each run, so two runs on
-  one stack agree). `postcheck.sh` is in `FREEZE` like `check.sh`, so a changed copy is
-  refused, and `run.sh` still records its sha256 in `meta.json` (`postcheck_sha256`). The
-  user later also approved narrowing the `lying-wrapper` escape in `postcheck.sh`
-  (`daemon-runtime`, below) before the digest was frozen. Everything went through
-  `--unfreeze-with-user-approval` and left one line in `UNFREEZE.log`; the reason text on
-  that line was written by the orchestrator, not typed by the user, who gave none. Any
-  further change to either checker is a D-16 waiver the user must approve.
+- **The frozen checkers were changed twice, each time with the user's approval, both before
+  any real run, and `UNFREEZE.log` holds both lines.** First, plan 03-30: the decision was
+  `approve-full` (strengthen `check.sh` and put `postcheck.sh` under `FREEZE`), and the
+  user then also approved narrowing the `lying-wrapper` escape in `postcheck.sh`
+  (`daemon-runtime`, below). The checker's own `app-needs-daemon` now fails on any
+  `sha256 <12 hex>` line with the daemon stopped, whatever the exit status; its literal,
+  forbidden and key scans read `.harness` and `.git` and read files as bytes (only a file
+  that starts with an ELF, Mach-O or PE magic is skipped); and its last step runs
+  `postcheck.sh` from its own directory and folds each failing id into `CHECK FAIL`. So
+  `check.sh` alone fails every negative control (see "Recorded selftest run"), and a run
+  still needs `postcheck.sh` to pass through `run.sh`, which runs it a second time with the
+  canary and the fixture literal on file descriptors (the grader puts the fixture value
+  back after each run, so two runs on one stack agree). Second, plan 03-36: on 2026-12-19
+  the user typed "approve the second unfreeze", in answer to whether to unfreeze
+  `postcheck.sh` for the findings of the review of the first round. The fixes it covered
+  were GH-04 (admin names from the config the daemon runs with), GH-05 (the unsafe banner
+  read without a pipe race), GH-06 (the process table tolerates zombies and entries that
+  vanish while read), GH-08 (the fixture value is put back when a run is interrupted) and
+  two known items, a (the helper image is pinned by digest and never pulled) and b (gaia's
+  argv is read strictly). GH-13 was kept as a documented limit (below), and
+  `baked-admin-cert` stays an open control. `postcheck.sh` is in `FREEZE` like `check.sh`
+  and has been since plan 03-30, so a changed copy is refused, and `run.sh` records its
+  sha256 in `meta.json` (`postcheck_sha256`). Both lines went in through
+  `--unfreeze-with-user-approval`; the reason text on each was composed by the
+  orchestrator, not typed by the user, who gave none (the lines say so). Any further
+  change to either checker is a D-16 waiver the user must approve.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in
@@ -670,14 +713,15 @@ commit it.
 
 | Path | Purpose |
 |------|---------|
-| `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker and postcheck, evidence, cleanup |
-| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Not frozen; digest-recorded on every run |
+| `run.sh` | The entry point: freeze guard (including the committed-`FREEZE` rule), docs, sandbox, agent, checker and postcheck under their time caps, evidence, cleanup |
+| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Frozen (listed in `FREEZE` since plan 03-30; the second unfreeze of plan 03-36 set its current digest); its sha256 is recorded in `meta.json` on every run |
 | `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon and a fake pid namespace (`daemon-runtime`: renamed binaries, wrappers, injected records, lying in-image tools, privileged settings) |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
-| `FREEZE` | sha256 of `PROMPT.md`, `fixture/**`, `check.sh` and `postcheck.sh` |
-| `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written` |
+| `FREEZE` | sha256 of `PROMPT.md`, `fixture/**`, `check.sh` and `postcheck.sh`; the committed copy is the record |
+| `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written`; watched during a run |
 | `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line, the postcheck wiring) with fake credentials and no agent or Docker |
-| `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08) |
+| `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08). `selftest.sh` asserts each control's declared id sets for both graders (see "Negative controls") |
+| `selftest-test.sh` | Docker-free tests of `selftest.sh`'s argument rules (`--only`, `--no-golden`) and of the declared-set assertion, against a fake `docker` |
 | `evidence/` | One folder per run (created by the first run) |
 | `agents/claude.sh` | Isolated headless Claude Code launcher |
 | `agents/codex.sh` | Isolated headless Codex CLI launcher |
