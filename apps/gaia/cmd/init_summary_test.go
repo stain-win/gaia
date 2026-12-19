@@ -9,6 +9,33 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/config"
 )
 
+// gaiaCommandLines returns, for each line of text that names the gaia binary,
+// the command as printed: everything from `gaia ` to the end of the line.
+func gaiaCommandLines(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		if i := strings.Index(line, "gaia "); i >= 0 {
+			out = append(out, strings.TrimSpace(line[i:]))
+		}
+	}
+	return out
+}
+
+// containsLine reports whether lines holds want exactly.
+func containsLine(lines []string, want string) bool {
+	for _, l := range lines {
+		if l == want {
+			return true
+		}
+	}
+	return false
+}
+
+// runnableCreateServer is the one create-server line init may print: the
+// command needs a hostname, and localhost is the name init itself gives the
+// server certificate (GO-01).
+const runnableCreateServer = "gaia certs create-server localhost"
+
 // TestCertsSummaryLines pins the certificate block of the `gaia init` success
 // summary. It must tell the truth in every outcome: certificates generated
 // now, existing certificates reused, an existing CA without a server
@@ -56,7 +83,7 @@ func TestCertsSummaryLines(t *testing.T) {
 		{
 			name:        "ca only",
 			state:       certsStateCAOnly,
-			wantAll:     []string{"existing CA", dir, "gaia certs create-server"},
+			wantAll:     []string{"existing CA", dir, runnableCreateServer, "DNS name"},
 			wantAbsent:  []string{"Not generated", "Reused", "Generated", "gaia certs generate"},
 			wantSection: "Certificates",
 		},
@@ -81,6 +108,9 @@ func TestCertsSummaryLines(t *testing.T) {
 				if strings.Contains(joined, absent) {
 					t.Errorf("summary must not contain %q:\n%s", absent, joined)
 				}
+			}
+			if tt.state == certsStateCAOnly && !containsLine(gaiaCommandLines(joined), runnableCreateServer) {
+				t.Errorf("summary lacks the exact line %q:\n%s", runnableCreateServer, joined)
 			}
 		})
 	}
@@ -212,7 +242,13 @@ func TestCertsAdviceNeverRegeneratesExistingCA(t *testing.T) {
 	if hint := certsDeclineHint(certsStateNone); !strings.Contains(hint, "gaia certs generate") {
 		t.Errorf("decline hint with no CA = %q, want it to name `gaia certs generate`", hint)
 	}
-	if hint := certsDeclineHint(certsStateCAOnly); !strings.Contains(hint, "gaia certs create-server") {
-		t.Errorf("decline hint with a CA = %q, want it to name `gaia certs create-server`", hint)
+	hint := certsDeclineHint(certsStateCAOnly)
+	if !containsLine(gaiaCommandLines(hint), runnableCreateServer) {
+		t.Errorf("decline hint with a CA = %q, want the exact line %q", hint, runnableCreateServer)
+	}
+	for _, l := range gaiaCommandLines(hint) {
+		if l == "gaia certs create-server" {
+			t.Errorf("decline hint prints the bare command, which needs a hostname: %q", hint)
+		}
 	}
 }

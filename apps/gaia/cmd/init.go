@@ -450,7 +450,8 @@ const (
 	// certsStateCAOnly: a CA certificate or CA key is on disk but there is no
 	// server certificate. `gaia certs generate` would replace that CA and
 	// invalidate every client bundle issued from it, so the advice is
-	// `gaia certs create-server`.
+	// `gaia certs create-server localhost` (the command needs a hostname;
+	// localhost is the name init itself gives the server certificate).
 	certsStateCAOnly
 )
 
@@ -486,7 +487,8 @@ func certsDeclineHint(state certsState) string {
 	case certsStateReused:
 		return "The existing certificates were left in place."
 	case certsStateCAOnly:
-		return "A CA already exists; add the server certificate with: gaia certs create-server"
+		return "A CA already exists; add the server certificate with: gaia certs create-server localhost\n" +
+			"    (use the daemon's DNS name instead of localhost if clients connect from other hosts)"
 	default:
 		return "You can generate them later with: gaia certs generate"
 	}
@@ -520,7 +522,8 @@ func certsSummaryLines(state certsState, dir string) []string {
 		return []string{
 			"Certificates",
 			"  Status: Found an existing CA in " + dir + " but no server certificate",
-			"  Run:    gaia certs create-server",
+			"  Run:    gaia certs create-server localhost",
+			"          (use the daemon's DNS name instead of localhost if clients connect from other hosts)",
 			"  Do not regenerate the CA: that invalidates every issued client bundle.",
 		}
 	case certsStateSkipped:
