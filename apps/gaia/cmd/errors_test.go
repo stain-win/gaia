@@ -2,8 +2,13 @@ package cmd
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/internal/grpcclient"
 )
 
 // assertHintCommandsResolve feeds text through the same scanner TestHintsResolve
@@ -140,6 +145,48 @@ func TestCertHintCommandsResolve(t *testing.T) {
 				}
 				assertHintCommandsResolve(t, h)
 			}
+		})
+	}
+}
+
+// TestAdminConnectionHintsResolve checks, for each state NewAdminConnection
+// distinguishes, that every gaia command in its error text exists and passes
+// its argument validator, and that the states where the CA exists or is
+// unrecoverable here name no command that would replace it.
+func TestAdminConnectionHintsResolve(t *testing.T) {
+	states := []struct {
+		name        string
+		files       []string
+		wantCommand bool
+	}{
+		{"nothing present", nil, true},
+		{"CA present, admin files missing", []string{"ca.crt", "ca.key"}, true},
+		{"ca.key without ca.crt", []string{"ca.key"}, true},
+		{"ca.crt without ca.key", []string{"ca.crt"}, false},
+	}
+	for _, st := range states {
+		t.Run(st.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, f := range st.files {
+				if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := &config.Config{GaiaClientCertFile: "gaia_client.crt", GaiaClientKeyFile: "gaia_client.key"}
+			cfg.TLS.CertsDirectory = dir
+			cfg.TLS.CACert = "ca.crt"
+			_, err := grpcclient.NewAdminConnection(cfg, nil)
+			if err == nil {
+				t.Fatal("NewAdminConnection succeeded, want a missing-file error")
+			}
+			text := err.Error()
+			if !st.wantCommand {
+				if n := len(scanGaiaInvocations(text)); n != 0 {
+					t.Fatalf("expected no gaia command in %q, found %d", text, n)
+				}
+				return
+			}
+			assertHintCommandsResolve(t, text)
 		})
 	}
 }
