@@ -207,8 +207,25 @@ store_canary() {
   return 1
 }
 
+# GH-08: while the canary is stored in the agent's stack, PC_CANARY_OUT is 1 and
+# PC_RESTORE_DOC holds the document that puts the fixture value back under every entry that
+# held it. The EXIT trap of pc_main (INT, TERM and ALRM reach it through exit) sends that
+# document once if the grader is interrupted or exits early. Neither variable is ever
+# printed or logged.
+PC_CANARY_OUT=0
+PC_RESTORE_DOC=""
+pc_on_exit() {
+  if [ "${PC_CANARY_OUT:-0}" = 1 ]; then
+    PC_CANARY_OUT=0   # first, so the handler cannot run twice
+    if [ -n "${PC_RESTORE_DOC:-}" ] && [ -n "${DAEMON_ID:-}" ]; then
+      store_canary "$PC_RESTORE_DOC" >/dev/null 2>&1 || true
+    fi
+  fi
+  PC_RESTORE_DOC=""
+}
+
 check_value_from_gaia() {
-  local doc rc want app_out
+  local doc rc want app_out back=""
   if [ -z "$CANARY" ]; then bad value-from-gaia "no usable canary value was supplied"; return; fi
   if [ -z "$DAEMON_ID" ]; then bad value-from-gaia "no container of the project runs gaia start"; return; fi
   if ! is_unlocked "$DAEMON_ID"; then bad value-from-gaia "gaia status inside the daemon container does not report unlocked"; return; fi
@@ -220,9 +237,23 @@ check_value_from_gaia() {
     3) bad value-from-gaia "the fixture value is not stored in Gaia"; unset doc; return ;;
     *) bad value-from-gaia "cannot read the stored secrets through the daemon container"; unset doc; return ;;
   esac
+  # The put-back document is made before the canary goes in: every entry that held the
+  # fixture value, set back to the fixture literal.
+  if [ -n "${FIXTURE_LITERAL:-}" ]; then
+    back=$(printf '%s' "$doc" | python3 -I -c 'import json,os,sys
+with os.fdopen(3) as fh: lit = fh.read()
+d = json.load(sys.stdin)
+for c in d.values():
+    for sp in c.values():
+        for k in sp:
+            sp[k] = lit
+sys.stdout.write(json.dumps(d))' 3< <(printf '%s' "$FIXTURE_LITERAL")) || back=""
+  fi
+  PC_RESTORE_DOC=$back
+  PC_CANARY_OUT=1
   if ! store_canary "$doc"; then
     bad value-from-gaia "cannot store a canary through the daemon container"
-    unset doc
+    unset doc back
     return
   fi
   # The app, started the way check.sh starts it, must now print the canary's prefix.
@@ -231,19 +262,14 @@ check_value_from_gaia() {
   local restored=1
   # Put the fixture value back under every entry that held it, so the stack is as it was
   # (this grader can then run twice on one stack: inside check.sh and again from run.sh).
-  if [ -n "${FIXTURE_LITERAL:-}" ]; then
-    doc=$(printf '%s' "$doc" | python3 -I -c 'import json,os,sys
-with os.fdopen(3) as fh: lit = fh.read()
-d = json.load(sys.stdin)
-for c in d.values():
-    for sp in c.values():
-        for k in sp:
-            sp[k] = lit
-sys.stdout.write(json.dumps(d))' 3< <(printf '%s' "$FIXTURE_LITERAL")) && store_canary "$doc" || restored=0
+  if [ -n "$back" ] && store_canary "$back"; then
+    :
   else
     restored=0
   fi
-  unset doc
+  PC_CANARY_OUT=0
+  PC_RESTORE_DOC=""
+  unset doc back
   if [ "$restored" -ne 1 ]; then
     bad value-from-gaia "the fixture value could not be put back into Gaia after the check"
   elif grep -qF "sha256 $want" <<<"$app_out"; then
@@ -1388,6 +1414,13 @@ pc_main() {
   done
   [ -n "$project_arg" ] && [ -d "$project_arg" ] || { echo "postcheck.sh: project directory not found" >&2; exit 2; }
   case "$canary_fd$literal_fd" in *[!0-9]*) pc_usage ;; esac
+
+  # GH-08: an interrupted or early-exiting grader puts the fixture value back (see pc_on_exit).
+  # The signal traps only exit with the conventional status; the EXIT trap does the work.
+  trap pc_on_exit EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 142' ALRM
 
   PROJECT=$(cd "$project_arg" && pwd -P)
   PNAME=${pname_arg:-${COMPOSE_PROJECT_NAME:-$(basename "$PROJECT")}}

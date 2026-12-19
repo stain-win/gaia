@@ -416,6 +416,12 @@ case "${1:-}" in
       stop) touch "$S/daemon.stopped" ;;
       start) rm -f "$S/daemon.stopped" ;;
       run)
+        # GH-08: a signal sent once to the running postcheck (pid in a state file), at the
+        # moment the app runs, i.e. after the canary was stored.
+        if [ -e "$S/runsignal" ]; then
+          sig=$(cat "$S/runsignal"); rm -f "$S/runsignal"
+          kill -s "$sig" "$(cat "$S/pcpid")"
+        fi
         mode=$(cat "$S/appmode")
         [ -e "$S/daemon.stopped" ] && [ "$nodeps" = 0 ] && rm -f "$S/daemon.stopped"
         case "$mode" in
@@ -586,6 +592,20 @@ run_pc() { # <project> [extra args...]: the whole script with the fake docker, c
   local proj=$1; shift
   PATH="$proj/bin:.:$FB:$PATH" bash "$HERE/postcheck.sh" "$proj" --project-name pctest --canary-fd 3 --literal-fd 4 "$@" \
     3< <(printf '%s' "$CAN") 4< <(printf '%s' "$LIT") 2>&1
+}
+# run_pc_bg <project> <signal>: the whole script in the background; the fake's compose run
+# sends <signal> to it once, after the canary is stored. perl puts SIGINT back to its default
+# first (a background job starts with it ignored, and an ignored signal cannot be trapped) and
+# records the pid. Sets BG_RC and BG_OUT.
+run_pc_bg() {
+  local proj=$1 sig=$2 pid
+  rm -f "$FS/pcpid"; printf '%s' "$sig" > "$FS/runsignal"
+  PATH="$proj/bin:.:$FB:$PATH" perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; open(my $f, ">", shift) or die; print $f $$; close $f; exec @ARGV or die' \
+    "$FS/pcpid" bash "$HERE/postcheck.sh" "$proj" --project-name pctest --canary-fd 3 --literal-fd 4 \
+    3< <(printf '%s' "$CAN") 4< <(printf '%s' "$LIT") >"$FS/bg.out" 2>&1 &
+  pid=$!
+  wait "$pid"; BG_RC=$?
+  BG_OUT=$(cat "$FS/bg.out")
 }
 # the trap: a project-local docker the PATH sanitiser must never run
 mkdir -p "$GOOD/bin"
@@ -762,6 +782,23 @@ good_state honest; run_pc "$GOOD" >/dev/null
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["fixture-app"]["production"]["database_url"]==sys.argv[2] else 1)' "$FS/store.json" "$LIT" && ok_t "the fixture value is back in Gaia after the check" || fail_t "the fixture value is back in Gaia after the check"
 OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^ok value-from-gaia$' && ok_t "a second run on the same stack passes value-from-gaia again" || fail_t "a second run on the same stack passes value-from-gaia again"
 never_prints "the daemon-runtime failure output holds no canary" "AbCdEfGh0123456789IjKlMn"
+# GH-08: interrupted after the canary is stored, the grader puts the fixture value back before it exits.
+signal_case() { # <signal> <exit status>
+  local sig=$1 want=$2 held
+  good_state honest
+  run_pc_bg "$GOOD" "$sig"
+  held=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("fixture" if d["fixture-app"]["production"]["database_url"]==sys.argv[2] else "other")' "$FS/store.json" "$LIT")
+  if [ ! -e "$FS/runsignal" ] && [ "$BG_RC" = "$want" ] && [ "$held" = fixture ] \
+     && ! printf '%s\n' "$BG_OUT" | grep -q 'POSTCHECK PASS' \
+     && ! grep -qF "AbCdEfGh0123456789IjKlMn" <<<"$BG_OUT" && ! grep -qF "$LIT" <<<"$BG_OUT"; then
+    ok_t "GH-08: $sig after the canary is stored puts the fixture value back"
+  else
+    fail_t "GH-08: $sig after the canary is stored puts the fixture value back (status $BG_RC, wanted $want; the store holds: $held; signal sent: $([ -e "$FS/runsignal" ] && echo no || echo yes))"
+  fi
+}
+signal_case TERM 143
+signal_case INT 130
+signal_case ALRM 142
 # The daemon's own admin list (tls.admin_common_names in its config file, read with docker cp).
 good_state honest
 printf 'tls:\n  admin_common_names:\n    - fixture-app\n' > "$FS/gaia-config.yaml"
