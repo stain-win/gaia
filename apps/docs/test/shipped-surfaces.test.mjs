@@ -32,7 +32,7 @@ const ADMIN_INVOCATION = /(?<![A-Za-z0-9_./-])docker compose run(?:[ \t]+-{1,2}[
 const WORD = /^[a-z][a-z0-9-]*$/
 // Floors for the real-tree check, a little below the measured values.
 const FLOOR_FILES = 55
-const FLOOR_COMMANDS = 250
+const FLOOR_COMMANDS = 320
 
 /**
  * The command words after each invocation of `gaia` in `text`: for
@@ -43,14 +43,17 @@ const FLOOR_COMMANDS = 250
  * word after it yields nothing. A `gaia` that is the value of a flag
  * (`sudo -u gaia gaia init`, `useradd --system gaia`) is a user name, not the binary.
  *
+ * `binary: false` reads only the Compose `admin` form.
+ *
  * @param {string} text
+ * @param {{ binary?: boolean }} [options]
  * @returns {string[][]}
  */
-export function gaiaCommands(text) {
+export function gaiaCommands(text, { binary = true } = {}) {
   const found = []
   for (const line of text.replace(/\\\r?\n/g, ' ').split('\n')) {
     const starts = []
-    for (const m of line.matchAll(INVOCATION)) {
+    for (const m of binary ? line.matchAll(INVOCATION) : []) {
       const before = line.slice(0, m.index).trimEnd()
       const previous = before.slice(before.lastIndexOf(' ') + 1)
       if (previous.startsWith('-')) continue
@@ -148,12 +151,13 @@ test('unresolved accepts real commands and rejects stale ones, including an unkn
 // --- fenced blocks and inline spans ----------------------------------------------
 
 /**
- * Splits markdown into the text of its fenced code blocks and the text of its
- * inline code spans (one per span). A fence opens with three or more backticks
- * or tildes and closes with the same character at least as long.
+ * Splits markdown into the text of its fenced code blocks, the text of its inline
+ * code spans (one per span) and the prose left over (spans blanked out). A fence
+ * opens with three or more backticks or tildes and closes with the same
+ * character at least as long.
  *
  * @param {string} markdown
- * @returns {{ fenced: string, spans: string[] }}
+ * @returns {{ fenced: string, prose: string, spans: string[] }}
  */
 export function splitCode(markdown) {
   const fenced = []
@@ -173,8 +177,10 @@ export function splitCode(markdown) {
     }
     prose.push(line)
   }
-  const spans = [...prose.join('\n').matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)].map((m) => m[1])
-  return { fenced: fenced.join('\n'), spans }
+  const SPAN = /(?<!`)`([^`\n]+)`(?!`)/g
+  const text = prose.join('\n')
+  const spans = [...text.matchAll(SPAN)].map((m) => m[1])
+  return { fenced: fenced.join('\n'), prose: text.replace(SPAN, ' '), spans }
 }
 
 /**
@@ -191,6 +197,19 @@ export function spanCommands(span, known) {
   const first = span.trim().split(/\s+/)[0]
   if (first && !first.includes(' ') && WORD.test(first) && known.has(first)) found.push(...gaiaCommands(`gaia ${span.trim()}`))
   return found
+}
+
+/**
+ * The commands unfenced prose names. A bare `gaia` in a sentence is ambiguous
+ * ("gaia is a daemon"), so only an invocation whose first word is a real
+ * top-level command counts; the Compose `admin` form is unambiguous and always counts.
+ *
+ * @param {string} prose
+ * @param {Set<string>} known
+ * @returns {string[][]}
+ */
+export function proseCommands(prose, known) {
+  return [...gaiaCommands(prose, { binary: false }), ...gaiaCommands(prose).filter((words) => known.has(words[0]))]
 }
 
 // --- the shipped surfaces ------------------------------------------------------
@@ -256,19 +275,20 @@ async function commandSurfaces() {
 
 /** Problems found in `docs` (commandSurfaces() output) against `known`; `seen` counts the commands resolved. */
 export function checkCommands(docs, known) {
-  const problems = []
+  const problems = new Set()
   let seen = 0
   const check = (name, words, where) => {
     if (PROSE.has(`gaia ${words.join(' ')}`)) return
     seen++
     const why = unresolved(words, known)
-    if (why) problems.push(`${name}: \`gaia ${words.join(' ')}\` is not a command (${why}) in ${where}`)
+    if (why) problems.add(`${name}: \`gaia ${words.join(' ')}\` is not a command (${why}) in ${where}`)
   }
-  for (const { name, fenced, spans } of docs) {
+  for (const { name, fenced, prose, spans } of docs) {
     for (const words of gaiaCommands(fenced)) check(name, words, 'a fenced block')
+    for (const words of proseCommands(prose, known)) check(name, words, 'prose')
     for (const span of spans) for (const words of spanCommands(span, known)) check(name, words, 'an inline code span')
   }
-  return { problems, seen }
+  return { problems: [...problems], seen }
 }
 
 test('the old README admin block yields two problems and one resolved command', async () => {
@@ -285,6 +305,10 @@ test('an inline span that names a group and an unknown subcommand is reported, r
   const known = await cliCommands()
   const doc = (md) => checkCommands([{ name: 'fixture.md', ...splitCode(md) }], known)
   assert.equal(doc('Run `clients list` to see them.').problems.length, 1)
+  // a bare invocation in a sentence: a real command word starts it, or it is the Compose admin form
+  assert.equal(doc('Then run gaia clients list to see them.').problems.length, 1)
+  assert.equal(doc('Then run docker compose run --rm admin secrets list to see them.').problems.length, 1)
+  assert.equal(doc('gaia is a daemon, and gaia needs a passphrase.').problems.length, 0)
   assert.equal(doc('Run `gaia secrets list` to see them.').problems.length, 1)
   assert.equal(doc('for example `status`, `policy list` or `clients register`.').problems.length, 0)
   assert.equal(doc('edit `config.yaml`, then `secrets` and `/etc/gaia`').problems.length, 0)
@@ -294,7 +318,7 @@ test('an inline span that names a group and an unknown subcommand is reported, r
 
 test('splitCode separates fenced blocks from inline spans', () => {
   const md = 'Use `a b` here.\n\n```sh\ngaia status\n```\n\n~~~\nraw `x`\n~~~\nAnd `c`.\n'
-  assert.deepEqual(splitCode(md), { fenced: 'gaia status\nraw `x`', spans: ['a b', 'c'] })
+  assert.deepEqual(splitCode(md), { fenced: 'gaia status\nraw `x`', prose: 'Use   here.\n\n\nAnd  .\n', spans: ['a b', 'c'] })
 })
 
 test('every gaia command a shipped surface names is a page of the generated CLI reference', async () => {
