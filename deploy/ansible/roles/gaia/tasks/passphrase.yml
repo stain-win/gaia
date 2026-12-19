@@ -74,7 +74,11 @@
     - gaia_db_stat.stat.exists
     - (not gaia_passphrase_stat.stat.exists) or ((gaia_passphrase_stat.stat.size | default(0)) == 0)
 
-# The message carries no passphrase and no digest of it.
+# The message carries no passphrase and no digest of it. The daemon strips
+# trailing CR and LF from the file (bytes.TrimRight in
+# apps/gaia/daemon/passphrase.go), so a file that holds gaia_passphrase plus
+# "\n" or "\r\n" unlocks the same database and is not a mismatch. The
+# comparison uses the digests only; no file content is read into the play.
 - name: Warn when gaia_passphrase differs from the passphrase file of an existing database
   ansible.builtin.debug:
     msg: >-
@@ -88,7 +92,14 @@
     - gaia_passphrase is defined
     - gaia_passphrase | length > 0
     - gaia_passphrase_stat.stat.exists
-    - gaia_passphrase_stat.stat.checksum != (gaia_passphrase | ansible.builtin.hash('sha256'))
+    # An empty file is rewritten below, not kept, so it gets no warning.
+    - (gaia_passphrase_stat.stat.size | default(0)) > 0
+    - >-
+      gaia_passphrase_stat.stat.checksum not in [
+        gaia_passphrase | ansible.builtin.hash('sha256'),
+        (gaia_passphrase ~ "\n") | ansible.builtin.hash('sha256'),
+        (gaia_passphrase ~ "\r\n") | ansible.builtin.hash('sha256')
+      ]
 
 # force is false once the database exists and the file has content: copy then
 # writes the file only when it is missing and never replaces one that is there.
