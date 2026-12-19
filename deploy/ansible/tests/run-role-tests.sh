@@ -12,6 +12,8 @@
 # the playbook output (it carries no passphrase: the tasks are no_log).
 #
 # Cases P1-P5: the passphrase file (roles/gaia/tasks/passphrase.yml).
+# Cases S1-S2: a symlink planted at the passphrase path is refused and its
+#   target is left alone (the play runs as root on a real host).
 # Cases G1-G6: the audit HMAC key guard (roles/gaia/tasks/preflight.yml).
 set -euo pipefail
 
@@ -42,6 +44,10 @@ sha256_of() { # sha256_of FILE
   else
     shasum -a 256 "$1" | cut -d' ' -f1
   fi
+}
+
+owner_of() { # owner_of FILE -> numeric uid
+  stat -c %u "$1" 2>/dev/null || stat -f %u "$1"
 }
 
 sha256_str() { # sha256_str STRING (no trailing newline hashed)
@@ -201,6 +207,57 @@ elif [ "$(sha256_of "$DIR/passphrase")" != "$sha_a" ]; then
 else
   pass P5
 fi
+
+# ---------------------------------------------------------------- S1-S2 ----
+
+# plant_victim: DIR/victim (mode 0644, content from a fresh secret) and a
+# symlink DIR/passphrase -> DIR/victim. Records the victim's sha, mode, owner.
+plant_victim() {
+  printf '%s' "$(gen_secret)" >"$DIR/victim"
+  chmod 0644 "$DIR/victim"
+  ln -s "$DIR/victim" "$DIR/passphrase"
+  victim_sha=$(sha256_of "$DIR/victim")
+  victim_mode=$(mode_of "$DIR/victim")
+  victim_owner=$(owner_of "$DIR/victim")
+}
+
+# victim_intact CASE: the play must have failed and left the link and its
+# target alone; prints ok or FAIL.
+victim_intact() {
+  local case_id=$1
+  if [ "$RC" -eq 0 ]; then
+    fail "$case_id" "the play accepted a symlink at the passphrase path"
+  elif ! grep -qF 'is not a regular file' <<<"$OUT"; then
+    fail "$case_id" "the play failed, but not with the guard's message"
+  elif [ ! -L "$DIR/passphrase" ]; then
+    fail "$case_id" "the symlink was replaced"
+  elif [ "$(sha256_of "$DIR/victim")" != "$victim_sha" ]; then
+    fail "$case_id" "the link target's content changed"
+  elif [ "$(mode_of "$DIR/victim")" != "$victim_mode" ]; then
+    fail "$case_id" "the link target's mode changed to $(mode_of "$DIR/victim")"
+  elif [ "$(owner_of "$DIR/victim")" != "$victim_owner" ]; then
+    fail "$case_id" "the link target's owner changed"
+  elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+    fail "$case_id" "the output carries a passphrase"
+  else
+    pass "$case_id"
+  fi
+}
+
+# S1 database exists, a symlink sits at the passphrase path, gaia_passphrase set.
+new_dir s1
+: >"$DIR/gaia.db"
+plant_victim
+write_vars "$pf_b"
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+victim_intact S1
+
+# S2 first run (no database), a symlink sits at the passphrase path.
+new_dir s2
+plant_victim
+write_vars "$pf_a"
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+victim_intact S2
 
 # ---------------------------------------------------------------- G1-G6 ----
 
