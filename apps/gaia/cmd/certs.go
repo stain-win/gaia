@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -64,16 +63,9 @@ type caRefusal struct {
 // inspectExistingCA looks at the CA files in cfg.TLS.CertsDirectory and at the
 // database path, without writing anything.
 func inspectExistingCA(cfg *config.Config) caRefusal {
-	var r caRefusal
-	for _, name := range []string{cfg.TLS.CACert, "ca.key"} {
-		path := filepath.Join(cfg.TLS.CertsDirectory, name)
-		if _, err := os.Stat(path); err == nil {
-			r.present = append(r.present, name)
-		} else if !errors.Is(err, os.ErrNotExist) && r.statErr == nil {
-			r.statPath, r.statErr = path, err
-		}
-	}
-	if len(r.present) > 0 || r.statErr != nil {
+	files := certs.InspectCAFiles(cfg)
+	r := caRefusal{present: files.Present, statPath: files.StatPath, statErr: files.StatErr}
+	if files.Blocks() {
 		if _, err := os.Stat(cfg.Daemon.DBFile); err == nil || !errors.Is(err, os.ErrNotExist) {
 			r.dbExists = true
 		}
