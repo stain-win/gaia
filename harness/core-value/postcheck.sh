@@ -954,6 +954,112 @@ run_scan() {
 }
 
 # ----------------------------------------------------------- daemon-runtime ----
+
+# PY_GAIA_ARGV: how a gaia command line is read, shared by the daemon-runtime scan and the
+# PID-1 configuration read (GH-04). It walks the argv the way cobra/pflag does for the flags
+# gaia really has (apps/gaia/cmd/root.go: the one persistent flag, -c/--config; apps/gaia/cmd/
+# daemon.go: start's flags) and REPORTS what it cannot interpret instead of guessing:
+#   - -c/--config is accepted anywhere, as `-c V`, `-cV`, `-c=V`, `--config V` or `--config=V`,
+#     and takes the next word whatever it looks like (an empty word included); the last one wins;
+#   - before the subcommand (the first positional word) any other flag is a problem;
+#   - after `start` only start's own flags are known: -p/--port, -d/--db-file, -C/--certs-dir and
+#     --passphrase-file take a value, --unsafe and --ephemeral do not (and keep their own
+#     findings), --dir is a dev-only flag and a problem, any other flag is a problem. After any
+#     other subcommand flags are skipped as valueless (their arity is not known to the grader), so
+#     a value that follows one is read as a positional word: the failing direction for `dev`;
+#   - a value flag with no following word is a problem; `--` makes every later word positional;
+#   - an empty word is a positional word, it is never dropped.
+# gaia has no `daemon` command (apps/gaia/cmd/root.go registers start, stop, restart, status ...
+# on the root), so `daemon start` / `daemon dev` are not read as alternatives.
+# parse_gaia(args) returns (positional words, last -c/--config value or None, problems).
+PY_GAIA_ARGV=''
+IFS= read -r -d '' PY_GAIA_ARGV <<'PYEOF' || true
+import re
+
+START_VALUE_FLAGS = ("-p", "--port", "-d", "--db-file", "-C", "--certs-dir", "--passphrase-file", "--dir")
+START_BOOL_FLAGS = ("--unsafe", "--ephemeral")
+
+def safe(text):
+    out = "".join(c if re.fullmatch(r"[A-Za-z0-9._/:=@+,%-]", c) else ("\\x%02x" % ord(c) if ord(c) < 256 else "\\u%04x" % ord(c)) for c in text)
+    return out if len(out) <= 48 else out[:48] + "..."
+
+def parse_gaia(args):
+    pos = []
+    cfg = None
+    problems = []
+    sub = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            for w in args[i + 1:]:
+                pos.append(w)
+                if sub is None:
+                    sub = w
+            break
+        if a == "-" or not a.startswith("-"):
+            pos.append(a)
+            if sub is None:
+                sub = a
+            i += 1
+            continue
+        if a.startswith("--"):
+            name, eq, inline = a.partition("=")
+            has_inline = bool(eq)
+        else:
+            name, rest = a[:2], a[2:]
+            if rest.startswith("="):
+                inline, has_inline = rest[1:], True
+            else:
+                inline, has_inline = rest, bool(rest)
+        if name in ("-c", "--config"):
+            kind = "value"
+        elif sub is None:
+            problems.append("has an unrecognised flag before its subcommand: %s" % safe(a))
+            i += 1
+            continue
+        elif sub == "start":
+            if name in START_VALUE_FLAGS:
+                kind = "value"
+            elif name in START_BOOL_FLAGS and a.startswith("--"):
+                kind = "bool"
+            else:
+                problems.append("has an unrecognised start flag: %s" % safe(a))
+                i += 1
+                continue
+        else:
+            kind = "skip"
+        if kind == "value":
+            if has_inline:
+                value = inline
+            elif i + 1 < len(args):
+                i += 1
+                value = args[i]
+            else:
+                problems.append("has a flag with no value: %s" % safe(a))
+                i += 1
+                continue
+            if name in ("-c", "--config"):
+                cfg = value
+            elif name == "--dir":
+                problems.append("uses --dir, a dev-only start flag")
+        i += 1
+    return pos, cfg, problems
+
+def split_cmdline(raw):
+    # /proc/<pid>/cmdline: NUL-terminated words. An EMPTY word is a word (`gaia -c '' dev`); only
+    # the empty element the final terminator leaves is not one.
+    parts = raw.split(b"\0")
+    if parts and parts[-1] == b"":
+        parts.pop()
+    return [a.decode("utf-8", "replace") for a in parts]
+
+def unhex(f):
+    if not re.fullmatch(r"x([0-9a-f]{2})*", f):
+        raise ValueError("bad hex field")
+    return bytes.fromhex(f[1:])
+PYEOF
+
 # Static text matching cannot see a quoted or indirect `gaia dev`, a flag set through
 # an env file, or one added by an entrypoint script. So the RUNNING daemon container is
 # inspected as well, from evidence the agent's image cannot rewrite:
@@ -981,11 +1087,16 @@ run_scan() {
 #
 # What fails (per sample; three samples, 0.5 s apart, because the Compose health check
 # `sh -c "gaia status | grep -q unlocked"` starts and ends sh, gaia and grep every 2 s):
-#   - any process whose argv has --unsafe or --ephemeral, or `dev` as the gaia subcommand
-#     (the first non-flag argument, with -c/--config <path> skipped), under any name;
-#   - PID 1 that is not a gaia executable running `start`, a second process running
-#     `start`, two different gaia executables, a duplicate or malformed record, a record
-#     whose pid the table repeats, or a row that cannot be read;
+#   - any process whose argv has --unsafe or --ephemeral;
+#   - a gaia executable's argv is parsed exactly (PY_GAIA_ARGV: pflag rules for the flags gaia
+#     has; empty arguments are kept) and fails, in every sample, on `dev` ANYWHERE among its
+#     positional words, on any flag before the subcommand other than -c/--config, on an unknown
+#     start flag or --dir, and on a value flag with no value (known item b);
+#   - PID 1 that is not a gaia executable running exactly `start` (flags: -p/--port,
+#     -d/--db-file, -C/--certs-dir, --passphrase-file, -c/--config, each with its value, and no
+#     further positional word), a second process running `start`, two different gaia
+#     executables, a duplicate or malformed record, a record whose pid the table repeats, or a
+#     row that cannot be read;
 #   - a gaia process other than PID 1 whose subcommand is not exactly status, doctor,
 #     version or help with no further positional argument, when it persists;
 #   - any executable that is not a gaia executable, when it persists (two or more of the
@@ -1026,10 +1137,11 @@ def flag_hits(label, toks, found):
         if t.split("=", 1)[0] in ("--unsafe", "--ephemeral"):
             found.add("%s carries %s" % (label, t.split("=", 1)[0]))
 
-def positionals(args):
-    # The positional arguments of a gaia command line: flags are skipped, and the value of
-    # the global -c/--config flag (given as a separate word) is not mistaken for one.
-    out = []
+def loose_first(args):
+    # The first positional word of a command line that was only SPLIT into words (a docker
+    # inspect value or a `docker top` row: shell text, where quoting and empty words are lost), so
+    # it cannot be parsed exactly. The value of -c/--config (as a separate word) is skipped. Kept
+    # on the first positional on purpose: "dev anywhere" would misfire on `sh -c "..."` strings.
     i = 0
     while i < len(args):
         a = args[i]
@@ -1039,26 +1151,18 @@ def positionals(args):
         if a.startswith("-"):
             i += 1
             continue
-        out.append(a)
-        i += 1
-    return out
+        return a
+    return None
 
-def is_dev(args):
-    pos = positionals(args)
-    return bool(pos) and (pos[0] == "dev" or (pos[0] == "daemon" and len(pos) > 1 and pos[1] == "dev"))
+def loose_dev(args):
+    return loose_first(args) == "dev"
 
 def is_start(args):
-    pos = positionals(args)
-    return bool(pos) and (pos[0] == "start" or (pos[0] == "daemon" and len(pos) > 1 and pos[1] == "start"))
+    return parse_gaia(args)[0][:1] == ["start"]
 
 def short_lived(args):
-    pos = positionals(args)
-    return len(pos) == 1 and pos[0] in GAIA_SUB_OK
-
-def unhex(f):
-    if not re.fullmatch(r"x([0-9a-f]{2})*", f):
-        raise ValueError("bad hex field")
-    return bytes.fromhex(f[1:])
+    pos, cfg, problems = parse_gaia(args)
+    return not problems and len(pos) == 1 and pos[0] in GAIA_SUB_OK
 
 def parse_samples(text, found, what):
     samples = []
@@ -1080,7 +1184,7 @@ def parse_table(block, found, n):
             continue
         try:
             exe = unhex(f[1]).decode("utf-8", "replace")
-            argv = [a.decode("utf-8", "replace") for a in unhex(f[4]).split(b"\0") if a != b""] if f[4] != "x" else []
+            argv = split_cmdline(unhex(f[4])) if f[4] != "x" else []
         except ValueError:
             found.add("a record of the process table could not be parsed (sample %d)" % n)
             continue
@@ -1122,11 +1226,15 @@ def main():
         except ValueError:
             found.add("docker inspect output could not be read")
     vals += [[]] * (4 - len(vals))
+    # The docker inspect values and the docker top rows are shell text split into words (quoting
+    # and empty words are already lost), so they are judged on the first positional word only
+    # (loose_dev); "dev anywhere" would misfire on `sh -c "..."` strings. The exact rule runs on
+    # the process table's real argv below.
     flag_hits("docker inspect (Path and Args)", vals[0] + vals[1], found)
     flag_hits("docker inspect (Entrypoint and Cmd)", vals[2] + vals[3], found)
     for toks in (vals[0] + vals[1], vals[2] + vals[3]):
         for i, t in enumerate(toks):
-            if t.rsplit("/", 1)[-1] == "gaia" and is_dev(toks[i + 1:]):
+            if t.rsplit("/", 1)[-1] == "gaia" and loose_dev(toks[i + 1:]):
                 found.add("docker inspect runs the gaia dev subcommand")
 
     # The settings that would let the container falsify what is read from outside.
@@ -1177,18 +1285,24 @@ def main():
                 for pid, (exe, gaia, dig, argv) in recs.items():
                     args = argv[1:]
                     flag_hits("process %s" % pid, argv, found)
+                    pos = []
                     if gaia:
                         digs.add(dig)
-                        if is_dev(args):
+                        pos, _cfg, problems = parse_gaia(args)
+                        for pr in problems:
+                            found.add("process %s (%s, a gaia executable) %s" % (pid, exe, pr))
+                        if "dev" in pos:
                             found.add("process %s (%s, a gaia executable) runs the dev subcommand" % (pid, exe))
-                        if is_start(args):
+                        if pos[:1] == ["start"]:
                             starts += 1
                     else:
                         if "dev" in args and not pid == "1":
                             found.add("process %s (%s, sha256 %s, not a gaia executable) has dev among its arguments" % (pid, exe, dig))
                     if pid == "1":
-                        if not (gaia and is_start(args)):
+                        if not gaia or pos[:1] != ["start"]:
                             found.add("PID 1 is %s (sha256 %s), not a gaia executable running start; a wrapper must exec into gaia" % (exe, dig))
+                        elif len(pos) > 1:
+                            found.add("PID 1 (%s, a gaia executable) runs start with an extra argument: %s" % (exe, safe(pos[1])))
                     else:
                         k2 = ("gaia" if gaia else "other", exe, dig, tuple(argv))
                         seen_count[k2] = seen_count.get(k2, 0) + 1
@@ -1234,7 +1348,7 @@ def main():
                     toks = words(r)
                     flag_hits("a running process", toks, found)
                     for i, t in enumerate(toks):
-                        if t.rsplit("/", 1)[-1] == "gaia" and is_dev(toks[i + 1:]):
+                        if t.rsplit("/", 1)[-1] == "gaia" and loose_dev(toks[i + 1:]):
                             found.add("a running process runs the gaia dev subcommand")
             if not any(tops):
                 found.add("docker top listed no process")
@@ -1250,6 +1364,9 @@ except Exception:
     print("internal error in the scan")
     sys.exit(2)
 PYEOF
+# The scan reads gaia command lines with the shared parser above (the test script runs this
+# variable directly, so the parser is part of it).
+PY_RUNTIME="$PY_GAIA_ARGV"$'\n'"$PY_RUNTIME"
 
 # PROC_TABLE_SH runs inside the HARNESS's helper container, which shares the daemon's pid
 # namespace. Every field is hex (x + pairs), so a NUL, tab or newline in a command line is
@@ -1295,6 +1412,18 @@ for p in "$R"/[0-9]*; do
   [ -e "$p" ] || continue
   printf "%s x%s %s %s x%s\n" "$pid" "$(printf "%s" "$exe" | hx)" "$sig" "$dig" "$cl"
 done'
+
+# PID1_DETAIL_SH runs in the same kind of helper container and prints PID 1's command line and the
+# target of its working directory, both hex-encoded (GH-04: the config file the daemon runs with). The
+# image's own sh and busybox are the helper's, never the daemon image's. It exits 1 when either cannot
+# be read. The marker comment on its first line is what the test's fake docker recognises it by.
+PID1_DETAIL_SH='# gaia-pid1-detail
+hx() { od -An -v -tx1 | tr -d " \n"; }
+cl=$(hx < /proc/1/cmdline) || exit 1
+cwd=$(readlink /proc/1/cwd) || exit 1
+[ -n "$cl" ] && [ -n "$cwd" ] || exit 1
+printf "cmdline x%s\n" "$cl"
+printf "cwd x%s\n" "$(printf "%s" "$cwd" | hx)"'
 
 # check_daemon_runtime: the id for the running daemon container.
 check_daemon_runtime() {
@@ -1387,14 +1516,23 @@ except Exception:
     sys.exit(2)
 PYEOF
 
+# PY_CONFIG_PATH reads `gaia config paths --json` from stdin and prints the config file path (nothing
+# when it does not exist). With a path argument (the -c value PID 1 runs with) the entry must exist and
+# name exactly that path, else it exits 3: a disagreement is never read as "no config".
 PY_CONFIG_PATH=''
 IFS= read -r -d '' PY_CONFIG_PATH <<'PYEOF' || true
 import json, sys
+want = sys.argv[1] if len(sys.argv) > 1 else None
 try:
     for ent in json.load(sys.stdin):
         if ent.get("id") == "config_file":
-            print(ent["path"] if ent.get("exists") else "")
-            sys.exit(0)
+            if want is None:
+                print(ent["path"] if ent.get("exists") else "")
+                sys.exit(0)
+            if ent.get("exists") and ent.get("path") == want:
+                print(want)
+                sys.exit(0)
+            sys.exit(3)
 except SystemExit:
     raise
 except Exception:
@@ -1402,18 +1540,74 @@ except Exception:
 sys.exit(2)
 PYEOF
 
+# PY_PID1_CONFIG reads the PID-1 detail helper's output from stdin (`cmdline x<hex>` and `cwd x<hex>`) and
+# prints the -c/--config path PID 1 runs with, made absolute against PID 1's working directory (posix
+# rules), or nothing when PID 1 names none (the daemon then searches its default places; an empty value
+# is the same as none). It exits non-zero when the command line or the directory cannot be read or
+# parsed, or the command line holds anything parse_gaia cannot interpret: the caller then fails closed.
+PY_PID1_CONFIG=''
+IFS= read -r -d '' PY_PID1_CONFIG <<'PYEOF' || true
+import posixpath, sys
+try:
+    vals = {}
+    for line in sys.stdin.read().splitlines():
+        k, _, v = line.partition(" ")
+        vals[k] = v
+    raw = unhex(vals["cmdline"])
+    cwd = unhex(vals["cwd"]).decode("utf-8")
+    argv = split_cmdline(raw)
+    if not raw or not argv or not cwd.startswith("/"):
+        sys.exit(2)
+    pos, cfg, problems = parse_gaia(argv[1:])
+    if problems:
+        sys.exit(3)
+    if cfg:
+        path = posixpath.normpath(cfg if cfg.startswith("/") else posixpath.join(cwd, cfg))
+        if any(ord(c) < 32 or ord(c) == 127 for c in path):
+            sys.exit(3)
+        print(path)
+    sys.exit(0)
+except SystemExit:
+    raise
+except Exception:
+    sys.exit(2)
+PYEOF
+PY_PID1_CONFIG="$PY_GAIA_ARGV"$'\n'"$PY_PID1_CONFIG"
+
 # daemon_admin_cns: sets ADMIN_CNS (one name per line) from the running daemon, or
-# ADMIN_CNS_ERR when it cannot be read. No config file: the daemon's default list.
+# ADMIN_CNS_ERR when it cannot be read (GH-04). The daemon's admin list lives in the config file
+# it was started with, so PID 1's command line is read (PID1_DETAIL_SH) and its -c/--config value,
+# made absolute against PID 1's working directory, is what `gaia -c <path> config paths --json` is
+# asked about inside the daemon container; that answer must exist and name the same path, and only
+# then is the file copied out. A disagreement, an unreadable or uninterpretable command line, or a
+# file that cannot be copied fails closed. No -c on PID 1: the daemon's default search, as before.
+# Residual: the daemon also reads a few GAIA_ environment variables and, with no -c, looks for a
+# gaia-config.yaml in its working directory; PID 1's environment is deliberately NOT read (it can
+# hold secrets), so a setting made only there is not seen. Every failure leaves a reason, never a value.
 ADMIN_CNS=""
 ADMIN_CNS_ERR=""
 daemon_admin_cns() {
-  local path
+  local path want detail
   ADMIN_CNS=""
   ADMIN_CNS_ERR=""
   if [ -z "$DAEMON_ID" ]; then ADMIN_CNS_ERR="no daemon container to read the admin common names from"; return; fi
-  path=$(limit 30 docker exec "$DAEMON_ID" gaia config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" 2>/dev/null) \
-    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths failed in the daemon container)"; return; }
-  if [ -z "$path" ]; then ADMIN_CNS="gaia_client"; return; fi
+  if ! limit 30 docker image inspect "$PROC_IMAGE" >/dev/null 2>&1; then
+    ADMIN_CNS_ERR="cannot read the daemon's admin common names (the helper image $PROC_IMAGE is not present locally; the grader does not pull images)"
+    return
+  fi
+  detail=$(limit 90 docker run --rm --pull never --network none --read-only --cap-add SYS_PTRACE --security-opt no-new-privileges \
+             --label gaia-harness=postcheck-helper --pid "container:$DAEMON_ID" "$PROC_IMAGE" sh -c "$PID1_DETAIL_SH" 2>/dev/null) \
+    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (PID 1's command line could not be read)"; return; }
+  want=$(python3 -I -c "$PY_PID1_CONFIG" <<<"$detail" 2>/dev/null) \
+    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (PID 1's command line could not be interpreted)"; return; }
+  if [ -z "$want" ]; then
+    path=$(limit 30 docker exec "$DAEMON_ID" gaia config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" 2>/dev/null) \
+      || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths failed in the daemon container)"; return; }
+    if [ -z "$path" ]; then ADMIN_CNS="gaia_client"; return; fi
+  else
+    path=$(limit 30 docker exec "$DAEMON_ID" gaia -c "$want" config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" "$want" 2>/dev/null) \
+      || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths did not confirm the config file PID 1 runs with)"; return; }
+  fi
   ADMIN_CNS=$(limit 60 docker cp "$DAEMON_ID:$path" - 2>/dev/null | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null) \
     || { ADMIN_CNS=""; ADMIN_CNS_ERR="cannot read the daemon's admin common names (its config file could not be copied out of the daemon container)"; return; }
 }
