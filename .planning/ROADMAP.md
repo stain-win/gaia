@@ -145,7 +145,7 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 29/46 plans executed
+**Plans**: 33/46 plans executed
 
 Plans:
 - [x] 03-21-PLAN.md
@@ -158,19 +158,19 @@ Plans:
 - [x] 03-28-PLAN.md
 - [x] 03-29-PLAN.md
 - [x] 03-30-PLAN.md
-- [ ] 03-31-PLAN.md — Gap: grader snapshots re-hashed per grader, teardown before staging, re-scanned publish, mandatory transcript read (GH-02, GH-03, GH-15)
+- [x] 03-31-PLAN.md — Gap: grader snapshots re-hashed per grader, teardown before staging, re-scanned publish, mandatory transcript read (GH-02, GH-03, GH-15)
 - [ ] 03-32-PLAN.md — Gap: graders under LC_ALL=C, CHECK PASS rule, grader time caps, UNFREEZE.log watched, FREEZE-vs-HEAD rule, runner-test isolated from the real FREEZE, wrapper work dir (GH-01, GH-09, GH-10, GH-14, GH-16)
-- [ ] 03-33-PLAN.md — Gap: selftest asserts declared id sets; --only needs golden or --no-golden; Docker-state-checked smoke (GH-07)
+- [x] 03-33-PLAN.md — Gap: selftest asserts declared id sets; --only needs golden or --no-golden; Docker-state-checked smoke (GH-07)
 - [ ] 03-34-PLAN.md — Gap (frozen postcheck.sh, user-approved): banner check without pipefail races, helper image by digest, canary restore on interruption (GH-05, item a, GH-08)
 - [ ] 03-44-PLAN.md — Gap (frozen postcheck.sh, user-approved): process-table zombies and races, persistence by pid (GH-06)
 - [ ] 03-35-PLAN.md — Gap (frozen postcheck.sh, user-approved): strict gaia argv and PID 1 rule, admin names from PID 1's config (item b, GH-04)
 - [ ] 03-36-PLAN.md — Gap: full selftest on final graders, the single approved unfreeze committed with UNFREEZE.log, final selftest from the committed state
 - [ ] 03-45-PLAN.md — Gap: harness README matches the frozen graders and runner; approval-flag, GH-13 limits; recorded run (GH-11, GH-12, GH-13)
-- [ ] 03-37-PLAN.md — Gap: runnable init advice and certs-state accuracy (GO-01, GO-05)
+- [x] 03-37-PLAN.md — Gap: runnable init advice and certs-state accuracy (GO-01, GO-05)
 - [ ] 03-38-PLAN.md — Gap: certs generate / create-ca refuse over an existing CA without --force, per-state remedy; guides unchanged by user decision (WR-17 residual)
 - [ ] 03-46-PLAN.md — Gap: certificate hints in errors.go and the admin connection name commands that suit the state (plan-check W3)
 - [ ] 03-39-PLAN.md — Gap: clients/secrets help names only real subcommands; CLAUDE.md tables deferred (WR-09 residual)
-- [ ] 03-40-PLAN.md — Gap: Ansible audit flag coercion, weak-key guard, preflight wiring test (GO-02, GO-06, GO-08)
+- [x] 03-40-PLAN.md — Gap: Ansible audit flag coercion, weak-key guard, preflight wiring test (GO-02, GO-06, GO-08)
 - [ ] 03-41-PLAN.md — Gap: idempotent Ansible templates, no key in --diff (WR-11)
 - [ ] 03-42-PLAN.md — Gap: passphrase file fail-early, empty file, newline tolerance, path cases (GO-04, GO-07, GO-08)
 - [ ] 03-43-PLAN.md — Gap: branch-aware guard test, Ansible guide prerequisites and re-run text (GO-03, WR-10)
@@ -331,7 +331,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 29/30 | In Progress | - |
+| 3. Hero Deployment & Core-Value Proof | 33/46 | In Progress | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
