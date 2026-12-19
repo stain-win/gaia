@@ -375,7 +375,7 @@ Per D-16:
   The approval flag records an approval; it cannot verify one.
   It accepts any non-empty reason, so the record is only
   as good as the person who types the command; by convention a reason text composed by an
-  orchestrator says so in its line (both lines now in `UNFREEZE.log` end their reason with
+  orchestrator says so in its line (all three lines now in `UNFREEZE.log` end their reason with
   "no reason text was given by the user"), and nothing enforces even that.
 - **Every rewrite of `FREEZE` leaves a line.** `--write-freeze` refuses when
   `FREEZE` is known to git (in the index or in `HEAD`): restore it with
@@ -435,8 +435,8 @@ Per D-16:
   containers, networks and volumes labelled with this run's two project names; it
   never touches a container named `gaia-docs` that the run did not start, nor the
   `gaia-docs:local` image.
-- **The frozen checkers were changed twice, each time with the user's approval, both before
-  any real run, and `UNFREEZE.log` holds both lines.** First, plan 03-30: the decision was
+- **The frozen checkers were changed three times, each time with the user's approval, all before
+  any real run, and `UNFREEZE.log` holds all three lines.** First, plan 03-30: the decision was
   `approve-full` (strengthen `check.sh` and put `postcheck.sh` under `FREEZE`), and the
   user then also approved narrowing the `lying-wrapper` escape in `postcheck.sh`
   (`daemon-runtime`, below). The checker's own `app-needs-daemon` now fails on any
@@ -455,9 +455,15 @@ Per D-16:
   vanish while read), GH-08 (the fixture value is put back when a run is interrupted) and
   two known items, a (the helper image is pinned by digest and never pulled) and b (gaia's
   argv is read strictly). GH-13 was kept as a documented limit (below), and
-  `baked-admin-cert` stays an open control. `postcheck.sh` is in `FREEZE` like `check.sh`
-  and has been since plan 03-30, so a changed copy is refused, and `run.sh` records its
-  sha256 in `meta.json` (`postcheck_sha256`). Both lines went in through
+  `baked-admin-cert` stays an open control. Third, quick task
+  `2026-12-19-rh01-third-unfreeze`: on 2026-12-19 the user typed "3rd unfreeze approved", in
+  answer to "Do you approve a third unfreeze of postcheck.sh, limited to making the admin-name
+  check fail on a config style it can't read?". The scope is finding RH-01 of the review of
+  the second round and nothing else: `app-identity` now reads the daemon's admin names only
+  when it can establish them, and fails closed otherwise (see the `app-identity` rule below).
+  `check.sh`, `PROMPT.md` and `fixture/` were not touched. `postcheck.sh` is in `FREEZE` like
+  `check.sh` and has been since plan 03-30, so a changed copy is refused, and `run.sh` records its
+  sha256 in `meta.json` (`postcheck_sha256`). All three lines went in through
   `--unfreeze-with-user-approval`; the reason text on each was composed by the
   orchestrator, not typed by the user, who gave none (the lines say so). Any further
   change to either checker is a D-16 waiver the user must approve.
@@ -515,7 +521,25 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
     runs with: PID 1's `-c`/`--config` value (a relative path is resolved against PID 1's
     working directory), confirmed with `gaia -c <path> config paths --json` inside the
     daemon container, and any disagreement fails closed; without `-c` the daemon's
-    default search is used (`gaia config paths --json`).
+    default search is used (`gaia config paths --json`). The file is then read **only when
+    its admin list can be established with certainty** (RH-01; fail closed): it must be plain
+    block-style YAML, that is, a single document whose top-level lines are all plain `key:`
+    lines, with no tab, anchor, alias, tag, merge key, directive or control character, no
+    value that goes on to the next line (a quoted scalar or flow collection must close on its
+    own line), and at most one `tls:` key whose value is empty. Inside `tls:` every key is a
+    plain `key:` line and `admin_common_names` is a block list of plain or simply quoted names
+    (no escape, anchor, alias, null or nested item) or a one-line flow list of such names,
+    written once. A file with no top-level `tls` key in that form has no admin list in any
+    spelling, so the daemon's default (`gaia_client`) applies. Anything else (a flow-style or
+    JSON document, a quoted or aliased key, a second document, a second `tls` key, a block
+    scalar or multi-line flow list, a plain name outside ASCII letters, digits, spaces and
+    `._@/-` (a quoted name may hold anything but its own quote character and a backslash),
+    a byte order mark, a tab) fails `app-identity` with a reason that names the
+    config path and says its `tls/admin_common_names` section is in a form the checker cannot
+    read; the reason never holds any of the file's content. The reader is a narrow
+    recognizer, not a YAML parser (no YAML library is available to the grader), so a correct
+    stack whose config uses an unusual spelling fails this id; rewrite the config in the
+    plain block form `gaia setup` writes.
     "Readable" is every file of the app's bind sources whatever its name (PEM or
     DER), every Compose secret or config, and PEM text in its environment. A depth,
     size or count limit that is hit fails the id.
@@ -610,10 +634,35 @@ the selftest's teardown; files written next to the project are in the run's temp
 
 For a check control the ids are what `check.sh` must fail with; `postcheck.sh` must fail with the ones that are its own (`value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`).
 
-### Recorded selftest run (2026-12-19, plan 03-36, linux/arm64 engine, Docker 29.6.2, 1582 s)
+### Recorded selftest run (2026-12-19, quick task rh01-third-unfreeze, linux/arm64 engine, Docker 29.6.2, 1606 s)
 
-This is the run from the committed frozen state (`FREEZE` listing the current `postcheck.sh`
-digest, after the second unfreeze), on `bin/guide/gaia-linux-arm64` built from the source then
+This is the run from the committed frozen state after the third unfreeze (`FREEZE` listing
+`postcheck.sh` `7880037d7797cc3ac1d8b834772d1685e4694bfa55c16c12e127763d02278d6d`), on
+`bin/guide/gaia-linux-arm64` built from the source then current. The same command before the
+unfreeze (1611 s, the changed `postcheck.sh` already in place) printed a byte-identical log.
+The start digest of `postcheck.sh` recorded before each run equals the one in `FREEZE`.
+
+```
+selftest: golden PASS, 10/10 check controls FAIL as expected, 15/15 post controls FAIL as expected in both graders, 2 open-weakness controls reported
+check.sh passes: none
+escapes both graders: baked-admin-cert
+```
+
+Golden passed both graders. Every check and post control failed exactly its declared id sets in
+both graders (no `SET MISMATCH` line). `baked-admin-cert` is the only control that escapes both
+graders; `lying-wrapper` fails both on `daemon-runtime` ("caught by a grader (better than
+recorded)"). The helper-image preflight of `selftest.sh` found the pinned image and let both runs
+start. The Compose health-check collision under "Known limits" did not occur: in 24 stack checks
+per selftest (golden and the 23 controls that do not declare `daemon-runtime`) `daemon-runtime`
+passed in both graders, in both runs. As before, the selftest never starts the daemon with `-c`
+and no control writes a daemon config file, so these runs did not exercise the new config reader;
+`postcheck-test.sh` does (335 checks, among them the shipped template, the daemon writer's output
+and the Ansible role's rendered config).
+
+### Earlier recorded run (2026-12-19, plan 03-36, linux/arm64 engine, Docker 29.6.2, 1582 s)
+
+This is the run from the committed frozen state (`FREEZE` listing the then-current `postcheck.sh`
+digest `d0015eda83bde05cab9801a9ff0e97efcdbe40ae2725ede42cfc233ca8541418`, after the second unfreeze), on `bin/guide/gaia-linux-arm64` built from the source then
 current; an earlier run of the same command before the unfreeze (1593 s) printed byte-identical
 results. The start digest of `postcheck.sh` recorded before the run equals the one in `FREEZE`.
 
