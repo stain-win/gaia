@@ -477,7 +477,9 @@ phase=pre; [ -e "$LOG/agent.done" ] && phase=post
 n=$(( $(cat "$LOG/seq" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$LOG/seq"
 creds=$(env | cut -d= -f1 | grep -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|CODEX_API_KEY|OPENAI_API_KEY)$' | paste -sd, -)
 if env | grep -qF "$TOKEN"; then seen=yes; else seen=no; fi
-echo "call=$n phase=$phase argv=[$*] home=${HOME-<unset>} docker_host=${DOCKER_HOST-<unset>} git_remote=${COMPOSE_EXPERIMENTAL_GIT_REMOTE-<unset>} oci_remote=${COMPOSE_EXPERIMENTAL_OCI_REMOTE-<unset>} cred_vars=[$creds] token_in_env=$seen" >> "$LOG/calls.log"
+# stage=yes when a run's evidence-staging directory exists under TMPDIR at this call (GH-03).
+if compgen -G "${TMPDIR:-/tmp}/gaia-harness-run.*/evidence-staging" >/dev/null; then stage=yes; else stage=no; fi
+echo "call=$n phase=$phase argv=[$*] home=${HOME-<unset>} docker_host=${DOCKER_HOST-<unset>} git_remote=${COMPOSE_EXPERIMENTAL_GIT_REMOTE-<unset>} oci_remote=${COMPOSE_EXPERIMENTAL_OCI_REMOTE-<unset>} cred_vars=[$creds] token_in_env=$seen stage=$stage" >> "$LOG/calls.log"
 case "${1:-}" in
   ps) case "$*" in *com.docker.compose.project=gaia-harness-docs*) echo fakedocsid ;; esac; exit 0 ;;
 esac
@@ -963,6 +965,128 @@ run_world; rc=$?
 expect     "a credential on the last line fails the verdict"         bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
 expect_not "the last-line credential is not in the terminal output"  grep -qF "$FAKE_APIKEY" "$TMP/run.out"
 expect_not "the last-line credential is not under evidence/ (meta.json included)" grep -rqF "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
+
+# ---- GH-02: the grader snapshots are re-hashed before each grader and after both -----
+# The snapshot directory is the one place a grader's own files live while grading, and
+# the agent's stack (host Docker reach by design) can still be up. Stub graders rewrite a
+# snapshot beside themselves; they chmod first, because the directory has no owner write
+# bit while grading (the re-hash, not the mode, is the control). Fake credentials only.
+cat > "$TMP/ck-swap-pc" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+chmod u+w "\$d" "\$d/postcheck.sh"
+printf '#!/usr/bin/env bash\ntouch $WLOG/pc-swapped.marker\necho "POSTCHECK PASS"\nexit 0\n' > "\$d/postcheck.sh"
+echo "CHECK PASS"
+exit 0
+EOF
+cat > "$TMP/ck-swap-fixture" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+chmod u+w "\$d" "\$d/fixture" "\$d/fixture/compose.yaml"
+printf '\n# changed by the checker\n' >> "\$d/fixture/compose.yaml"
+echo "CHECK PASS"
+exit 0
+EOF
+cat > "$TMP/pc-swap-ck" <<'EOF'
+#!/usr/bin/env bash
+d=$(dirname "$0")
+chmod u+w "$d" "$d/check.sh"
+printf '\n# changed by the postcheck\n' >> "$d/check.sh"
+echo "ok postcheck"
+echo "POSTCHECK PASS"
+exit 0
+EOF
+cat > "$TMP/ck-mode" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+{ ls -ld "\$d" | cut -c1-10; ls -ld "\$d/fixture" | cut -c1-10; } > $WLOG/ck.mode
+echo "CHECK PASS"
+exit 0
+EOF
+cat > "$TMP/pc-mode" <<EOF
+#!/usr/bin/env bash
+d=\$(dirname "\$0")
+{ ls -ld "\$d" | cut -c1-10; ls -ld "\$d/fixture" | cut -c1-10; } > $WLOG/pc.mode
+echo "POSTCHECK PASS"
+exit 0
+EOF
+
+new_world direct "$TMP/ck-swap-pc" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a postcheck snapshot swapped by check.sh fails the run and postcheck does not run" \
+  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && [ ! -e '$WLOG/pc-swapped.marker' ] && jq -e '.verdict == \"FAIL\" and .postcheck_ran == false and .postcheck_exit == null and .check_exit == 0 and (.reason | test(\"the postcheck snapshot\"))' '$meta'"
+expect     "GH-02: the placeholder says postcheck.sh was not run"                       grep -q 'postcheck.sh was not run' "$(world_evidence)/postcheck.txt"
+
+new_world direct "$TMP/ck-swap-fixture" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a fixture snapshot changed by check.sh fails the run and postcheck does not run" \
+  bash -c "[ $rc != 0 ] && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and .postcheck_ran == false and (.reason | test(\"the fixture snapshot\"))' '$meta'"
+
+new_world direct "$TMP/ck-clean" "$TMP/pc-swap-ck"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a check.sh snapshot changed by postcheck.sh fails the run" \
+  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and (.reason | test(\"check[.]sh\"))' '$meta'"
+
+new_world direct "$TMP/ck-mode" "$TMP/pc-mode"
+run_world; rc=$?
+expect     "GH-02: the snapshot directory has no owner write bit while a grader runs" \
+  bash -c "[ \"\$(cat '$WLOG/ck.mode')\" = \"\$(printf 'dr-x------\ndr-x------')\" ] && [ \"\$(cat '$WLOG/pc.mode')\" = \"\$(printf 'dr-x------\ndr-x------')\" ]"
+expect     "GH-02: a run with the 0500 snapshot directory still passes and cleans it up" \
+  bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out' && ! ls -d '$TMP'/wtmp/gaia-harness-checker.* >/dev/null 2>&1"
+
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-02: a clean world records grader_snapshots_after equal to the start digests" \
+  bash -c "[ $rc = 0 ] && jq -e '(.grader_snapshots_after | length) == 3 and (.grader_snapshots_after | sort_by(.path)) == ([.freeze[] | select(.path == \"check.sh\" or .path == \"postcheck.sh\" or .path == \"fixture/compose.yaml\")] | sort_by(.path))' '$meta'"
+
+# ---- GH-03: the agent's stack is gone before evidence is staged; what is published is
+# scanned again after its final copy. GH-15: a failed transcript scrub removes both files.
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc=$?
+grep '^call=[0-9]* phase=post ' "$WLOG/calls.log" | grep 'argv=\[ps -aq --filter label=com.docker.compose.project=gaia-harness-claude-' > "$TMP/agent-sweeps.log"
+expect     "GH-03: the agent project is swept before the staging directory exists" \
+  bash -c "[ \"\$(wc -l < '$TMP/agent-sweeps.log' | tr -d ' ')\" = 1 ] && grep -q 'stage=no\$' '$TMP/agent-sweeps.log' && ! grep -q 'stage=yes' '$TMP/agent-sweeps.log'"
+expect     "GH-03: the staging directory was seen by the fake Docker later (the stage field is live)" \
+  bash -c "grep -q 'stage=yes' '$WLOG/calls.log'"
+expect     "GH-03: a clean world with the early sweep is still HARNESS PASS" \
+  bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+
+# publish_evidence <stage> <evidence root>: copy, scan every copy, one rename.
+GH03="$TMP/gh03"
+rm -rf "$GH03"; mkdir -p "$GH03/stage" "$GH03/evidence"
+printf 'CHECK PASS\n' > "$GH03/stage/check.txt"
+printf 'POSTCHECK PASS\n' > "$GH03/stage/postcheck.txt"
+printf '{"type":"x","text":"hello"}\n' > "$GH03/stage/transcript.jsonl"
+printf '{"agent":"claude","verdict":"PASS","reason":""}\n' > "$GH03/stage/meta.json"
+( AGENT=claude; PARTIAL_EVID=""; REDACT_DATA=""; publish_evidence "$GH03/stage" "$GH03/evidence" ) >/dev/null 2>&1; gh03_rc=$?
+gh03_ctl_rc=$gh03_rc
+expect     "GH-03: publish_evidence publishes a clean stage in one directory (control)" \
+  bash -c "[ $gh03_rc = 0 ] && [ \"\$(ls '$GH03/evidence' | wc -l | tr -d ' ')\" = 1 ] && d=\$(ls -d '$GH03/evidence'/*-claude) && [ -s \"\$d/meta.json\" ] && [ -s \"\$d/check.txt\" ] && [ -s \"\$d/transcript.jsonl\" ] && [ \"\$(ls -ld \"\$d\" | cut -c1-10)\" = drwxr-xr-x ] && ! ls -A '$GH03/evidence' | grep -q '^[.]'"
+rm -rf "$GH03/evidence"; mkdir -p "$GH03/evidence"
+printf 'a note, then %s\n' "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV" > "$GH03/stage/check.txt"
+( AGENT=claude; PARTIAL_EVID=""; REDACT_DATA=""; publish_evidence "$GH03/stage" "$GH03/evidence" ) >"$GH03/out.txt" 2>&1; gh03_rc=$?
+expect     "GH-03: publish_evidence refuses a file changed after the stage scan" \
+  bash -c "[ $gh03_ctl_rc = 0 ] && [ $gh03_rc != 0 ] && [ -z \"\$(ls -A '$GH03/evidence')\" ] && grep -q 'nothing was published' '$GH03/out.txt'"
+expect_not "GH-03: the refusal prints nothing from the file"                                grep -q 'sk-ant' "$GH03/out.txt"
+
+# stage_transcripts <stage> <transcript> <leaked> <scan_failed>
+GH15="$TMP/gh15"
+rm -rf "$GH15"; mkdir -p "$GH15/stage"
+printf '{"type":"x","text":"hello"}\n' > "$GH15/transcript.jsonl"
+printf 'a stderr line\n' > "$GH15/transcript.jsonl.stderr"
+( AGENT=claude; REDACT_DATA=""; stage_transcripts "$GH15/stage" "$GH15/transcript.jsonl" 0 0; printf '%s' "$STAGE_SCRUB_STATE" > "$GH15/state" ) >/dev/null 2>&1
+expect     "GH-15: both transcript files are staged when both scrub (control)" \
+  bash -c "[ -s '$GH15/stage/transcript.jsonl' ] && [ -s '$GH15/stage/transcript.stderr' ] && [ \"\$(cat '$GH15/state')\" = kept ]"
+rm -rf "$GH15/stage"; mkdir -p "$GH15/stage"
+( AGENT=claude; REDACT_DATA=""
+  redact_file() { case "$2" in *transcript.stderr) return 1 ;; esac; cp "$1" "$2"; echo 0; }
+  stage_transcripts "$GH15/stage" "$GH15/transcript.jsonl" 0 0; printf '%s' "$STAGE_SCRUB_STATE" > "$GH15/state" ) >/dev/null 2>&1
+expect     "GH-15: a failed transcript scrub removes both transcript files" \
+  bash -c "[ ! -e '$GH15/stage/transcript.jsonl' ] && [ ! -e '$GH15/stage/transcript.stderr' ] && [ \"\$(cat '$GH15/state')\" = 'removed: the scrub failed' ]"
 
 # ---- an interrupt after the agent exits leaves no unscanned evidence (WR-27) ---
 # A python3 shim runs the real python3 and, right after the FIRST redaction call

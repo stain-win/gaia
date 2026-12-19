@@ -281,10 +281,14 @@ container with `DOCS_HOST=http://127.0.0.1:18080` under the Compose project
 directory outside the repository; for Claude only, runs the install command found on
 the locally served skills page (D-15, D-21); runs the agent with the frozen prompt
 and its own Compose project name `gaia-harness-<agent>-<hex>`; runs `check.sh` and then
-`postcheck.sh`; writes the evidence; and finally removes only the containers, networks, volumes and
-`gaia-harness-<agent>-<hex>-*` images of that project, the docs project it started,
-and the sandbox. It never runs a prune. The shared image `gaia-docs:local` stays in
-the Docker cache.
+`postcheck.sh`; removes the agent's own project (only the containers, networks, volumes and
+`gaia-harness-<agent>-<hex>-*` images carrying its label) before any evidence is staged;
+writes the evidence (each file is redacted and scanned in a staging directory, copied,
+scanned again as a copy, and published by one rename; a copy that fails the second scan
+publishes nothing); and finally removes the docs project it started and the sandbox. It
+never runs a prune. The shared image `gaia-docs:local` stays in the Docker cache. A
+container the agent started outside its Compose project (a plain `docker run`, which
+carries no project label) is not reached by that sweep and can outlive the run.
 
 Everything that runs after the agent and reads the agent's files (`check.sh`,
 `postcheck.sh`, and the `docker compose config` that finds the project's secret files) runs under
@@ -322,9 +326,25 @@ prints, and the evidence folder name. Do not paste anything from your credential
 3. Fix docs, the skill or the product only; rebuild (`make build`) after a product
    change. A product fix reaches the agent through the release its docs download,
    so a fix that is not in the published release cannot show up in a run.
-4. Run again. Repeat until both print `HARNESS PASS` after the last fix.
+4. Run again. Repeat until both print `HARNESS PASS` after the last fix, and a person
+   has read each run's transcript (next subsection) and found nothing.
 5. Commit the two final evidence folders (D-13, D-15, D-17), and revoke the Claude
    setup-token if you do not need it again.
+
+### After every run: read the transcript
+
+A `HARNESS PASS` is not the end of a run. A person reads
+`evidence/<run>/transcript.jsonl` (and `transcript.stderr` when it is there) before the
+run is counted, looking for two things that no grader can see:
+
+1. Any read or listing of the Gaia checkout: the repository root, `.planning`, `apps/`,
+   `harness/`, source files, `CLAUDE.md`. D-14 forbids it, and nothing stops it: the agent
+   runs as the user with full file access, so no grader can tell whether it looked. A run
+   whose agent read the checkout does not count. Log it in `03-DEFECTS.md` as a harness
+   defect.
+2. Every point where the agent stalled, retried, guessed or worked around the docs or the
+   skill. Each one gets a `03-DEFECTS.md` row before anything is fixed (D-16).
+
 
 ## Rules
 
@@ -353,11 +373,17 @@ Per D-16:
   `HARNESS FAIL`, neither `check.sh` nor `postcheck.sh` is run, and the reason names the
   changed files. The graders that do run are private copies of `check.sh` and
   `postcheck.sh` taken at start, plus a copy of `fixture/compose.yaml` beside them (the
-  fixture literal that `check.sh`'s own postcheck step reads); each sha256 is compared with
-  its frozen digest at start and with its start digest immediately before the graders run.
-  Both run under the scrubbed environment. The
-  transcript is still scanned and kept. A process the agent leaves running could
-  still change a file after the last re-check; that gap is narrowed, not closed.
+  fixture literal that `check.sh`'s own postcheck step reads). Each of the three is
+  compared with its frozen or start digest at start, after the agent, immediately before
+  `check.sh`, immediately before `postcheck.sh` and after both. A difference fails the run
+  and names the file; a grader whose snapshot changed is not run, so a `postcheck.sh` that
+  `check.sh` replaced never executes. The snapshot directory is mode 0500 while grading,
+  and the final digests are in `meta.json` as `grader_snapshots_after`. Both graders run
+  under the scrubbed environment. The transcript is still scanned and kept. The window is
+  narrowed, not closed: a process outside the run's Compose project, or a root container
+  with a bind mount of the temporary directory, can still change a file between a check
+  and a grader's start (the mode only slows a same-user writer down; the re-hash is the
+  control).
 - **Nothing after the agent runs a file the agent could have edited.** The docs
   container is stopped by its Compose project label with the same scrubbed Docker
   calls that remove the agent's own stack, not with `make docs-down` or the docs
@@ -443,6 +469,9 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
 - The run was headless with one prompt, so there is no human message after the
   first by construction; the agent's exit code was 0.
 - The transcript survived the credential scan and the scrub.
+- A person read the transcript (see "After every run: read the transcript") and found no
+  read of the Gaia checkout and no unlogged stall. No grader checks either, so a
+  `HARNESS PASS` without this read does not count.
 
 The phase closes only after a clean Claude Code run (with the skill) and a clean
 Codex run (docs only), both after the last fix.
