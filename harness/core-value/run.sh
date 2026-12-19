@@ -580,9 +580,14 @@ prepare_scrub_env() {
     chmod 0700 "$SCRUB_HOME/.docker"
     ln -sfn "$plugins" "$SCRUB_HOME/.docker/cli-plugins"
   fi
+  # LC_ALL=C is fixed here, and the caller's LANG and LC_ALL are not forwarded: the
+  # frozen check.sh greps at lines 99 and 210 skip a line that holds an invalid byte
+  # when they run in a UTF-8 locale (GH-01, reproduced in 03-VERIFICATION.md), and
+  # check.sh cannot be edited without an unfreeze. Python 3.7+ switches to UTF-8 mode
+  # in the C locale, so postcheck.sh's scans are unaffected.
   SCRUB_CMD=(env -i "PATH=$PATH" "HOME=$SCRUB_HOME" "DOCKER_HOST=$host"
-    COMPOSE_EXPERIMENTAL_GIT_REMOTE=false COMPOSE_EXPERIMENTAL_OCI_REMOTE=false)
-  for v in TERM LANG LC_ALL TMPDIR USER LOGNAME HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+    COMPOSE_EXPERIMENTAL_GIT_REMOTE=false COMPOSE_EXPERIMENTAL_OCI_REMOTE=false LC_ALL=C)
+  for v in TERM TMPDIR USER LOGNAME HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
     [ -z "${!v:-}" ] || SCRUB_CMD+=("$v=${!v}")
   done
   SCRUB_READY=1
@@ -1235,7 +1240,7 @@ main() {
   END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   # ---- verdict ----
-  local verdict reason=""
+  local verdict reason="" check_last=""
   if [ "$agent_rc" != "0" ]; then reason="the agent exited with $agent_rc"; fi
   # The checker's last line is quoted only from the scrubbed evidence copy, never
   # from the raw output: it reaches the terminal and meta.json.
@@ -1250,6 +1255,14 @@ main() {
   fi
   if [ "$check_state" != "kept" ]; then
     reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built or failed)"
+  elif [ "$checker_ran" = "true" ] && [ "$check_rc" = "0" ]; then
+    # An exit status alone is not a pass: the checker must have reached its verdict line
+    # (GH-09). Its last line is read from the scrubbed evidence copy, printable
+    # characters only, like the postcheck's.
+    check_last=$(tail -n 1 "$stage/check.txt" 2>/dev/null | LC_ALL=C tr -cd '[:print:]' | cut -c1-300 || true)
+    if [ "$check_last" != "CHECK PASS" ]; then
+      reason="${reason:+$reason; }the checker exited 0 without ending in CHECK PASS"
+    fi
   fi
   # postcheck.sh must pass as well, and must have reached its own verdict line. Its last
   # line is quoted only from the scrubbed evidence copy, printable characters only.

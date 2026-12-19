@@ -671,10 +671,11 @@ new_world() {
   fi
 }
 
-# run_world: run.sh claude against the world; stdout+stderr go to $TMP/run.out.
+# run_world [VAR=value ...]: run.sh claude against the world; stdout+stderr go to
+# $TMP/run.out. Extra arguments are caller variables added to the clean environment.
 run_world() {
   env -i PATH="$WORLD/bin:$PATH" HOME="$TMP/runhome" TMPDIR="$TMP/wtmp" TERM=dumb \
-    CLAUDE_CODE_OAUTH_TOKEN="$FAKE_TOKEN" ANTHROPIC_API_KEY="$FAKE_APIKEY" \
+    CLAUDE_CODE_OAUTH_TOKEN="$FAKE_TOKEN" ANTHROPIC_API_KEY="$FAKE_APIKEY" "$@" \
     bash "$WORLD/harness/core-value/run.sh" claude --binary "$WORLD/gaia-stub" > "$TMP/run.out" 2>&1
 }
 world_evidence() { ls -d "$WORLD"/harness/core-value/evidence/*-claude* 2>/dev/null | head -n 1; }
@@ -782,6 +783,36 @@ expect     "the clean checker output is in the evidence"             grep -q 'CH
 expect     "the transcript, check.txt and meta.json land in one evidence directory" bash -c "d='$(world_evidence)'; [ -n \"\$d\" ] && [ -s \"\$d/transcript.jsonl\" ] && [ -s \"\$d/check.txt\" ] && [ -s \"\$d/meta.json\" ]"
 expect     "the published evidence directory is readable by others (mode 755)" bash -c "[ \"\$(ls -ld '$(world_evidence)' | cut -c1-10)\" = drwxr-xr-x ]"
 expect_not "no hidden partial directory is left under evidence/ after a pass" bash -c "ls -A '$WORLD/harness/core-value/evidence' | grep -q '^\\.'"
+
+# ---- GH-01: the graders run under LC_ALL=C whatever locale the caller has ----------
+# The frozen check.sh greps (lines 99 and 210) skip a line holding an invalid byte in a
+# UTF-8 locale and check.sh cannot be edited without an unfreeze, so run.sh pins the
+# locale for both graders. The stub graders print the locale they were given; the caller
+# environment carries en_US.UTF-8.
+cat > "$TMP/ck-locale" <<'STUB'
+#!/usr/bin/env bash
+echo "grader=check LC_ALL=${LC_ALL-<unset>} LANG=${LANG-<unset>}"
+echo "CHECK PASS"
+exit 0
+STUB
+cat > "$TMP/pc-locale" <<'STUB'
+#!/usr/bin/env bash
+echo "grader=postcheck LC_ALL=${LC_ALL-<unset>} LANG=${LANG-<unset>}"
+echo "POSTCHECK PASS"
+exit 0
+STUB
+new_world direct "$TMP/ck-locale" "$TMP/pc-locale"
+run_world LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8; rc=$?
+expect     "GH-01: graders run with LC_ALL=C whatever the caller's locale" \
+  bash -c "[ $rc = 0 ] && grep -qxF 'grader=check LC_ALL=C LANG=<unset>' '$(world_evidence)/check.txt' && grep -qxF 'grader=postcheck LC_ALL=C LANG=<unset>' '$(world_evidence)/postcheck.txt' && ! grep -q 'en_US' '$(world_evidence)/check.txt' '$(world_evidence)/postcheck.txt'"
+
+# ---- GH-09: a checker that exits 0 is not a pass unless its last line is CHECK PASS --
+mk_checker "$TMP/ck-nopass" "ok hash" 0
+new_world direct "$TMP/ck-nopass" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "GH-09: a checker that exits 0 without CHECK PASS fails the run" \
+  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out' && jq -e '.verdict == \"FAIL\" and .check_exit == 0 and .checker_ran == true and (.reason | test(\"the checker exited 0 without ending in CHECK PASS\"))' '$meta'"
 
 # ---- WR-23/WR-24 part 1: postcheck.sh is a second grader, and a run passes only if
 # check.sh AND postcheck.sh pass. Stub graders and fake credentials only. ----------
