@@ -1,7 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/stain-win/gaia/apps/gaia/certs"
@@ -13,6 +17,9 @@ var (
 	caName     string
 	serverName string
 	clientName string
+	// caForce lets create-ca and generate replace a CA that already exists.
+	// It is separate from clientForce (clients register --force).
+	caForce bool
 )
 
 // certsCmd represents the base command for certificate management
@@ -40,6 +47,69 @@ func getCertsConfig(cmd *cobra.Command) (*config.Config, error) {
 	return cfg, nil
 }
 
+// caRefusal describes what certs commands found where they are about to write
+// a CA.
+type caRefusal struct {
+	// present lists the CA file names that exist in the certificates directory.
+	present []string
+	// statPath and statErr name a CA path that could not be inspected (an error
+	// other than "does not exist").
+	statPath string
+	statErr  error
+	// dbExists is true when a database exists at the db path, or when it could
+	// not be inspected (the safe assumption is that one exists).
+	dbExists bool
+}
+
+// inspectExistingCA looks at the CA files in cfg.TLS.CertsDirectory and at the
+// database path, without writing anything.
+func inspectExistingCA(cfg *config.Config) caRefusal {
+	var r caRefusal
+	for _, name := range []string{cfg.TLS.CACert, "ca.key"} {
+		path := filepath.Join(cfg.TLS.CertsDirectory, name)
+		if _, err := os.Stat(path); err == nil {
+			r.present = append(r.present, name)
+		} else if !errors.Is(err, os.ErrNotExist) && r.statErr == nil {
+			r.statPath, r.statErr = path, err
+		}
+	}
+	if len(r.present) > 0 || r.statErr != nil {
+		if _, err := os.Stat(cfg.Daemon.DBFile); err == nil || !errors.Is(err, os.ErrNotExist) {
+			r.dbExists = true
+		}
+	}
+	return r
+}
+
+// refuseExistingCA returns a *GaiaError when a CA file is present (or cannot
+// be inspected) in the certificates directory and --force was not given. The
+// whole remedy is in the message: Execute prints only the message text, not
+// the hints. The error is returned unwrapped so wrapError cannot re-label it
+// as a missing CA.
+func refuseExistingCA(cfg *config.Config) error {
+	if caForce {
+		return nil
+	}
+	r := inspectExistingCA(cfg)
+	dir, db := cfg.TLS.CertsDirectory, cfg.Daemon.DBFile
+	switch {
+	case r.statErr != nil:
+		return NewGaiaError(ErrCodeCAExists, fmt.Sprintf(
+			"cannot tell whether a CA already exists: %s could not be inspected (%v). Nothing was written. Fix the permissions on %s, or give --output-dir a directory you can read, and run this command again.",
+			r.statPath, r.statErr, dir), r.statErr)
+	case len(r.present) == 0:
+		return nil
+	case r.dbExists:
+		return NewGaiaError(ErrCodeCAExists, fmt.Sprintf(
+			"a CA already exists in %s (%s) and a Gaia database exists at %s. Do not replace the CA: every certificate issued from it would stop working. Issue certificates from the existing CA instead: for the daemon, gaia certs create-server <hostname>; for the admin CLI, gaia certs create-client gaia_client --admin; for an application, gaia clients register <client-name>.",
+			dir, strings.Join(r.present, ", "), db), nil)
+	default:
+		return NewGaiaError(ErrCodeCAExists, fmt.Sprintf(
+			"a CA already exists in %s (%s) and no Gaia database exists at %s. If an earlier setup stopped before `gaia init` finished, re-run this command with --force, or remove the certificates directory %s and run it again. Replacing the CA invalidates every certificate issued from it.",
+			dir, strings.Join(r.present, ", "), db, dir), nil)
+	}
+}
+
 // createCaCmd represents the `certs create-ca` subcommand.
 var createCaCmd = &cobra.Command{
 	Use:   "create-ca",
@@ -55,6 +125,9 @@ will be used to sign all server and client certificates.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := getCertsConfig(cmd)
 		if err != nil {
+			return err
+		}
+		if err := refuseExistingCA(cfg); err != nil {
 			return err
 		}
 
@@ -80,7 +153,7 @@ var createServerCmd = &cobra.Command{
 This command requires that a CA has already been created (ca.crt and ca.key).
 It will use the CA to sign a new certificate for the specified server hostname.
 The hostname should be the address clients will use to connect to the daemon.`,
-	Args:  cobra.ExactArgs(1),
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := getCertsConfig(cmd)
 		if err != nil {
@@ -158,6 +231,9 @@ var generateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if err := refuseExistingCA(cfg); err != nil {
+			return err
+		}
 
 		fmt.Printf("Generating new TLS certificates in %s...\n", cfg.TLS.CertsDirectory)
 
@@ -201,8 +277,10 @@ func init() {
 	certsCmd.PersistentFlags().StringVarP(&outputDir, "output-dir", "o", "", "Override the certificates directory from config")
 
 	createCaCmd.Flags().StringVar(&caName, "ca-name", "Gaia Root CA", "The Common Name for the Root CA")
+	createCaCmd.Flags().BoolVar(&caForce, "force", false, "Replace an existing CA; every certificate issued from the old CA stops working")
 
 	generateCmd.Flags().StringVar(&caName, "ca-name", "Gaia Root CA", "The Common Name for the Root CA")
 	generateCmd.Flags().StringVar(&serverName, "server-name", "localhost", "The Common Name for the server certificate")
 	generateCmd.Flags().StringVar(&clientName, "client-name", "gaia_client", "The Common Name for the CLI client certificate")
+	generateCmd.Flags().BoolVar(&caForce, "force", false, "Replace an existing CA; every certificate issued from the old CA stops working")
 }

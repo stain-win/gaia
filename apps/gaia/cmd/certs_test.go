@@ -1,6 +1,10 @@
 package cmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -624,5 +628,396 @@ func TestCertsCmdHelp(t *testing.T) {
 			}
 			// Long can be empty for some commands, so we don't test it
 		})
+	}
+}
+
+// caRefusalEnv points the certs commands at a temp certificates directory and
+// a temp config whose db_file is inside the same temp tree, so the refusal
+// logic sees a database path that exists or not under the test's control.
+type caRefusalEnv struct {
+	certsDir string
+	dbPath   string
+}
+
+func newCARefusalEnv(t *testing.T, withDB bool) caRefusalEnv {
+	t.Helper()
+	root := setupTestCertsDir(t)
+	env := caRefusalEnv{
+		certsDir: filepath.Join(root, "certs"),
+		dbPath:   filepath.Join(root, "data", "gaia.db"),
+	}
+	if err := os.MkdirAll(env.certsDir, 0o755); err != nil {
+		t.Fatalf("mkdir certs dir: %v", err)
+	}
+	if withDB {
+		if err := os.MkdirAll(filepath.Dir(env.dbPath), 0o755); err != nil {
+			t.Fatalf("mkdir db dir: %v", err)
+		}
+		if err := os.WriteFile(env.dbPath, []byte("not a real database"), 0o600); err != nil {
+			t.Fatalf("write db: %v", err)
+		}
+	}
+	cfgPath := filepath.Join(root, "gaia-config.yaml")
+	body := "daemon:\n  db_file: " + env.dbPath + "\n"
+	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	origCfg := cfgFile
+	cfgFile = cfgPath
+	t.Setenv("GAIA_DB_FILE", env.dbPath)
+	setOutputDir(t, env.certsDir)
+	caName = "Gaia Root CA"
+	serverName = "localhost"
+	clientName = "gaia_client"
+	setCAForce(t, false)
+	t.Cleanup(func() {
+		cfgFile = origCfg
+		setCAForce(t, false)
+	})
+	return env
+}
+
+// setCAForce sets --force on both CA-writing commands. It goes through the
+// flag set so the test also fails (not just misbehaves) when the flag is
+// missing.
+func setCAForce(t *testing.T, v bool) {
+	t.Helper()
+	val := "false"
+	if v {
+		val = "true"
+	}
+	for _, c := range []*cobra.Command{generateCmd, createCaCmd} {
+		if f := c.Flags().Lookup("force"); f != nil {
+			_ = f.Value.Set(val)
+		} else if v {
+			t.Fatalf("%s has no --force flag", c.Name())
+		}
+	}
+}
+
+func writeCAFile(t *testing.T, dir, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("existing "+name+"\n"), 0o600); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+// snapshotDir returns name -> sha256 of every file in dir.
+func snapshotDir(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir %s: %v", dir, err)
+	}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		sum := sha256.Sum256(b)
+		out[e.Name()] = hex.EncodeToString(sum[:])
+	}
+	return out
+}
+
+func assertSnapshotEqual(t *testing.T, before, after map[string]string) {
+	t.Helper()
+	if len(before) != len(after) {
+		t.Fatalf("file set changed: before %v after %v", before, after)
+	}
+	for name, sum := range before {
+		if after[name] != sum {
+			t.Errorf("%s changed (sha256 %s -> %s)", name, sum, after[name])
+		}
+	}
+}
+
+// captureStdout runs fn with os.Stdout redirected and returns what it wrote.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	defer func() { os.Stdout = orig }()
+	fn()
+	_ = w.Close()
+	os.Stdout = orig
+	return <-done
+}
+
+// runCAWriter runs generate or create-ca and returns its error and stdout.
+func runCAWriter(t *testing.T, which string) (error, string) {
+	t.Helper()
+	c := generateCmd
+	if which == "create-ca" {
+		c = createCaCmd
+	}
+	var err error
+	out := captureStdout(t, func() { err = c.RunE(c, []string{}) })
+	return err, out
+}
+
+func assertNoDBRemedy(t *testing.T, err error, env caRefusalEnv) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected a refusal, got nil")
+	}
+	msg := err.Error()
+	for _, want := range []string{"--force", "remove the certificates directory", env.certsDir, env.dbPath} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q lacks %q", msg, want)
+		}
+	}
+	var ge *GaiaError
+	if !errors.As(err, &ge) || ge.Code != ErrCodeCAExists {
+		t.Errorf("refusal is not a GaiaError with code %s: %#v", ErrCodeCAExists, err)
+	}
+}
+
+func assertWithDBRemedy(t *testing.T, err error, env caRefusalEnv) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected a refusal, got nil")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"create-server <hostname>",
+		"create-client gaia_client --admin",
+		"clients register <client-name>",
+		"Do not replace the CA",
+		env.dbPath,
+		env.certsDir,
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q lacks %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "--force") {
+		t.Errorf("refusal must not offer --force when a database exists: %q", msg)
+	}
+	var ge *GaiaError
+	if !errors.As(err, &ge) || ge.Code != ErrCodeCAExists {
+		t.Errorf("refusal is not a GaiaError with code %s: %#v", ErrCodeCAExists, err)
+	}
+}
+
+func TestGenerateRefusesExistingCANoDatabase(t *testing.T) {
+	env := newCARefusalEnv(t, false)
+	writeCAFile(t, env.certsDir, "ca.crt")
+	before := snapshotDir(t, env.certsDir)
+
+	err, out := runCAWriter(t, "generate")
+
+	assertNoDBRemedy(t, err, env)
+	if strings.Contains(out, "Step 1") {
+		t.Errorf("generate printed a step line before refusing: %q", out)
+	}
+	assertSnapshotEqual(t, before, snapshotDir(t, env.certsDir))
+}
+
+func TestGenerateRefusesExistingCAWithDatabase(t *testing.T) {
+	env := newCARefusalEnv(t, true)
+	writeCAFile(t, env.certsDir, "ca.crt")
+	writeCAFile(t, env.certsDir, "ca.key")
+	before := snapshotDir(t, env.certsDir)
+
+	err, out := runCAWriter(t, "generate")
+
+	assertWithDBRemedy(t, err, env)
+	if strings.Contains(out, "Step 1") {
+		t.Errorf("generate printed a step line before refusing: %q", out)
+	}
+	assertSnapshotEqual(t, before, snapshotDir(t, env.certsDir))
+}
+
+func TestGenerateRefusesCAKeyOnly(t *testing.T) {
+	env := newCARefusalEnv(t, false)
+	writeCAFile(t, env.certsDir, "ca.key")
+	before := snapshotDir(t, env.certsDir)
+
+	err, out := runCAWriter(t, "generate")
+
+	assertNoDBRemedy(t, err, env)
+	if !strings.Contains(err.Error(), "ca.key") {
+		t.Errorf("refusal should name ca.key: %q", err.Error())
+	}
+	if strings.Contains(out, "Step 1") {
+		t.Errorf("generate printed a step line before refusing: %q", out)
+	}
+	assertSnapshotEqual(t, before, snapshotDir(t, env.certsDir))
+}
+
+func TestCreateCaRefusesExistingCA(t *testing.T) {
+	t.Run("no database", func(t *testing.T) {
+		env := newCARefusalEnv(t, false)
+		writeCAFile(t, env.certsDir, "ca.crt")
+		writeCAFile(t, env.certsDir, "ca.key")
+		before := snapshotDir(t, env.certsDir)
+
+		err, out := runCAWriter(t, "create-ca")
+
+		assertNoDBRemedy(t, err, env)
+		if strings.Contains(out, "Generating new Certificate Authority") {
+			t.Errorf("create-ca announced generation before refusing: %q", out)
+		}
+		assertSnapshotEqual(t, before, snapshotDir(t, env.certsDir))
+	})
+	t.Run("database present", func(t *testing.T) {
+		env := newCARefusalEnv(t, true)
+		writeCAFile(t, env.certsDir, "ca.crt")
+		before := snapshotDir(t, env.certsDir)
+
+		err, _ := runCAWriter(t, "create-ca")
+
+		assertWithDBRemedy(t, err, env)
+		assertSnapshotEqual(t, before, snapshotDir(t, env.certsDir))
+	})
+}
+
+func TestCARefusalStatError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: permission errors cannot be provoked")
+	}
+	env := newCARefusalEnv(t, false)
+	// ca.crt cannot be inspected when its directory has no search permission.
+	if err := os.Chmod(env.certsDir, 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(env.certsDir, 0o755) })
+
+	for _, which := range []string{"generate", "create-ca"} {
+		err, out := runCAWriter(t, which)
+		if err == nil {
+			t.Fatalf("%s: expected a refusal for an uninspectable CA path", which)
+		}
+		msg := err.Error()
+		for _, want := range []string{filepath.Join(env.certsDir, "ca.crt"), "permission denied", "Nothing was written"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("%s: refusal %q lacks %q", which, msg, want)
+			}
+		}
+		if strings.Contains(out, "Step 1") || strings.Contains(out, "Generating new Certificate Authority") {
+			t.Errorf("%s printed progress before refusing: %q", which, out)
+		}
+	}
+	_ = os.Chmod(env.certsDir, 0o755)
+	if entries, _ := os.ReadDir(env.certsDir); len(entries) != 0 {
+		t.Errorf("files were written into the certs dir: %v", entries)
+	}
+}
+
+func TestGenerateForceReplacesCA(t *testing.T) {
+	env := newCARefusalEnv(t, true)
+	writeCAFile(t, env.certsDir, "ca.crt")
+	writeCAFile(t, env.certsDir, "ca.key")
+	before := snapshotDir(t, env.certsDir)
+	setCAForce(t, true)
+
+	err, _ := runCAWriter(t, "generate")
+	if err != nil {
+		t.Fatalf("generate --force: %v", err)
+	}
+	after := snapshotDir(t, env.certsDir)
+	if after["ca.crt"] == before["ca.crt"] {
+		t.Error("ca.crt was not replaced")
+	}
+	if _, ok := after["server.crt"]; !ok {
+		t.Error("server.crt was not issued")
+	}
+}
+
+func TestCreateCaForceReplacesCA(t *testing.T) {
+	env := newCARefusalEnv(t, true)
+	writeCAFile(t, env.certsDir, "ca.crt")
+	writeCAFile(t, env.certsDir, "ca.key")
+	before := snapshotDir(t, env.certsDir)
+	setCAForce(t, true)
+
+	err, _ := runCAWriter(t, "create-ca")
+	if err != nil {
+		t.Fatalf("create-ca --force: %v", err)
+	}
+	after := snapshotDir(t, env.certsDir)
+	if after["ca.crt"] == before["ca.crt"] || after["ca.key"] == before["ca.key"] {
+		t.Error("CA files were not replaced")
+	}
+}
+
+func TestCARefusalIsNotRelabelled(t *testing.T) {
+	env := newCARefusalEnv(t, false)
+	writeCAFile(t, env.certsDir, "ca.crt")
+	err, _ := runCAWriter(t, "generate")
+	if err == nil {
+		t.Fatal("expected a refusal")
+	}
+	shown := FormatError(err)
+	if !strings.Contains(shown, ErrCodeCAExists) {
+		t.Errorf("FormatError does not show code %s: %q", ErrCodeCAExists, shown)
+	}
+	for _, bad := range []string{"not found", "create-ca"} {
+		if strings.Contains(shown, bad) {
+			t.Errorf("FormatError output contains %q (re-labelled as a missing CA?): %q", bad, shown)
+		}
+	}
+	// A GaiaError wrapped by fmt.Errorf would be re-labelled by wrapError.
+	var ge *GaiaError
+	if !errors.As(err, &ge) || err != error(ge) {
+		t.Errorf("refusal must be returned directly as *GaiaError, got %T", err)
+	}
+}
+
+func TestCARefusalCommandsResolve(t *testing.T) {
+	for _, withDB := range []bool{false, true} {
+		env := newCARefusalEnv(t, withDB)
+		writeCAFile(t, env.certsDir, "ca.crt")
+		err, _ := runCAWriter(t, "generate")
+		if err == nil {
+			t.Fatalf("withDB=%v: expected a refusal", withDB)
+		}
+		invs := scanGaiaInvocations(err.Error())
+		if len(invs) == 0 {
+			t.Fatalf("withDB=%v: refusal names no gaia command: %q", withDB, err.Error())
+		}
+		for _, inv := range invs {
+			if err := resolveGaiaCommand(inv.words); err != nil {
+				t.Errorf("withDB=%v: `gaia %s` does not resolve: %v", withDB, strings.Join(inv.words, " "), err)
+			}
+			if err := validateGaiaArgs(inv); err != nil {
+				t.Errorf("withDB=%v: `gaia %s` fails its argument validator: %v", withDB, strings.Join(inv.words, " "), err)
+			}
+		}
+	}
+
+	// The database-present text names three commands with fixed argument
+	// shapes; the scanner stops at `gaia_client --admin`, so check those
+	// shapes against the real cobra commands as well.
+	for _, tc := range []struct {
+		path []string
+		args []string
+	}{
+		{[]string{"certs", "create-server"}, []string{"<hostname>"}},
+		{[]string{"certs", "create-client"}, []string{"gaia_client"}},
+		{[]string{"clients", "register"}, []string{"<client-name>"}},
+	} {
+		found, leftover, err := rootCmd.Find(tc.path)
+		if err != nil || len(leftover) != 0 {
+			t.Fatalf("%v does not resolve: %v %v", tc.path, err, leftover)
+		}
+		if err := found.ValidateArgs(tc.args); err != nil {
+			t.Errorf("%v rejects %v: %v", tc.path, tc.args, err)
+		}
+	}
+	if f := createClientCmd.Flags().Lookup("admin"); f == nil {
+		t.Error("create-client has no --admin flag")
 	}
 }
