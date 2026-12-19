@@ -1165,6 +1165,7 @@ def main():
         else:
             # per sample: the hard rules
             seen_count = {}
+            persist_info = {}
             for n, recs in enumerate(tabs):
                 if not recs:
                     found.add("the process table was empty (sample %d)" % (n + 1))
@@ -1189,10 +1190,9 @@ def main():
                         if not (gaia and is_start(args)):
                             found.add("PID 1 is %s (sha256 %s), not a gaia executable running start; a wrapper must exec into gaia" % (exe, dig))
                     else:
-                        # GH-06: persistent means the SAME pid in two or more samples; two
-                        # different health-check processes are not one persistent process.
-                        k2 = (pid, "gaia" if gaia else "other", exe, dig, tuple(argv))
+                        k2 = ("gaia" if gaia else "other", exe, dig, tuple(argv))
                         seen_count[k2] = seen_count.get(k2, 0) + 1
+                        persist_info[k2] = (pid, gaia, args)
                 if starts > 1:
                     found.add("more than one gaia daemon process (%d running start, sample %d)" % (starts, n + 1))
                 if len(digs) > 1:
@@ -1200,8 +1200,8 @@ def main():
             for k2, cnt in seen_count.items():
                 if cnt < 2:
                     continue
-                pid, kind, exe, dig, argv = k2
-                gaia = kind == "gaia"
+                kind, exe, dig, argv = k2
+                pid, gaia, args = persist_info[k2]
                 if gaia:
                     if not short_lived(list(argv[1:])) and not is_start(list(argv[1:])):
                         found.add("process %s (%s, a gaia executable) is an extra gaia process that is not a short read-only command" % (pid, exe))

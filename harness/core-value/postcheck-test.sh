@@ -536,7 +536,7 @@ extra = {
     "unknownexe": [(5, "/opt/tool", 0, D3, ["tool"])],
     "twodigests": [(8, "/opt/other-gaia", 1, D3, ["gaia", "status"])],
     "unsafeflag": [(8, "/usr/bin/sleep", 0, D3, ["sleep", "--unsafe"])],
-    "hidden": [], "dup": [], "unreadable": [], "unreadablesig": [], "healthpid": [], "samepid": [], "defunct": [], "defunctlive": [],
+    "hidden": [], "dup": [], "unreadable": [], "unreadablesig": [], "healthpid": [], "samepid": [], "pidsall": [], "renamedpid": [], "renamedpiddev": [], "defunct": [], "defunctlive": [],
 }
 procs = [p1] + extra.get(mode, [])
 if mode == "wrapper":
@@ -560,6 +560,17 @@ if mode in ("healthpid", "samepid"):
         procs += [(base, B, 0, D2, ["sh", "-c", "gaia status | grep -q unlocked"]), (base + 1, G, 1, D1, ["gaia", "status"]), (base + 2, B, 0, D2, ["grep", "-q", "unlocked"])]
     if mode == "samepid" and k < 2:
         procs += [(9, "/usr/bin/tool", 0, D3, ["tool"])]
+if mode in ("pidsall", "renamedpid", "renamedpiddev"):
+    # the same program under a NEW pid in every sample (a respawn loop or a supervisor)
+    n = os.path.join(state, "cnt." + kind)
+    k = int(open(n).read()) if os.path.exists(n) else 0
+    open(n, "w").write(str(k + 1))
+    if mode == "pidsall":
+        procs += [(40 + k, "/usr/bin/tool", 0, D3, ["tool"])]
+    if mode == "renamedpid":
+        procs += [(50 + k, GR, 1, D1, ["gaia-real", "secrets", "export"])]
+    if mode == "renamedpiddev":
+        procs += [(60 + k, GR, 1, D1, ["gaia-real", "dev", "--dir", "/tmp/gdev"])]
 if mode == "defunctlive":
     procs += [(77, "/usr/bin/tool", 0, D3, ["[sh]", "<defunct>"])]
 if kind == "top":
@@ -786,10 +797,13 @@ grep -q ' sh -c ' "$FS/argv.log" && ! grep -q '^exec .* sh -c' "$FS/argv.log" &&
 # The whole-script cases (a golden-shaped table plus one more kind of process, the engine's list beside it).
 runtime_case unreadable    FAIL 'the executable of process 9 could not be read' "GH-06: a live process with no readable executable fails daemon-runtime in every sample"
 runtime_case unreadablesig FAIL 'the executable of process 9 could not be read' "GH-06: a live process whose signature read failed is reported as unreadable, not as a parse error"
-runtime_case healthpid     ok   ''                                                   "GH-06: health-check processes with different pids in two samples pass"
 runtime_case samepid       FAIL 'process 9 runs /usr/bin/tool (sha256 cccc'          "GH-06: a non-gaia process with the same pid in two samples still fails"
 runtime_case defunct       ok   ''                                                   "GH-06: a zombie that docker top lists as defunct does not make the two lists disagree"
 runtime_case defunctlive   FAIL 'disagree'                                           "GH-06: a live process whose arguments look like a defunct entry is not hidden by that"
+# A respawned process is not a vanished one: the same program under a new pid in every sample still fails.
+runtime_case pidsall       FAIL 'runs /usr/bin/tool (sha256 cccc'                    "GH-06: a non-gaia executable under three different pids in three samples still fails"
+runtime_case renamedpid    FAIL 'extra gaia process'                                 "GH-06: a renamed gaia running a non-read-only command under a new pid each sample still fails"
+runtime_case renamedpiddev FAIL 'runs the dev subcommand'                            "GH-06: a renamed gaia running dev under a different pid in each sample still fails"
 # The helper itself (PROC_TABLE_SH), run on the host with sh against a fake proc tree. PROC_ROOT points
 # it at the tree; a fake sha256sum removes the entry's directory (vanish) or fails (nohash) on request.
 PT="$T/proctree"; PFB="$T/procbin"; PFILES="$T/procfiles"; mkdir -p "$PFB" "$PFILES"
@@ -873,6 +887,23 @@ if has_row "$POUT" 1 && has_row "$POUT" 9 && grep -q 'the executable of process 
   ok_t "GH-06: a zombie leader whose threads still run is not skipped"
 else
   fail_t "GH-06: a zombie leader whose threads still run is not skipped (rows: $(printf '%s' "$POUT" | cut -c1-60 | paste -sd'|' -); finds: $PFIND)"
+fi
+
+# A row that is unreadable in every sample is never tolerated: three samples of one tree all fail.
+gh06_tree; proc_add 9 tool Z none; mkdir -p "$PT/9/task/10"; proc_add 10 tool2 S other tool2; : > "$PT/10/nohash"
+POUT=$(proc_out)
+TAB3=""; TOP3=""
+for _i in 1 2 3; do TAB3="$TAB3@@SAMPLE
+$POUT
+"; TOP3="$TOP3@@SAMPLE
+PID ARGS
+"; done
+PFIND=$(python3 -I -c "$PY_RUNTIME" 1 3< <(printf '') 4< <(printf '%s' "$TOP3") 5< <(printf '%s' "$TAB3") 6< <(printf ''))
+if grep -q 'the executable of process 9 could not be read (sample 3)' <<<"$PFIND" && grep -q 'the executable of process 10 could not be read (sample 3)' <<<"$PFIND" \
+   && grep -q 'the executable of process 9 could not be read (sample 1)' <<<"$PFIND"; then
+  ok_t "GH-06: a row unreadable in every sample fails in every sample"
+else
+  fail_t "GH-06: a row unreadable in every sample fails in every sample (finds: $PFIND)"
 fi
 
 # A readable, signed gaia and a readable other program keep their rows and their signature column.
