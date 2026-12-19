@@ -700,8 +700,12 @@ dk() {
 # read them): everything is found by this run's unique project label, which
 # Compose puts on every container (also `compose run` ones), network and volume
 # it creates. Only resources carrying this run's label are touched.
+# Every removal is best effort, so the result is read back (RH-03): the project's
+# containers are listed again, and the function returns 1 when one is still there or the
+# listing fails, i.e. when the stack may still be up. 0 means the listing succeeded and
+# was empty.
 teardown_agent_stack() {
-  local ids nets vols imgs
+  local ids nets vols imgs left
   [ -n "${PNAME:-}" ] || return 0
   command -v docker >/dev/null 2>&1 || return 0
   ids=$(dk ps -aq --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null || true)
@@ -713,6 +717,9 @@ teardown_agent_stack() {
   # Images Compose named after this run's project (<project>-<service>).
   imgs=$(dk images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E "^${PNAME}[-_]" || true)
   [ -z "$imgs" ] || dk rmi $imgs >/dev/null 2>&1 || true
+  left=$(dk ps -aq --filter "label=com.docker.compose.project=$PNAME" 2>/dev/null) || return 1
+  [ -z "$left" ] || return 1
+  return 0
 }
 
 # teardown_docs_project: stop this run's docs project by its Compose project label,
@@ -886,6 +893,17 @@ random_alnum() {
   printf '%s' "${s:0:$n}"
 }
 
+# helper_image_ref <postcheck.sh>: the digest-pinned helper image postcheck.sh runs its
+# process and admin-name reads in, read out of that file's PROC_IMAGE line so the
+# reference lives in one place (RH-02). Prints it and returns 0 only when exactly one
+# line has the form PROC_IMAGE="alpine@sha256:<64 hex>"; anything else returns 1.
+helper_image_ref() {
+  local ref
+  ref=$(sed -n 's/^PROC_IMAGE="\(alpine@sha256:[0-9a-f]\{64\}\)"$/\1/p' "$1" 2>/dev/null) || return 1
+  [ -n "$ref" ] && [ "$(printf '%s\n' "$ref" | wc -l | tr -d ' ')" = 1 ] || return 1
+  printf '%s' "$ref"
+}
+
 # ------------------------------------------------------------------- main ----
 
 cleanup() {
@@ -901,7 +919,7 @@ cleanup() {
     prepare_scrub_env 2>/dev/null || true
   fi
   if [ "${AGENT_STACK_TOUCHED:-0}" = "1" ]; then
-    teardown_agent_stack
+    teardown_agent_stack || err "warning: the agent's Docker project $PNAME may still hold containers; list them with: docker ps -a --filter label=com.docker.compose.project=$PNAME"
   fi
   if [ "${DOCS_STARTED:-0}" = "1" ]; then
     teardown_docs_project
@@ -1062,6 +1080,18 @@ main() {
   DOCS_URL="http://127.0.0.1:${DOCS_PORT}"
   REPO_ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { err "the docs build needs the repository (git rev-parse failed)"; exit 2; }
   [ -f "$REPO_ROOT/Makefile" ] || { err "no Makefile at the repository root $REPO_ROOT"; exit 2; }
+  # postcheck.sh never pulls and fails daemon-runtime and app-identity when its helper image
+  # is not in the local cache. That must not first show up after a whole agent run (RH-02):
+  # look for the image now, and never pull it from here.
+  local helper_image
+  helper_image=$(helper_image_ref "$HERE/postcheck.sh") \
+    || { err "cannot read the helper image reference (PROC_IMAGE) from $HERE/postcheck.sh"; exit 2; }
+  if ! docker image inspect "$helper_image" >/dev/null 2>&1; then
+    err "the helper image postcheck.sh needs is not present locally: $helper_image"
+    err "The runner never pulls images, and without it the postcheck grader fails daemon-runtime and app-identity on a correct stack."
+    err "Get it once, then run again:  docker pull $helper_image"
+    exit 2
+  fi
   if [ -n "$(docker ps -aq --filter 'name=^gaia-docs$' 2>/dev/null)" ]; then
     err "a container named gaia-docs already exists (the docs Compose file fixes that name)."
     err "This run will not stop or reuse a container it did not start; stop it yourself, then run again."
@@ -1303,8 +1333,14 @@ main() {
   # and scanned. Only the scrubbed label sweep is used: nothing from the agent's project
   # is read. Containers the agent started outside its Compose project (a plain
   # `docker run`, no project label) are not reached by this sweep; plan 03-45 documents
-  # that residual. cleanup() does not sweep a second time.
-  teardown_agent_stack
+  # that residual. The sweep is read back (RH-03): when a container of the project is
+  # still listed, or the listing fails, nothing is staged and the run fails; the stack
+  # stays marked as touched, so cleanup() sweeps it again at exit. Only a verified
+  # sweep clears the mark.
+  if ! teardown_agent_stack; then
+    log "HARNESS FAIL $AGENT: the agent's Docker stack could not be removed (project $PNAME); no evidence was staged. List what is left with: docker ps -a --filter label=com.docker.compose.project=$PNAME"
+    exit 1
+  fi
   AGENT_STACK_TOUCHED=0
 
   # ---- scrub and stage the evidence (D-13, WR-27) ----

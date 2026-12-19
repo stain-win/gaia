@@ -242,6 +242,11 @@ What you need:
 - No container named `gaia-docs` (the docs Compose file fixes that name; `run.sh`
   refuses rather than touch one it did not start) and port 18080 free
   (`HARNESS_DOCS_PORT` changes it).
+- The helper image `postcheck.sh` runs in, in your local Docker cache: the digest in
+  its `PROC_IMAGE` line (today `alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f`). Neither `run.sh` nor `selftest.sh` ever pulls
+  it; both read the reference out of `postcheck.sh`, look for it before anything else
+  starts, and refuse with status 2 and the exact `docker pull <reference>` command when it
+  is absent. Without it `daemon-runtime` and `app-identity` fail on a correct stack.
 - The release the docs pages point at. The pages and the agent's Compose stack
   download tag `v0.0.1-rc.17` from GitHub. Until that tag exists with its
   archives and `checksums.txt`, an agent following the docs cannot get Gaia and
@@ -285,8 +290,11 @@ container with `DOCS_HOST=http://127.0.0.1:18080` under the Compose project
 directory outside the repository; for Claude only, runs the install command found on
 the locally served skills page (D-15, D-21); runs the agent with the frozen prompt
 and its own Compose project name `gaia-harness-<agent>-<hex>`; runs `check.sh` and then
-`postcheck.sh`; removes the agent's own project (only the containers, networks, volumes and
-`gaia-harness-<agent>-<hex>-*` images carrying its label) before any evidence is staged;
+`postcheck.sh`; removes the agent's own project (the containers, networks and volumes carrying
+its project label, and the images whose repository name starts with `gaia-harness-<agent>-<hex>-`)
+before any evidence is staged, and lists the project's containers again afterwards: when one is
+still there, or the listing fails, the run ends `HARNESS FAIL` before anything is staged and the
+cleanup at exit sweeps once more;
 writes the evidence (each file is redacted and scanned in a staging directory, copied,
 scanned again as a copy, and published by one rename; a copy that fails the second scan
 publishes nothing); and finally removes the docs project it started and the sandbox. It
@@ -386,8 +394,9 @@ Per D-16:
   changed files. The graders that do run are private copies of `check.sh` and
   `postcheck.sh` taken at start, plus a copy of `fixture/compose.yaml` beside them (the
   fixture literal that `check.sh`'s own postcheck step reads). Each of the three is
-  compared with its frozen or start digest at start, after the agent, immediately before
-  `check.sh`, immediately before `postcheck.sh` and after both. A difference fails the run
+  compared with its frozen or start digest at start and, after the agent, in three
+  places: immediately before `check.sh`, immediately before `postcheck.sh` and after
+  both. A difference fails the run
   and names the file; a grader whose snapshot changed is not run, so a `postcheck.sh` that
   `check.sh` replaced never executes. The snapshot directory is mode 0500 while grading,
   and the final digests are in `meta.json` as `grader_snapshots_after`. Both graders run
@@ -772,6 +781,8 @@ The freeze fields of `meta.json`, each a list of `{sha256, path}` (`sha256` is
 - `postcheck_ran`, `postcheck_exit` and `postcheck_sha256`: whether `postcheck.sh`
   ran, its exit status (`null` when it did not run), and the sha256 of the snapshot
   taken before the agent started.
+- `grader_snapshots_after`: the grader snapshots (`check.sh`, `postcheck.sh`,
+  `fixture/compose.yaml`) hashed once more after both graders ran.
 
 The evidence files are built and scanned in a staging directory inside the run's
 work directory, never in `evidence/` itself. Only after every file has passed its

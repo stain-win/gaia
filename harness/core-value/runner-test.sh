@@ -529,8 +529,22 @@ if env | grep -qF "$TOKEN"; then seen=yes; else seen=no; fi
 # stage=yes when a run's evidence-staging directory exists under TMPDIR at this call (GH-03).
 if compgen -G "${TMPDIR:-/tmp}/gaia-harness-run.*/evidence-staging" >/dev/null; then stage=yes; else stage=no; fi
 echo "call=$n phase=$phase argv=[$*] home=${HOME-<unset>} docker_host=${DOCKER_HOST-<unset>} git_remote=${COMPOSE_EXPERIMENTAL_GIT_REMOTE-<unset>} oci_remote=${COMPOSE_EXPERIMENTAL_OCI_REMOTE-<unset>} cred_vars=[$creds] token_in_env=$seen stage=$stage" >> "$LOG/calls.log"
+# Test switches are files in the log directory (the fake runs under a scrubbed
+# environment, so a variable would not reach it): image-absent (RH-02) makes
+# `docker image inspect` fail; after the agent is done, ps-fails / ps-fails-once make the
+# listing of the agent project fail (always / once) and stack-stuck makes it list a
+# container that `rm -f` never removes (RH-03).
+if [ "${1:-}" = image ] && [ -e "$LOG/image-absent" ]; then exit 1; fi
 case "${1:-}" in
-  ps) case "$*" in *com.docker.compose.project=gaia-harness-docs*) echo fakedocsid ;; esac; exit 0 ;;
+  ps) case "$*" in
+        *com.docker.compose.project=gaia-harness-docs*) echo fakedocsid ;;
+        *com.docker.compose.project=gaia-harness-claude-*)
+          if [ -e "$LOG/agent.done" ]; then
+            [ ! -e "$LOG/ps-fails" ] || exit 1
+            if [ -e "$LOG/ps-fails-once" ]; then rm -f "$LOG/ps-fails-once"; exit 1; fi
+            [ ! -e "$LOG/stack-stuck" ] || echo fakeagentid
+          fi ;;
+      esac; exit 0 ;;
 esac
 case "${1:-}" in
   context) echo "unix:///fake-docker.sock"; exit 0 ;;
@@ -694,6 +708,10 @@ FAKE
   chmod +x "$WORLD/bin/claude"
 }
 
+stub_with_image() { # <stub postcheck>: add the real postcheck.sh's PROC_IMAGE line once
+  grep -q '^PROC_IMAGE=' "$1" || grep '^PROC_IMAGE="' "$HERE/postcheck.sh" >> "$1"
+}
+
 # new_world <scenario> [checker script [postcheck script]]: a fresh copy of the harness
 # inside a git repository, the fakes, the stub agent and, optionally, a stub checker and a
 # stub postcheck. Both are frozen (plan 03-30), so the world's FREEZE is always recomputed
@@ -714,6 +732,9 @@ new_world() {
   write_fakes
   write_stub_agent "$1"
   if [ -n "${2:-}" ]; then
+    # run.sh's preflight reads the helper image reference out of postcheck.sh (RH-02), so
+    # a stub postcheck carries the real file's PROC_IMAGE line (after its last command).
+    stub_with_image "${3:-$TMP/pc-clean}"
     cp "$2" "$WORLD/harness/core-value/check.sh"
     cp "${3:-$TMP/pc-clean}" "$WORLD/harness/core-value/postcheck.sh"
   fi
@@ -1131,12 +1152,68 @@ expect     "GH-02: a clean world records grader_snapshots_after equal to the sta
 new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
 run_world; rc=$?
 grep '^call=[0-9]* phase=post ' "$WLOG/calls.log" | grep 'argv=\[ps -aq --filter label=com.docker.compose.project=gaia-harness-claude-' > "$TMP/agent-sweeps.log"
-expect     "GH-03: the agent project is swept before the staging directory exists" \
-  bash -c "[ \"\$(wc -l < '$TMP/agent-sweeps.log' | tr -d ' ')\" = 1 ] && grep -q 'stage=no\$' '$TMP/agent-sweeps.log' && ! grep -q 'stage=yes' '$TMP/agent-sweeps.log'"
+# The sweep lists the project once to remove it and once more to read the result back (RH-03).
+expect     "GH-03: the agent project is swept and read back before the staging directory exists" \
+  bash -c "[ \"\$(wc -l < '$TMP/agent-sweeps.log' | tr -d ' ')\" = 2 ] && ! grep -q 'stage=yes' '$TMP/agent-sweeps.log' && [ \"\$(grep -c 'stage=no\$' '$TMP/agent-sweeps.log')\" = 2 ]"
 expect     "GH-03: the staging directory was seen by the fake Docker later (the stage field is live)" \
   bash -c "grep -q 'stage=yes' '$WLOG/calls.log'"
 expect     "GH-03: a clean world with the early sweep is still HARNESS PASS" \
   bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+
+# ---- RH-02: the pinned helper image is preflighted before anything starts ---------------
+# postcheck.sh never pulls and fails two ids when its helper image is absent, so run.sh
+# looks for the image first (docker image inspect, never a pull) and refuses with the
+# command the user can run. The reference is read out of postcheck.sh, not copied.
+PC_IMAGE_REF=$(sed -n 's/^PROC_IMAGE="\(.*\)"$/\1/p' "$HERE/postcheck.sh")
+case "$PC_IMAGE_REF" in alpine@sha256:*) ok "RH-02: control: postcheck.sh names a digest-pinned helper image" ;; *) fail "RH-02: control: postcheck.sh names a digest-pinned helper image ('$PC_IMAGE_REF')" ;; esac
+expect     "RH-02: run.sh reads the same reference out of postcheck.sh"             test "$(helper_image_ref "$HERE/postcheck.sh")" = "$PC_IMAGE_REF"
+printf '#!/bin/sh\necho x\n' > "$TMP/pc-noimage"
+expect_not "RH-02: a postcheck.sh without a PROC_IMAGE line gives no reference"    helper_image_ref "$TMP/pc-noimage"
+printf '#!/bin/sh\nPROC_IMAGE="alpine:3.22"\n' > "$TMP/pc-tagimage"
+expect_not "RH-02: a helper image given by tag instead of digest gives no reference" helper_image_ref "$TMP/pc-tagimage"
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+: > "$WLOG/image-absent"
+run_world; rc=$?
+expect     "RH-02: an absent helper image refuses the run with status 2"            test "$rc" = 2
+expect     "RH-02: the refusal names the image reference"                            grep -qF "$PC_IMAGE_REF" "$TMP/run.out"
+expect     "RH-02: the refusal gives the exact docker pull command"                  grep -qF "docker pull $PC_IMAGE_REF" "$TMP/run.out"
+expect     "RH-02: the refusal says the runner does not pull"                        grep -qi 'never pulls' "$TMP/run.out"
+expect_not "RH-02: the refused run never started the agent"                          test -e "$WLOG/agent.done"
+expect_not "RH-02: the refused run never started the docs container"                 test -e "$WLOG/make.calls"
+expect_not "RH-02: the runner made no pull call"                                     grep -Eq 'argv=\[(image )?pull' "$WLOG/calls.log"
+expect     "RH-02: the runner asked the engine with docker image inspect"            grep -qF "argv=[image inspect $PC_IMAGE_REF]" "$WLOG/calls.log"
+expect_not "RH-02: a refused run publishes no verdict line"                          grep -Eq '^HARNESS (PASS|FAIL)' "$TMP/run.out"
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc=$?
+expect     "RH-02: with the image present the same world runs to HARNESS PASS"       bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out' && grep -qF 'argv=[image inspect $PC_IMAGE_REF]' '$WLOG/calls.log'"
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+sed -i.bak '/^PROC_IMAGE=/d' "$WORLD/harness/core-value/postcheck.sh" && rm -f "$WORLD/harness/core-value/postcheck.sh.bak"
+rm -f "$WORLD/harness/core-value/FREEZE"; bash "$WORLD/harness/core-value/run.sh" --write-freeze >/dev/null 2>&1
+run_world; rc=$?
+expect     "RH-02: a postcheck.sh with no readable helper image reference refuses the run" bash -c "[ $rc = 2 ] && grep -q 'PROC_IMAGE' '$TMP/run.out' && [ ! -e '$WLOG/agent.done' ]"
+
+# ---- RH-03: an agent stack that may still be up is never swept "clean" ----------------
+# The early sweep must be verified: the project's containers are listed again, and when one
+# is left (or the listing fails) the run fails before anything is staged, the stack is not
+# marked swept (the cleanup at exit tries again), and the verdict is never HARNESS PASS.
+# The fake lists `fakeagentid` for the agent project after the agent is done (stack-stuck).
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+: > "$WLOG/stack-stuck"
+run_world; rc=$?
+expect     "RH-03: a container that survives the sweep fails the run"                  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out'"
+expect     "RH-03: the verdict says the stack could not be removed and names the project" bash -c "grep -q '^HARNESS FAIL claude: .*could not be removed.*gaia-harness-claude-' '$TMP/run.out'"
+expect_not "RH-03: nothing was staged or published while the stack may be up"          bash -c "grep -q 'stage=yes' '$WLOG/calls.log' || [ -n \"\$(ls -A '$WORLD/harness/core-value/evidence' 2>/dev/null)\" ]"
+expect     "RH-03: the cleanup at exit sweeps the stack again (not marked swept)"      bash -c "[ \"\$(grep -c 'argv=\[rm -f -v fakeagentid\]' '$WLOG/calls.log')\" -ge 2 ]"
+expect     "RH-03: the cleanup says the project may still hold containers"             grep -q 'may still hold containers' "$TMP/run.out"
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+: > "$WLOG/ps-fails"
+run_world; rc=$?
+expect     "RH-03: a failing container listing fails the run, never HARNESS PASS"      bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out'"
+expect_not "RH-03: a failing listing stages no evidence"                               bash -c "grep -q 'stage=yes' '$WLOG/calls.log'"
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+: > "$WLOG/ps-fails-once"
+run_world; rc=$?
+expect     "RH-03: one failed listing followed by a clean verification is HARNESS PASS" bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out' && [ ! -e '$WLOG/ps-fails-once' ]"
 
 # publish_evidence <stage> <evidence root>: copy, scan every copy, one rename.
 GH03="$TMP/gh03"

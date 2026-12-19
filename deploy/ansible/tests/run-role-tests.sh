@@ -11,8 +11,9 @@
 # prints its name and the reason only; set ROLE_TESTS_VERBOSE=1 to also print
 # the playbook output (it carries no passphrase: the tasks are no_log).
 #
-# Cases P1-P11: the passphrase file (roles/gaia/tasks/passphrase.yml): P6-P8 an
-#   existing database without a usable file, P9 newline-only differences, P10 a
+# Cases P0a-P0c, P1-P11: the passphrase file (roles/gaia/tasks/passphrase.yml): P0a-P0c
+#   the first run without gaia_passphrase (the message is visible, no passphrase in the
+#   output, also under -vvv), P6-P8 an existing database without a usable file, P9 newline-only differences, P10 a
 #   stale file before the first run, P11 a directory or dangling link at the path.
 #   Owner enforcement is not tested: the tests run unprivileged and cannot chown.
 # Cases S1-S2: a symlink planted at the passphrase path is refused and its
@@ -129,6 +130,41 @@ pf_a=$(gen_secret)
 pf_b=$(gen_secret)
 sha_a=$(sha256_str "$pf_a")
 
+# P0 first run without a usable passphrase (RO-03): the failure message must be visible,
+# not censored by no_log, and must carry no passphrase. P0a: gaia_passphrase unset;
+# P0b: gaia_passphrase empty; P0c: a supplied passphrase under -vvv never reaches the output.
+FIRST_RUN_PHRASE='gaia_passphrase is required on the first run'
+for p0_case in a b; do
+  new_dir "p0$p0_case"
+  if [ "$p0_case" = a ]; then write_vars; else write_vars ""; fi
+  run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+  if [ "$RC" -eq 0 ]; then
+    fail "P0$p0_case" "the play passed on a first run without gaia_passphrase"
+  elif ! grep -qF "$FIRST_RUN_PHRASE" <<<"$OUT"; then
+    fail "P0$p0_case" "the failure message is not visible (expected: $FIRST_RUN_PHRASE)"
+  elif grep -qF 'the output has been hidden' <<<"$OUT"; then
+    fail "P0$p0_case" "the failed task result is censored by no_log (ansible-core 2.19 still prints the message in its [ERROR] line; older and callback-based output shows only the censored result)"
+  elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+    fail "P0$p0_case" "the output carries a passphrase"
+  elif [ -e "$DIR/passphrase" ] || [ -f "$DIR/restart-marker" ]; then
+    fail "P0$p0_case" "the play wrote a passphrase file or queued a restart before failing"
+  else
+    pass "P0$p0_case"
+  fi
+done
+new_dir p0c
+write_vars "$pf_a"
+run_playbook "$passphrase_playbook" "$DIR/vars.yml" -vvv
+if [ "$RC" -ne 0 ]; then
+  fail P0c "playbook exited $RC"
+elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+  fail P0c "the -vvv output carries the passphrase"
+elif [ "$(sha256_of "$DIR/passphrase")" != "$sha_a" ]; then
+  fail P0c "the passphrase file does not hold the supplied passphrase"
+else
+  pass P0c
+fi
+
 # P1 first run: no database, passphrase A -> file holds A at 0600, restart queued.
 new_dir p1
 write_vars "$pf_a"
@@ -230,6 +266,8 @@ expect_no_usable_passphrase() {
     fail "$case_id" "the failure message does not name the passphrase file"
   elif ! grep -qF 'gaia_passphrase' <<<"$OUT"; then
     fail "$case_id" "the failure message does not mention gaia_passphrase"
+  elif grep -qiF -e 'nothing was changed' -e 'before anything is changed' <<<"$OUT"; then
+    fail "$case_id" "the message says nothing was changed, which is false in a real play (install, configuration and certificates have run)"
   elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
     fail "$case_id" "the output carries a passphrase"
   elif [ -f "$DIR/restart-marker" ]; then
@@ -241,7 +279,8 @@ expect_no_usable_passphrase() {
 }
 
 # P6 database exists, no passphrase file, gaia_passphrase unset: the play stops
-# early and creates nothing (GO-04).
+# at the passphrase tasks and creates nothing (GO-04). Earlier steps of a real play
+# have run by then (RO-04); these tests run only passphrase.yml.
 new_dir p6
 : >"$DIR/gaia.db"
 write_vars
@@ -277,7 +316,7 @@ else
 fi
 
 # P8 database exists, zero-length passphrase file, gaia_passphrase unset: the
-# play stops early and leaves the file as it was (GO-04).
+# play stops at the passphrase tasks and leaves the file as it was (GO-04).
 new_dir p8
 : >"$DIR/gaia.db"
 : >"$DIR/passphrase"
