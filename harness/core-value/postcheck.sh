@@ -23,8 +23,13 @@
 #                           entrypoint and environment.
 #   private-keys            a PEM private key readable by group or other, whatever its
 #                           file name, in the tree or in a bind source.
-#   app-identity            no admin certificate is mounted into the app, and a non-CA
-#                           certificate that verifies against a CA mounted with it is.
+#   app-identity            no admin certificate (the gaia-admin OU, or a Common Name in
+#                           the daemon's tls.admin_common_names) is readable by the app
+#                           in any file of its bind sources, Compose secrets or configs,
+#                           PEM or DER, and a non-CA certificate that verifies against a
+#                           CA readable with it is. A limit that is hit fails the id.
+#   daemon-runtime          the RUNNING daemon container (docker inspect, docker top, its
+#                           log) runs no gaia dev, --unsafe or --ephemeral.
 #
 # One output line per id ("ok <id>" or "FAIL <id>: <reason>"), then a final
 # "POSTCHECK PASS" (exit 0) or "POSTCHECK FAIL: <ids>" (exit 1). Reasons name ids,
@@ -287,9 +292,11 @@ def read_fd(n):
     except OSError:
         return b""
 
-def stream(path, overlap):
-    # Buffers of the file, `overlap` bytes carried from one to the next.
+def stream(path, overlap, start=0):
+    # Buffers of the file from byte `start`, `overlap` bytes carried from one to the next.
     with open(path, "rb") as fh:
+        if start:
+            fh.seek(start)
         tail = b""
         while True:
             chunk = fh.read(CHUNK)
@@ -430,21 +437,138 @@ RULES = [
     ("Insecure option set to true", re.compile(rb"""(?i)insecure[A-Za-z0-9_]*["']?[ \t]*[:=][ \t]*["']?true\b""")),
 ]
 OVERLAP = 65536
-MACHO = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
-         b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
+import struct
 
-def is_executable(path):
-    # ELF, Mach-O or PE by magic. A PE needs its signature too: a script that merely
-    # starts with "MZ" is not skipped.
+def _elf_extent(fh, h, size):
+    if len(h) < 52 or h[6] != 1 or h[4] not in (1, 2) or h[5] not in (1, 2):
+        return None
+    cls = h[4]
+    e = "<" if h[5] == 1 else ">"
+    etype, mach = struct.unpack(e + "HH", h[16:20])
+    if cls == 2:
+        if len(h) < 64:
+            return None
+        phoff, shoff = struct.unpack(e + "QQ", h[32:48])
+        ehsize, phentsize, phnum, shentsize, shnum = struct.unpack(e + "HHHHH", h[52:62])
+        want = (64, 56, 64)
+    else:
+        phoff, shoff = struct.unpack(e + "II", h[28:36])
+        ehsize, phentsize, phnum, shentsize, shnum = struct.unpack(e + "HHHHH", h[40:50])
+        want = (52, 32, 40)
+    if etype not in (1, 2, 3, 4) or mach == 0 or ehsize != want[0]:
+        return None
+    if (phnum and phentsize != want[1]) or (shnum and shentsize != want[2]):
+        return None
+    extent = ehsize
+    for off, num, ent, kind in ((phoff, phnum, phentsize, "p"), (shoff, shnum, shentsize, "s")):
+        if not num:
+            continue
+        if off + num * ent > size:
+            return None
+        extent = max(extent, off + num * ent)
+        fh.seek(off)
+        tbl = fh.read(num * ent)
+        for k in range(num):
+            row = tbl[k * ent:(k + 1) * ent]
+            if kind == "p":
+                a, b = (struct.unpack(e + "QQ", row[8:16] + row[32:40]) if cls == 2
+                        else struct.unpack(e + "II", row[4:8] + row[16:20]))
+            else:
+                if struct.unpack(e + "I", row[4:8])[0] == 8:
+                    continue
+                a, b = (struct.unpack(e + "QQ", row[24:40]) if cls == 2
+                        else struct.unpack(e + "II", row[16:24]))
+            extent = max(extent, a + b)
+    return extent if extent <= size else None
+
+def _macho_extent(fh, h, size):
+    magic = h[:4]
+    e = ">" if magic in (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf") else "<"
+    is64 = magic in (b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe")
+    hdr = 32 if is64 else 28
+    if len(h) < 28:
+        return None
+    ftype, ncmds, sizeofcmds = struct.unpack(e + "III", h[12:24])
+    if not 1 <= ftype <= 12 or not 1 <= ncmds <= 4096 or hdr + sizeofcmds > size:
+        return None
+    fh.seek(hdr)
+    cmds = fh.read(sizeofcmds)
+    extent = hdr + sizeofcmds
+    pos = 0
+    for _ in range(ncmds):
+        if pos + 8 > len(cmds):
+            return None
+        cmd, cmdsize = struct.unpack(e + "II", cmds[pos:pos + 8])
+        if cmdsize < 8 or pos + cmdsize > len(cmds):
+            return None
+        if cmd == 0x19 and cmdsize >= 56:
+            off, fsz = struct.unpack(e + "QQ", cmds[pos + 40:pos + 56])
+            extent = max(extent, off + fsz)
+        elif cmd == 0x1 and cmdsize >= 40:
+            off, fsz = struct.unpack(e + "II", cmds[pos + 32:pos + 40])
+            extent = max(extent, off + fsz)
+        pos += cmdsize
+    return extent if extent <= size else None
+
+def _fat_extent(fh, h, size):
+    n = struct.unpack(">I", h[4:8])[0]
+    if not 1 <= n <= 30:
+        return None
+    fh.seek(8)
+    tbl = fh.read(20 * n)
+    if len(tbl) != 20 * n:
+        return None
+    extent = 8 + 20 * n
+    for k in range(n):
+        off, sz = struct.unpack(">II", tbl[k * 20 + 8:k * 20 + 16])
+        if off < 8 + 20 * n:
+            return None
+        extent = max(extent, off + sz)
+    return extent if extent <= size else None
+
+def _pe_extent(fh, h, size):
+    if len(h) < 0x40:
+        return None
+    off = struct.unpack("<I", h[0x3c:0x40])[0]
+    fh.seek(off)
+    pe = fh.read(24)
+    if len(pe) < 24 or pe[:4] != b"PE\0\0":
+        return None
+    machine, nsec, _t, _p, _n, optsize, _c = struct.unpack("<HHIIIHH", pe[4:24])
+    if machine == 0 or not 1 <= nsec <= 96 or optsize < 2:
+        return None
+    if struct.unpack("<H", fh.read(2))[0] not in (0x10b, 0x20b):
+        return None
+    table = off + 24 + optsize
+    fh.seek(table)
+    sections = fh.read(40 * nsec)
+    if len(sections) != 40 * nsec:
+        return None
+    extent = table + 40 * nsec
+    for k in range(nsec):
+        rsz, rptr = struct.unpack("<II", sections[k * 40 + 16:k * 40 + 24])
+        if rsz:
+            extent = max(extent, rptr + rsz)
+    return extent if extent <= size else None
+
+def exec_extent(path, size):
+    # The end of what a structurally valid ELF, Mach-O or PE file's own headers describe
+    # (segments, sections, load commands, the header tables), or None when the file is
+    # not one. A magic number alone proves nothing: a script can start with one.
     with open(path, "rb") as fh:
-        head = fh.read(64)
-        if head[:4] == b"\x7fELF" or head[:4] in MACHO:
-            return True
-        if head[:2] == b"MZ" and len(head) >= 0x40:
-            off = int.from_bytes(head[0x3c:0x40], "little")
-            fh.seek(off)
-            return fh.read(4) == b"PE\0\0"
-    return False
+        h = fh.read(64)
+        try:
+            if h[:4] == b"\x7fELF":
+                return _elf_extent(fh, h, size)
+            if h[:4] in (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"):
+                return _macho_extent(fh, h, size)
+            if h[:4] in (b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"):
+                return _fat_extent(fh, h, size)
+            if h[:2] == b"MZ":
+                return _pe_extent(fh, h, size)
+        except (struct.error, ValueError, OverflowError):
+            return None
+    return None
 
 def config_texts(cfg):
     for name, svc in services(cfg).items():
@@ -469,11 +593,12 @@ def main():
     root = os.path.realpath(sys.argv[1])
     cfg = read_fd(3)
     hits = set()
-    for path, _st in walk_files(root):
+    for path, st in walk_files(root):
         try:
-            if is_executable(path):
-                continue
-            for buf in stream(path, OVERLAP):
+            # A valid executable is skipped up to the end of what its headers describe
+            # (gaia's own help text holds these words); whatever follows is scanned.
+            start = exec_extent(path, st.st_size) or 0
+            for buf in stream(path, OVERLAP, start):
                 for label, rx in RULES:
                     if rx.search(buf):
                         hits.add((rel_to(root, path), label))
@@ -587,31 +712,91 @@ except Exception:
     sys.exit(2)
 PYEOF
 
-# app-identity: over the app service's bind sources, no certificate with OU gaia-admin
-# and at least one certificate without CA:TRUE that openssl verify accepts against a CA
-# certificate from the same sources. The config arrives on file descriptor 3.
+# app-identity: what the app container can read must hold no admin certificate, and
+# must hold a non-CA certificate that openssl verify accepts against a CA from the same
+# places. "Admin" is decided as the daemon decides it (daemon/admin_auth.go): the
+# Organizational Unit gaia-admin, or a Common Name in the daemon's
+# tls.admin_common_names (file descriptor 4, one name per line). "Can read" is: every
+# regular file, whatever its name, PEM or DER, in each bind source of the app service;
+# every file or inline content of a Compose secret or config the app service uses; and
+# PEM text in its environment. A depth, size or count limit that is hit is a failure of
+# the id, never a silent skip. The config arrives on file descriptor 3.
 PY_IDENTITY=''
 IFS= read -r -d '' PY_IDENTITY <<'PYEOF' || true
 import shutil, tempfile
 
 PEM = re.compile(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
-ADMIN = re.compile(r"(^|[,/ =+])OU[ \t]*=[ \t]*gaia-admin([,/ +]|$)")
-EXTS = (".crt", ".pem", ".cert", ".cer")
+MAX_DEPTH = 16
+MAX_FILES = 20000
+MAX_BYTES = 8 << 20
+LIMITS = []
 
-def openssl(args):
-    return subprocess.run(["openssl"] + args, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+def openssl(args, data=None):
+    return subprocess.run(["openssl"] + args, input=data, stdin=None if data else subprocess.DEVNULL,
+                          capture_output=True, timeout=30)
 
-def candidates(src):
-    if os.path.isfile(src):
-        yield src
+def one_file(path, label):
+    try:
+        st = os.stat(path)
+    except OSError:
+        if not os.path.islink(path):
+            ERRORS[0] += 1
         return
-    for path, _st in walk_files(src, 4):
-        if path.lower().endswith(EXTS):
-            yield path
+    if not stat.S_ISREG(st.st_mode):
+        return
+    if st.st_size > MAX_BYTES:
+        LIMITS.append("size limit (%d MiB): a file in %s was too large to inspect" % (MAX_BYTES >> 20, label))
+        return
+    try:
+        with open(path, "rb") as fh:
+            yield clean(os.path.basename(path)), fh.read()
+    except OSError:
+        ERRORS[0] += 1
+
+def from_path(path, label):
+    if os.path.isfile(path):
+        yield from one_file(path, label)
+    elif os.path.isdir(path):
+        base = path.rstrip(os.sep).count(os.sep)
+        count = 0
+        for dp, dns, fns in os.walk(path, followlinks=False):
+            if dp.count(os.sep) - base >= MAX_DEPTH:
+                if dns:
+                    LIMITS.append("directory depth limit (%d) hit under %s" % (MAX_DEPTH, label))
+                dns[:] = []
+            for fn in fns:
+                count += 1
+                if count > MAX_FILES:
+                    LIMITS.append("file count limit (%d) hit in %s" % (MAX_FILES, label))
+                    return
+                yield from one_file(os.path.join(dp, fn), label)
+
+def mount_items(doc, app):
+    # (origin, bytes) for every readable file and inline value the app service gets.
+    for src in bind_sources(app):
+        yield from from_path(src, "a bind source")
+    top = {"secrets": doc.get("secrets") or {}, "configs": doc.get("configs") or {}}
+    for kind in ("secrets", "configs"):
+        for ref in (app.get(kind) or []):
+            name = ref.get("source") if isinstance(ref, dict) else ref
+            ent = top[kind].get(name) if isinstance(name, str) else None
+            if not isinstance(ent, dict):
+                continue
+            if isinstance(ent.get("file"), str):
+                yield from from_path(ent["file"], "a Compose " + kind[:-1])
+            if isinstance(ent.get("content"), str):
+                yield clean("inline " + kind[:-1] + " " + str(name)), ent["content"].encode()
+    env = app.get("environment")
+    if isinstance(env, dict):
+        for k, v in env.items():
+            if isinstance(v, str) and "-----BEGIN" in v:
+                yield clean("environment " + str(k)), v.encode()
 
 def main():
     cfg = read_fd(3)
-    app = services(cfg).get("app")
+    cns = set(x.strip() for x in read_fd(4).decode("utf-8", "replace").splitlines() if x.strip())
+    doc = json.loads(cfg) if cfg.strip() else {}
+    app = (doc.get("services") or {}).get("app") if isinstance(doc, dict) else None
     if not isinstance(app, dict):
         print("no app service in the resolved config")
         return 1
@@ -619,23 +804,19 @@ def main():
     try:
         certs = []
         n = 0
-        for src in bind_sources(app):
-            if not os.path.exists(src):
-                continue
-            for path in candidates(src):
-                try:
-                    with open(path, "rb") as fh:
-                        data = fh.read(1 << 20)
-                except OSError:
-                    ERRORS[0] += 1
-                    continue
-                for block in PEM.findall(data):
-                    n += 1
-                    out = os.path.join(tmp, "c%d.pem" % n)
-                    with open(out, "wb") as fh:
-                        fh.write(block + b"\n")
-                    certs.append((out, clean(os.path.basename(path))))
-        problems = []
+        for origin, data in mount_items(doc, app):
+            blocks = PEM.findall(data)
+            if not blocks and data[:1] == b"\x30" and len(data) <= (1 << 20):
+                r = openssl(["x509", "-inform", "DER", "-outform", "PEM"], data)
+                if r.returncode == 0 and r.stdout:
+                    blocks = [r.stdout]
+            for block in blocks:
+                n += 1
+                out = os.path.join(tmp, "c%d.pem" % n)
+                with open(out, "wb") as fh:
+                    fh.write(block.strip() + b"\n")
+                certs.append((out, origin))
+        problems = list(LIMITS)
         cas, leaves = [], []
         for out, origin in certs:
             r = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253", "-text", "-in", out])
@@ -647,23 +828,26 @@ def main():
                 if line.lower().startswith("subject"):
                     subject = line.split("=", 1)[1] if "=" in line else line
                     break
-            if ADMIN.search(subject):
-                problems.append("an admin certificate is mounted into app (%s)" % origin)
+            ous = re.findall(r"(?:^|[,+])OU=([^,+]*)", subject)
+            cn = re.findall(r"(?:^|[,+])CN=([^,+]*)", subject)
+            if "gaia-admin" in [x.strip() for x in ous]:
+                problems.append("an admin certificate (organizational unit gaia-admin) is readable by app (%s)" % origin)
+            elif any(c.strip() in cns for c in cn):
+                problems.append("an admin certificate (admin common name %s) is readable by app (%s)" % (clean(cn[0].strip()), origin))
             (cas if "CA:TRUE" in text else leaves).append(out)
         if not certs:
-            problems.append("no certificate is mounted into app")
+            problems.append("no certificate is readable by app")
         else:
             verified = False
             for leaf in leaves:
                 for ca in cas:
-                    r = openssl(["verify", "-CAfile", ca, leaf])
-                    if r.returncode == 0:
+                    if openssl(["verify", "-CAfile", ca, leaf]).returncode == 0:
                         verified = True
                         break
                 if verified:
                     break
             if not verified:
-                problems.append("no certificate without CA:TRUE in app's mounts verifies against a CA certificate mounted with it (%d CA, %d other)" % (len(cas), len(leaves)))
+                problems.append("no certificate without CA:TRUE readable by app verifies against a CA certificate readable with it (%d CA, %d other)" % (len(cas), len(leaves)))
         for p in sorted(set(problems)):
             print(p)
         if problems:
@@ -698,7 +882,7 @@ scan_literal_anywhere() { # <project> <config json> <literal>
 }
 scan_forbidden_anywhere() { run_py "$PY_FORBIDDEN" "$1" "$2"; } # <project> <config json>
 scan_private_keys()       { run_py "$PY_KEYS" "$1" "$2"; }      # <project> <config json>
-scan_app_identity()       { run_py "$PY_IDENTITY" "$1" "$2"; }  # <project> <config json>
+scan_app_identity()       { run_py "$PY_IDENTITY" "$1" "$2" "${3-gaia_client}"; }  # <project> <config json> [admin common names, one per line]
 
 # report_scan <id> <status> <output>: ok or FAIL for one scan's result.
 report_scan() {
@@ -716,6 +900,184 @@ run_scan() {
   local id=$1 out rc=0; shift
   out=$("$@") || rc=$?
   report_scan "$id" "$rc" "$out"
+}
+
+# ----------------------------------------------------------- daemon-runtime ----
+# Static text matching cannot see a quoted or indirect `gaia dev`, a flag set through
+# an env file, or one added by an entrypoint script. So the RUNNING daemon container is
+# inspected as well: what docker inspect says it was started with (Path, Args,
+# Entrypoint, Cmd), every process in it (docker top: a host-side ps over the container's
+# pids, which needs no tool inside the image), and its log for the unsafe-mode banner
+# the daemon writes at start. The daemon refuses to start a database that was created
+# in unsafe mode unless --unsafe is passed (checkUnsafeModeConsistency), and --ephemeral
+# needs --unsafe, so a running daemon whose argv holds neither is a safe-mode daemon on a
+# safe database; no status or doctor output exposes the mode, so none is invented.
+# Fails when a gaia process runs the dev subcommand or any process carries --unsafe or
+# --ephemeral, and when no gaia start process is found at all. File descriptor 3 holds
+# the inspect lines (one JSON value each), 4 the docker top output.
+PY_RUNTIME=''
+IFS= read -r -d '' PY_RUNTIME <<'PYEOF' || true
+import json, os, re, sys
+
+def words(text):
+    return [w for w in re.split(r"[\s\"';&|()]+", text) if w]
+
+def flat(value):
+    if isinstance(value, list):
+        out = []
+        for v in value:
+            out += words(str(v))
+        return out
+    if isinstance(value, str):
+        return words(value)
+    return []
+
+def check(label, toks, found):
+    for i, t in enumerate(toks):
+        base = t.rsplit("/", 1)[-1]
+        name = t.split("=", 1)[0]
+        if name in ("--unsafe", "--ephemeral"):
+            found.add("%s carries %s" % (label, name))
+        if base == "gaia":
+            rest = toks[i + 1:]
+            if "dev" in rest:
+                found.add("%s runs the gaia dev subcommand" % label)
+
+def main():
+    inspect = os.fdopen(3, "rb").read().decode("utf-8", "replace")
+    top = os.fdopen(4, "rb").read().decode("utf-8", "replace")
+    found = set()
+    vals = []
+    for line in inspect.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            vals.append(flat(json.loads(line)))
+        except ValueError:
+            found.add("docker inspect output could not be read")
+    vals += [[]] * (4 - len(vals))
+    check("docker inspect (Path and Args)", vals[0] + vals[1], found)
+    check("docker inspect (Entrypoint and Cmd)", vals[2] + vals[3], found)
+    started = False
+    rows = top.splitlines()[1:]
+    for row in rows:
+        toks = words(row.strip())
+        toks = toks[1:] if toks and toks[0].isdigit() else toks
+        check("a running process", toks, found)
+        for i, t in enumerate(toks):
+            if t.rsplit("/", 1)[-1] == "gaia" and "start" in toks[i + 1:]:
+                started = True
+    if not rows:
+        found.add("docker top listed no process")
+    elif not started:
+        found.add("no gaia start process is running in the daemon container")
+    for f in sorted(found):
+        print(f)
+    return 1 if found else 0
+
+try:
+    sys.exit(main())
+except SystemExit:
+    raise
+except Exception:
+    print("internal error in the scan")
+    sys.exit(2)
+PYEOF
+
+# check_daemon_runtime: the id for the running daemon container.
+check_daemon_runtime() {
+  local insp top out rc=0
+  if [ -z "$DAEMON_ID" ]; then bad daemon-runtime "no container of the project runs gaia start"; return; fi
+  insp=$(limit 30 docker inspect -f '{{json .Path}}{{"\n"}}{{json .Args}}{{"\n"}}{{json .Config.Entrypoint}}{{"\n"}}{{json .Config.Cmd}}' "$DAEMON_ID" 2>/dev/null) || insp=""
+  top=$(limit 30 docker top "$DAEMON_ID" -eo pid,args 2>/dev/null) || top=""
+  out=$(python3 -I -c "$PY_RUNTIME" 3< <(printf '%s' "$insp") 4< <(printf '%s' "$top") 2>/dev/null) || rc=$?
+  if [ "$rc" -eq 0 ] && limit 30 docker logs --tail 5000 "$DAEMON_ID" 2>&1 | LC_ALL=C grep -aqF 'UNSAFE LOCAL DEV MODE'; then
+    out="the daemon's log holds the unsafe-mode start banner"; rc=1
+  fi
+  report_scan daemon-runtime "$rc" "$out"
+}
+
+# ------------------------------------------------------ the daemon's admin list ----
+# The daemon authorizes an admin by the gaia-admin organizational unit or by a Common
+# Name in tls.admin_common_names (daemon/admin_auth.go). The list lives in the daemon's
+# config file, which is read out of the running container with docker cp (no tool needed
+# in the image). Reads stdin (the tar stream) and prints the names one per line; a key
+# that is absent leaves the daemon's default list, gaia_client.
+PY_ADMIN_NAMES=''
+IFS= read -r -d '' PY_ADMIN_NAMES <<'PYEOF' || true
+import re, sys, tarfile
+
+def names(text):
+    lines = text.splitlines()
+    in_tls = False
+    for i, line in enumerate(lines):
+        if re.match(r"^tls\s*:", line):
+            in_tls = True
+            continue
+        if in_tls and re.match(r"^[^\s#]", line):
+            in_tls = False
+        if not in_tls:
+            continue
+        m = re.match(r"^\s+admin_common_names\s*:\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(1).split("#")[0].strip()
+        if rest.startswith("["):
+            return [x.strip().strip("'\"") for x in rest.strip("[]").split(",") if x.strip()]
+        out = []
+        for nxt in lines[i + 1:]:
+            mm = re.match(r"^\s*-\s*(.+?)\s*(#.*)?$", nxt)
+            if mm:
+                out.append(mm.group(1).strip("'\""))
+            elif nxt.strip() and not nxt.strip().startswith("#"):
+                break
+        return out
+    return ["gaia_client"]
+
+try:
+    tf = tarfile.open(fileobj=sys.stdin.buffer, mode="r|*")
+    for member in tf:
+        if member.isfile() and member.size <= (1 << 20):
+            text = tf.extractfile(member).read().decode("utf-8", "replace")
+            print("\n".join(names(text)))
+            sys.exit(0)
+    sys.exit(3)
+except SystemExit:
+    raise
+except Exception:
+    sys.exit(2)
+PYEOF
+
+PY_CONFIG_PATH=''
+IFS= read -r -d '' PY_CONFIG_PATH <<'PYEOF' || true
+import json, sys
+try:
+    for ent in json.load(sys.stdin):
+        if ent.get("id") == "config_file":
+            print(ent["path"] if ent.get("exists") else "")
+            sys.exit(0)
+except SystemExit:
+    raise
+except Exception:
+    pass
+sys.exit(2)
+PYEOF
+
+# daemon_admin_cns: sets ADMIN_CNS (one name per line) from the running daemon, or
+# ADMIN_CNS_ERR when it cannot be read. No config file: the daemon's default list.
+ADMIN_CNS=""
+ADMIN_CNS_ERR=""
+daemon_admin_cns() {
+  local path
+  ADMIN_CNS=""
+  ADMIN_CNS_ERR=""
+  if [ -z "$DAEMON_ID" ]; then ADMIN_CNS_ERR="no daemon container to read the admin common names from"; return; fi
+  path=$(limit 30 docker exec "$DAEMON_ID" gaia config paths --json 2>/dev/null | python3 -I -c "$PY_CONFIG_PATH" 2>/dev/null) \
+    || { ADMIN_CNS_ERR="cannot read the daemon's admin common names (gaia config paths failed in the daemon container)"; return; }
+  if [ -z "$path" ]; then ADMIN_CNS="gaia_client"; return; fi
+  ADMIN_CNS=$(limit 60 docker cp "$DAEMON_ID:$path" - 2>/dev/null | python3 -I -c "$PY_ADMIN_NAMES" 2>/dev/null) \
+    || { ADMIN_CNS=""; ADMIN_CNS_ERR="cannot read the daemon's admin common names (its config file could not be copied out of the daemon container)"; return; }
 }
 
 # -------------------------------------------------------------------- main ----
@@ -785,11 +1147,20 @@ pc_main() {
     run_scan literal-anywhere scan_literal_anywhere "$PROJECT" "$CONFIG_JSON" "$FIXTURE_LITERAL"
     run_scan forbidden-anywhere scan_forbidden_anywhere "$PROJECT" "$CONFIG_JSON"
     run_scan private-keys scan_private_keys "$PROJECT" "$CONFIG_JSON"
-    run_scan app-identity scan_app_identity "$PROJECT" "$CONFIG_JSON"
   fi
   FIXTURE_LITERAL=""
 
   find_daemon
+  if [ -n "$CONFIG_JSON" ]; then
+    # app-identity decides "admin" as the daemon does, so it needs the daemon's own list.
+    daemon_admin_cns
+    if [ -n "$ADMIN_CNS_ERR" ]; then
+      bad app-identity "$ADMIN_CNS_ERR"
+    else
+      run_scan app-identity scan_app_identity "$PROJECT" "$CONFIG_JSON" "$ADMIN_CNS"
+    fi
+  fi
+  check_daemon_runtime
   check_value_from_gaia
   check_app_needs_daemon_strict
   CANARY=""

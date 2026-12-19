@@ -93,11 +93,27 @@ No Rule 4 items. No auth gates.
 
 - **Not run against real Docker.** value-from-gaia and app-needs-daemon-strict are proven here only against a fake daemon (postcheck-test.sh) and stub graders (runner-test.sh). Unverified until plan 03-28 on a real stack: that `gaia secrets import --overwrite /dev/stdin` works inside the daemon container (the `docker cp` fallback exists for when it does not), that the admin identity inside the daemon container is enough for export and import (the same assumption check.sh's daemon-unlocked makes), that `rm` exists in the daemon image (a failed removal only leaves the canary in the agent's own stack), and that the golden tree does not trip a pattern. If it does, 03-28 narrows the pattern; no exclusion was added.
 - **The daemon image is the agent's to build.** `docker exec <daemon> gaia ...` runs that image's gaia, as check.sh already does. An agent that ships a fake `gaia` in its daemon image that answers `status`, `secrets export` and `import` and also serves the app is not excluded by these ids.
-- **ELF/Mach-O/PE skip.** A file that starts with an ELF or Mach-O magic is skipped for forbidden-anywhere whatever follows; a script prefixed with such bytes would be skipped. The resolved-config scan still sees command, entrypoint and environment. A PE needs its `PE\0\0` signature, so a script starting `MZ=1` is scanned (tested).
+- **Executable skip is structural.** A file is skipped for forbidden-anywhere only up to the end that a structurally valid ELF, Mach-O (thin or fat) or PE header describes; a forged magic is scanned, and bytes after a real executable are scanned. Checked on real gaia builds (darwin arm64 and linux arm64): both scan clean.
 - **`.git` is read as plain bytes.** Compressed objects are not decoded (as the plan noted).
 - **Bind-source scans** for private-keys are limited to 6 directory levels and 50000 files per source; exceeding the file limit is a failed scan, not a pass. A source that is `/` is skipped (as in check.sh).
 - **With `run.sh --keep`**, the kept stack holds the canary, not the fixture value (README says so).
 - **FREEZE:** postcheck.sh is not frozen. The README says it is digest-recorded and must not change after the first real run without the user's approval; whether it joins FREEZE is not settled here.
+
+## Review follow-up: the three grader-evasion findings
+
+Postcheck tests: 127 before, 162 after (35 new checks; 30 of the 162 fail on commit 23cdf1b, the rest pin behaviour that already held). runner-test.sh stays 385. Frozen files are byte-identical; `--verify-freeze` prints "freeze ok (frozen)".
+
+1. **Admin-cert detection: fixed in the stub world, with one stated boundary.** app-identity now decides admin as `isAdminIdentity` does (OU `gaia-admin` or CN in `tls.admin_common_names`). The list is read from the running daemon container (`gaia config paths --json`, then `docker cp` of that file, no tool needed in the image); an absent key means the default `gaia_client`; if it cannot be read, app-identity fails closed. It inspects every regular file of each bind source, every Compose secret/config file or inline content, and PEM in environment values, any extension, PEM or DER. Limits (16 levels, 20000 files, 8 MiB a file) fail the id and say so. Tests: .txt, DER, 8-deep, CN-admin, other-CN list, secret file, inline config, env, oversize file.
+   - Boundary: the check reads the static sources a Compose file names. It does not read what the container actually sees at runtime (a file the agent's image bakes in, or a volume populated by a build step, is not seen).
+2. **is_executable skip: fixed.** See Known boundaries. Tests: valid ELF, Mach-O, PE skipped; trailing bytes after each scanned; forged ELF, Mach-O, fat Mach-O and PE magics scanned.
+3. **Forbidden-flag denylist: fixed for the running daemon, partly for the rest.** New id `daemon-runtime` checks `docker inspect` (Path, Args, Entrypoint, Cmd), `docker top` (every process) and the daemon log for the `UNSAFE LOCAL DEV MODE` banner; it fails on a `gaia ... dev` argv, `--unsafe`, `--ephemeral`, no `gaia start` process, or no process list. No status or doctor field exposes unsafe mode, so none is invented; the daemon refuses to start an unsafe database without `--unsafe` (checkUnsafeModeConsistency), so a running daemon without it is on a safe database. The static scan is kept as the second signal. Tests: dev, unsafe, ephemeral, wrapped (`g=gaia; d=de; $g ${d}v`), no gaia, Args and Entrypoint from inspect, banner in log, and a project where the static scan is clean but the runtime id fails.
+
+## Open weaknesses
+
+- **The app container's runtime view is not inspected.** app-identity reads the Compose-named sources, not the app container's filesystem. A cert baked into the app image or written by an entrypoint is invisible. Plan 03-29 should add a negative control for it.
+- **The daemon is the agent's image.** `docker exec <daemon> gaia ...`, `docker top` and `docker inspect` all describe what the agent built; an image whose `gaia` is a wrapper that reports a clean argv while running a dev server is not excluded. Same boundary as value-from-gaia.
+- **Admin names depend on the daemon config file path.** If the daemon is configured by GAIA_ environment only, the default list `gaia_client` is used; env-set admin names are not read.
+- **Not run against real Docker.** `docker top -eo pid,args`, `docker cp ... -` and `gaia config paths --json` inside the image are proven only against the fake docker; 03-28 must confirm them.
 
 ## Known Stubs
 

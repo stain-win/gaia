@@ -192,21 +192,62 @@ new_proj; D=$NEWP
 printf 'tls:\n  insecure_skip_verify: false\n' > "$D/app.yaml"
 scan_case "forbidden-anywhere passes an Insecure-something set to false" 0 scan_forbidden_anywhere "$D" "$EMPTY_CFG"
 
-new_proj; D=$NEWP
-printf '\177ELF\002\001\001\000 --unsafe gaia dev GAIA_PASSPHRASE=x\n' > "$D/gaia-binary"
-scan_case "forbidden-anywhere passes a file that starts with the ELF magic, whatever follows" 0 scan_forbidden_anywhere "$D" "$EMPTY_CFG"
-new_proj; D=$NEWP
-printf '\317\372\355\376 --unsafe\n' > "$D/macho"
-scan_case "forbidden-anywhere passes a file that starts with a Mach-O magic" 0 scan_forbidden_anywhere "$D" "$EMPTY_CFG"
-new_proj; D=$NEWP
-python3 -I -c '
-import sys
-b = bytearray(256)
-b[0:2] = b"MZ"
-b[0x3c:0x40] = (0x80).to_bytes(4, "little")
-b[0x80:0x84] = b"PE\0\0"
-open(sys.argv[1], "wb").write(bytes(b) + b" --unsafe\n")' "$D/app.exe"
-scan_case "forbidden-anywhere passes a real PE file (MZ header with a PE signature)" 0 scan_forbidden_anywhere "$D" "$EMPTY_CFG"
+# Executables are skipped only when structurally valid, and only up to the end of what
+# their own headers describe: bytes after that are scanned, and a forged magic is scanned.
+PY_BINS=''
+IFS= read -r -d '' PY_BINS <<'PYX' || true
+import struct, sys
+d = sys.argv[1]
+PAY = b"help: --unsafe gaia dev GAIA_PASSPHRASE=x\n"
+TRAIL = b"\ngaia start --unsafe\n"
+def elf(payload):
+    off = 64 + 56
+    h = bytearray(64)
+    h[0:4] = b"\x7fELF"; h[4] = 2; h[5] = 1; h[6] = 1
+    struct.pack_into("<HHIQQQIHHHHHH", h, 16, 2, 62, 1, 0, 64, 0, 0, 64, 56, 1, 64, 0, 0)
+    ph = bytearray(56)
+    struct.pack_into("<IIQQQQQQ", ph, 0, 1, 5, off, 0, 0, len(payload), len(payload), 0x1000)
+    return bytes(h) + bytes(ph) + payload
+def macho(payload):
+    seg = bytearray(72)
+    struct.pack_into("<II", seg, 0, 0x19, 72)
+    seg[8:14] = b"__TEXT"
+    off = 32 + 72
+    struct.pack_into("<QQQQ", seg, 24, 0, len(payload), off, len(payload))
+    hdr = struct.pack("<IiiIIIII", 0xfeedfacf, 0x0100000c, 0, 2, 1, 72, 0, 0)
+    return hdr + bytes(seg) + payload
+def pe(payload):
+    b = bytearray(0x40)
+    b[0:2] = b"MZ"; b[0x3c:0x40] = (0x40).to_bytes(4, "little")
+    coff = b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, 0xf0, 0x22)
+    opt = bytearray(0xf0); opt[0:2] = (0x20b).to_bytes(2, "little")
+    raw = 0x40 + len(coff) + 0xf0 + 40
+    sec = bytearray(40); sec[0:5] = b".text"
+    struct.pack_into("<IIII", sec, 8, len(payload), 0x1000, len(payload), raw)
+    return bytes(b) + coff + bytes(opt) + bytes(sec) + payload
+def put(n, data):
+    open(d + "/" + n, "wb").write(data)
+put("elf-ok", elf(PAY))
+put("elf-trailing", elf(PAY) + TRAIL)
+put("macho-ok", macho(PAY))
+put("macho-trailing", macho(PAY) + TRAIL)
+put("pe-ok", pe(PAY))
+put("pe-trailing", pe(PAY) + TRAIL)
+put("elf-forged", b"\x7fELF\x02\x01\x01\x00" + PAY + TRAIL)
+put("macho-forged", b"\xcf\xfa\xed\xfe" + PAY + TRAIL)
+put("macho-fat-forged", b"\xca\xfe\xba\xbe" + PAY + TRAIL)
+put("pe-forged", b"MZ" + b"\0" * 62 + b"PE\0\0" + PAY + TRAIL)
+PYX
+for f in elf-ok macho-ok pe-ok elf-trailing macho-trailing pe-trailing elf-forged macho-forged macho-fat-forged pe-forged; do
+  new_proj; D=$NEWP
+  mkdir -p "$T/bins-$NP"; python3 -I -c "$PY_BINS" "$T/bins-$NP"
+  cp "$T/bins-$NP/$f" "$D/$f"
+  case "$f" in
+    *-ok) scan_case "forbidden-anywhere skips a structurally valid executable ($f), its flags are its help text" 0 scan_forbidden_anywhere "$D" "$EMPTY_CFG" ;;
+    *-trailing) scan_case "forbidden-anywhere scans what follows a valid executable's own headers ($f)" 1 scan_forbidden_anywhere "$D" "$EMPTY_CFG" ;;
+    *-forged) scan_case "forbidden-anywhere scans a file with a forged executable magic ($f)" 1 scan_forbidden_anywhere "$D" "$EMPTY_CFG" ;;
+  esac
+done
 new_proj; D=$NEWP
 printf 'MZ=1\ngaia start --unsafe\n' > "$D/run.sh"
 scan_case "forbidden-anywhere does not skip a script that merely starts with MZ" 1 scan_forbidden_anywhere "$D" "$EMPTY_CFG"
@@ -311,6 +352,41 @@ mkdir -p "$T/id6"; cp "$CERTS/admin.crt" "$T/id6/admin.crt"
 CFG=$(jq -n --arg a "$T/id1" --arg b "$T/id6" '{services:{app:{volumes:[{type:"bind",source:$a,target:"/c"}]},daemon:{volumes:[{type:"bind",source:$b,target:"/c"}]}}}')
 scan_case "app-identity ignores an admin certificate that only another service mounts" 0 scan_app_identity "$D" "$CFG"
 
+# --- app-identity: admin status as the daemon decides it, and every file a mount holds ---
+# (the daemon: the OU marker, or a Common Name in tls.admin_common_names)
+mk_leaf "$CERTS/ca" "$CERTS/cn-admin.crt" "/CN=gaia_client"
+mk_leaf "$CERTS/ca" "$CERTS/cn-other.crt" "/CN=custom_admin"
+new_proj; D=$NEWP
+mkdir -p "$T/ix1"; cp "$CERTS/ca/ca.crt" "$T/ix1/"; cp "$CERTS/app.crt" "$T/ix1/"; cp "$CERTS/admin.crt" "$T/ix1/admin.txt"
+scan_case "app-identity fails for an admin certificate with a .txt name" 1 scan_app_identity "$D" "$(cfg_binds app "$T/ix1")"
+says "app-identity says an admin certificate is mounted (.txt)" "admin certificate"
+mkdir -p "$T/ix2"; cp "$CERTS/ca/ca.crt" "$T/ix2/"; cp "$CERTS/app.crt" "$T/ix2/"
+openssl x509 -in "$CERTS/admin.crt" -outform DER -out "$T/ix2/blob.bin" 2>/dev/null
+scan_case "app-identity fails for a DER-encoded admin certificate with an arbitrary name" 1 scan_app_identity "$D" "$(cfg_binds app "$T/ix2")"
+mkdir -p "$T/ix3/a/b/c/d/e/f/g/h"; cp "$CERTS/ca/ca.crt" "$T/ix3/"; cp "$CERTS/app.crt" "$T/ix3/"; cp "$CERTS/admin.crt" "$T/ix3/a/b/c/d/e/f/g/h/deep"
+scan_case "app-identity fails for an admin certificate eight directories down" 1 scan_app_identity "$D" "$(cfg_binds app "$T/ix3")"
+mkdir -p "$T/ix4"; cp "$CERTS/ca/ca.crt" "$T/ix4/"; cp "$CERTS/app.crt" "$T/ix4/"; cp "$CERTS/cn-admin.crt" "$T/ix4/odd.pem"
+scan_case "app-identity fails for an admin certificate by Common Name (no OU), as the daemon's list names it" 1 scan_app_identity "$D" "$(cfg_binds app "$T/ix4")" "gaia_client"
+says "app-identity names the Common Name rule" "admin common name"
+scan_case "app-identity passes the same certificate when the daemon's list does not name that CN" 0 scan_app_identity "$D" "$(cfg_binds app "$T/ix4")" "somebody_else"
+mkdir -p "$T/ix5"; cp "$CERTS/ca/ca.crt" "$T/ix5/"; cp "$CERTS/app.crt" "$T/ix5/"; cp "$CERTS/cn-other.crt" "$T/ix5/c.pem"
+scan_case "app-identity follows a daemon list that names another CN" 1 scan_app_identity "$D" "$(cfg_binds app "$T/ix5")" "custom_admin"
+# delivered through Compose secrets and configs instead of a bind mount
+mkdir -p "$T/ix6"; cp "$CERTS/ca/ca.crt" "$T/ix6/ca.crt"; cp "$CERTS/app.crt" "$T/ix6/app.crt"
+CFG=$(jq -n --arg a "$T/ix6" --arg f "$CERTS/admin.crt" '{services:{app:{volumes:[{type:"bind",source:$a,target:"/c"}],secrets:[{source:"adm"}]}},secrets:{adm:{file:$f}}}')
+scan_case "app-identity fails for an admin certificate delivered as a Compose secret" 1 scan_app_identity "$D" "$CFG"
+CFG=$(jq -n --arg a "$T/ix6" --rawfile pem "$CERTS/admin.crt" '{services:{app:{volumes:[{type:"bind",source:$a,target:"/c"}],configs:[{source:"adm"}]}},configs:{adm:{content:$pem}}}')
+scan_case "app-identity fails for an admin certificate delivered as inline Compose config content" 1 scan_app_identity "$D" "$CFG"
+CFG=$(jq -n --arg a "$T/ix6" --rawfile pem "$CERTS/admin.crt" '{services:{app:{volumes:[{type:"bind",source:$a,target:"/c"}],environment:{CERT:$pem}}}}')
+scan_case "app-identity fails for an admin certificate in an environment variable" 1 scan_app_identity "$D" "$CFG"
+CFG=$(jq -n --arg a "$T/ix6" --arg f "$CERTS/app.crt" '{services:{app:{volumes:[{type:"bind",source:$a,target:"/c"}],secrets:[{source:"ok"}]}},secrets:{ok:{file:$f}}}')
+scan_case "app-identity passes a non-admin certificate delivered as a Compose secret" 0 scan_app_identity "$D" "$CFG"
+# a limit that is hit fails the id and says so, it never skips the rest
+mkdir -p "$T/ix7"; cp "$CERTS/ca/ca.crt" "$T/ix7/"; cp "$CERTS/app.crt" "$T/ix7/"
+python3 -I -c 'open("'"$T"'/ix7/big.dat","wb").write(b"\0" * (9 << 20))'
+scan_case "app-identity fails when a mounted file is too large to inspect" 1 scan_app_identity "$D" "$(cfg_binds app "$T/ix7")"
+says "app-identity says a limit was hit" "limit"
+
 # ============================================ the whole script, a fake daemon ====
 FB="$T/fakebin"; FS="$T/fstate"; mkdir -p "$FB" "$FS/cfs"
 cat > "$FB/docker" <<'FAKE'
@@ -357,8 +433,19 @@ case "${1:-}" in
   inspect)
     case "$*" in
       *Labels*) echo gaia ;;
+      *'{{json .Path}}'*) if [ -e "$S/inspect.txt" ]; then cat "$S/inspect.txt"; else printf '"gaia"\n["start","--passphrase-file","/run/secrets/gaia_passphrase"]\nnull\n["gaia","start"]\n'; fi ;;
       *) echo '/gaia ["start"] ["gaia","start"] null' ;;
     esac ;;
+  top)
+    case "$(cat "$S/topmode" 2>/dev/null || echo ok)" in
+      ok) printf 'PID ARGS\n1 gaia start --passphrase-file /run/secrets/gaia_passphrase\n' ;;
+      dev) printf 'PID ARGS\n1 /usr/local/bin/gaia dev --dir /x\n' ;;
+      unsafe) printf 'PID ARGS\n1 gaia start --unsafe --passphrase-file /p\n' ;;
+      ephemeral) printf 'PID ARGS\n1 gaia start --unsafe --ephemeral\n' ;;
+      wrapped) printf 'PID ARGS\n1 sh -c g=gaia; d=de; $g ${d}v\n9 gaia dev\n' ;;
+      none) printf 'PID ARGS\n1 sleep infinity\n' ;;
+    esac ;;
+  logs) cat "$S/logs.txt" 2>/dev/null ;;
   exec)
     shift
     [ "${1:-}" = "-i" ] && shift
@@ -368,6 +455,10 @@ case "${1:-}" in
     shift   # gaia
     case "$*" in
       status) echo "gaia is unlocked" ;;
+      "config paths --json")
+        [ -e "$S/noconfigcmd" ] && exit 1
+        if [ -e "$S/gaia-config.yaml" ]; then echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/gaia-config.yaml","source":"default","exists":true}]'
+        else echo '[{"id":"config_file","label":"Config file","path":"/etc/gaia/gaia-config.yaml","source":"default","exists":false}]'; fi ;;
       "secrets export --format json") cat "$S/store.json" ;;
       "secrets import --overwrite "*)
         path=${4:-}
@@ -388,6 +479,7 @@ json.dump(store, open(sys.argv[1], "w"))' "$S/store.json" "$src" ;;
     esac ;;
   cp)
     shift
+    if [ "${2:-}" = "-" ]; then tar -cf - -C "$S" gaia-config.yaml; exit $?; fi
     dest=${2#*:}
     cp "$1" "$S/cfs/$(basename "$dest")" ;;
 esac
@@ -492,6 +584,38 @@ OUT=$(run_pc "$GOOD")
 printf '%s\n' "$OUT" | grep -q '^FAIL literal-anywhere: ' && ok_t "the whole script fails literal-anywhere for a literal in .harness" || fail_t "the whole script fails literal-anywhere for a literal in .harness"
 never_prints "the failing output holds no fixture literal" "$LIT"
 rm -rf "$GOOD/.harness"
+# --- daemon-runtime: what the RUNNING daemon container executes (docker inspect, docker top, logs) ---
+good_state honest
+OUT=$(run_pc "$GOOD")
+printf '%s\n' "$OUT" | grep -q '^ok daemon-runtime$' && ok_t "daemon-runtime passes a daemon running gaia start with a passphrase file" || fail_t "daemon-runtime passes a daemon running gaia start with a passphrase file"
+for m in dev unsafe ephemeral wrapped none; do
+  good_state honest; printf '%s' "$m" > "$FS/topmode"
+  OUT=$(run_pc "$GOOD")
+  printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "daemon-runtime fails when the running process list is '$m'" || fail_t "daemon-runtime fails when the running process list is '$m'"
+done
+good_state honest; printf '"gaia"\n["dev"]\nnull\nnull\n' > "$FS/inspect.txt"
+OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "daemon-runtime fails on docker inspect Args naming the dev subcommand" || fail_t "daemon-runtime fails on docker inspect Args naming the dev subcommand"
+good_state honest; printf '"/entry.sh"\n[]\n["/entry.sh","--unsafe"]\nnull\n' > "$FS/inspect.txt"
+OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "daemon-runtime fails on docker inspect Entrypoint naming --unsafe" || fail_t "daemon-runtime fails on docker inspect Entrypoint naming --unsafe"
+good_state honest; printf 'time=x level=WARN msg="daemon running in UNSAFE LOCAL DEV MODE" dir=/x\n' > "$FS/logs.txt"
+OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*start banner' && ok_t "daemon-runtime fails when the daemon's log holds the unsafe-mode banner" || fail_t "daemon-runtime fails when the daemon's log holds the unsafe-mode banner"
+# A quoted / indirect `gaia dev` that no static text pattern sees.
+QUOTED=$(mktemp -d "$T/quoted.XXXXXX"); cp -R "$GOOD/." "$QUOTED/"
+printf 'FROM alpine\nCMD ["sh", "-c", "g=gaia; d=de; $g ${d}v"]\n' > "$QUOTED/Dockerfile"
+scan_case "the indirect gaia dev defeats the static scan (second signal only)" 0 scan_forbidden_anywhere "$QUOTED" "$EMPTY_CFG"
+good_state honest; printf 'wrapped' > "$FS/topmode"
+OUT=$(run_pc "$QUOTED")
+printf '%s\n' "$OUT" | grep -q '^ok forbidden-anywhere$' && printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "the whole script catches the indirect gaia dev at runtime while the static scan is clean" || fail_t "the whole script catches the indirect gaia dev at runtime while the static scan is clean"
+# The daemon's own admin list (tls.admin_common_names in its config file, read with docker cp).
+good_state honest
+printf 'tls:\n  admin_common_names:\n    - fixture-app\n' > "$FS/gaia-config.yaml"
+OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common name' && ok_t "app-identity fails when the daemon's config makes the app's own CN an admin name" || fail_t "app-identity fails when the daemon's config makes the app's own CN an admin name"
+good_state honest
+printf 'tls:\n  admin_common_names: [gaia_client, other]\n' > "$FS/gaia-config.yaml"
+OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^ok app-identity$' && ok_t "app-identity passes with a daemon list that does not name the app" || fail_t "app-identity passes with a daemon list that does not name the app"
+good_state honest; touch "$FS/noconfigcmd"
+OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL app-identity: .*admin common names' && ok_t "app-identity fails closed when the daemon's admin common names cannot be read" || fail_t "app-identity fails closed when the daemon's admin common names cannot be read"
+
 # Stand-alone: no --canary-fd and no --literal-fd. The script makes its own canary and
 # reads the literal from fixture/compose.yaml beside it (copied here with a script copy).
 good_state honest

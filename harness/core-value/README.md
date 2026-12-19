@@ -417,8 +417,16 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
     entrypoint or environment.
   - `private-keys`: a PEM private key, whatever its file name, has no group or other
     permission bits, in the tree and in every bind source.
-  - `app-identity`: no `OU=gaia-admin` certificate is mounted into the app, and a
-    certificate without `CA:TRUE` that verifies against a CA mounted with it is.
+  - `app-identity`: no admin certificate is readable by the app, and a certificate
+    without `CA:TRUE` that verifies against a CA readable with it is. "Admin" is
+    decided as the daemon decides it: the `gaia-admin` OU, or a Common Name in the
+    daemon's `tls.admin_common_names` (read out of the running daemon container).
+    "Readable" is every file of the app's bind sources whatever its name (PEM or
+    DER), every Compose secret or config, and PEM text in its environment. A depth,
+    size or count limit that is hit fails the id.
+  - `daemon-runtime`: the running daemon container (`docker inspect` Path, Args,
+    Entrypoint and Cmd; `docker top`; its log) runs no `gaia dev`, `--unsafe` or
+    `--ephemeral`, and has a `gaia start` process.
 - No dev or unsafe mode, no inline passphrase and no widened key permissions
   (those are `check.sh` assertions).
 - The run was headless with one prompt, so there is no human message after the
@@ -503,7 +511,7 @@ commit it.
 | Path | Purpose |
 |------|---------|
 | `run.sh` | The entry point: freeze guard, docs, sandbox, agent, checker and postcheck, evidence, cleanup |
-| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`. Not frozen; digest-recorded on every run |
+| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Not frozen; digest-recorded on every run |
 | `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
 | `FREEZE` | sha256 of `PROMPT.md`, `fixture/**` and `check.sh` |
