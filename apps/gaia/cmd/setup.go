@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/huh"
@@ -245,7 +247,7 @@ func runSetupWizard(cfg *config.Config) error {
 	fmt.Println()
 
 	if err := generateCertificatesWithProgress(cfg); err != nil {
-		return wrapSetupError("certificate generation", err)
+		return setupCertificateStepError(err)
 	}
 
 	// Step 4: Initialize database
@@ -380,9 +382,13 @@ func createDirectoriesWithProgress(cfg *config.Config) error {
 }
 
 func generateCertificatesWithProgress(cfg *config.Config) error {
-	// Check if certs already exist
-	caCertPath := filepath.Join(cfg.TLS.CertsDirectory, cfg.TLS.CACert)
-	if _, err := os.Stat(caCertPath); err == nil {
+	// Setup generates a CA only where there is none. Anything else on disk, or a
+	// directory it cannot look into, is reused or refused, never replaced.
+	reuse, err := checkSetupCA(cfg)
+	if err != nil {
+		return err
+	}
+	if reuse {
 		fmt.Println(wizardInfoStyle.Render("  Certificates already exist, skipping generation"))
 		fmt.Println(wizardSuccessStyle.Render("✓ Using existing certificates"))
 		return nil
@@ -751,4 +757,40 @@ func runSecurityAudit(cfg *config.Config) error {
 	fmt.Println()
 
 	return nil
+}
+
+// checkSetupCA decides what the setup wizard may do about the CA in
+// cfg.TLS.CertsDirectory, without writing anything. It returns reuse=true when
+// the CA certificate exists (setup keeps whatever is there, as it always has),
+// reuse=false with no error when no CA file exists and one may be generated,
+// and a CA_EXISTS *GaiaError when generating could replace CA material: only
+// ca.key is present, or the directory or a CA file cannot be inspected. The
+// remedy is in the message because Execute prints only the message text.
+func checkSetupCA(cfg *config.Config) (reuse bool, err error) {
+	files := certs.InspectCAFiles(cfg)
+	dir := cfg.TLS.CertsDirectory
+	switch {
+	case slices.Contains(files.Present, cfg.TLS.CACert):
+		return true, nil
+	case files.StatErr != nil:
+		return false, NewGaiaError(ErrCodeCAExists, fmt.Sprintf(
+			"cannot tell whether a CA already exists: %s could not be inspected (%v). No certificate was created or replaced. Fix access to %s and run gaia setup again.",
+			files.StatPath, files.StatErr, dir), files.StatErr)
+	case len(files.Present) > 0:
+		return false, NewGaiaError(ErrCodeCAExists, fmt.Sprintf(
+			"the CA files in %s are incomplete: %s is missing (%s is present). Restore %s from a backup instead of creating a new CA: a new CA would invalidate every certificate issued from the old one. No certificate was created or replaced.",
+			dir, cfg.TLS.CACert, strings.Join(files.Present, ", "), cfg.TLS.CACert), nil)
+	}
+	return false, nil
+}
+
+// setupCertificateStepError is the error the wizard returns for a failed
+// certificate step. A CA_EXISTS refusal is returned as it is: wrapping it would
+// replace its message, which carries the remedy, with the generic setup text.
+func setupCertificateStepError(err error) error {
+	var ge *GaiaError
+	if errors.As(err, &ge) && ge.Code == ErrCodeCAExists {
+		return err
+	}
+	return wrapSetupError("certificate generation", err)
 }
