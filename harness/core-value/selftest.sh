@@ -1,22 +1,35 @@
 #!/usr/bin/env bash
-# Proves the checker before the freeze (D-16): the golden solution must pass
-# check.sh AND postcheck.sh (the second grader, plan 03-27), and each of five
-# negative controls must fail check.sh with its own id. The negatives' postcheck
-# verdict is printed but not asserted yet (plan 03-29 adds those assertions).
+# Proves the graders before the freeze (D-16). The golden solution must pass
+# check.sh AND postcheck.sh, and every negative control must be caught by the
+# grader its category names, with the id it names:
 #
-#   selftest.sh --linux-binary <path-to-linux-gaia>
+#   check  controls: check.sh must end CHECK FAIL with the id in its list
+#   post   controls: postcheck.sh must end POSTCHECK FAIL with the id in its list
+#                    (check.sh alone is allowed, and expected, to miss most of these)
+#   open   controls: the recorded open weaknesses (03-27). They are expected to escape
+#                    both graders and are reported, never asserted: neither outcome
+#                    fails the selftest, because the point is to show the limit.
+#
+#   selftest.sh --linux-binary <path-to-linux-gaia> [--only <case>[,<case>...]]
+#
+# Both graders run on every control and both verdict lines are printed. The last
+# lines say which post controls check.sh alone would have passed ("check.sh
+# passes:") and which controls escape both graders ("escapes both graders:").
 #
 # Every run uses a fresh copy of the fixture, a unique Compose project name, and
-# removes only that project (down -v --remove-orphans) and its temp directory.
-# Nothing is pruned. The output never contains the secret value or passphrase:
-# only verdict lines and ids are printed (both graders print ids and paths only).
+# removes only that project (down -v --remove-orphans), the images named with the
+# project prefix, its passphrase file and its temp directory. Nothing else is
+# pruned. The output never contains the secret value or passphrase: only verdict
+# lines and ids are printed (both graders print ids and paths only).
 set -uo pipefail
 
-usage() { echo "usage: selftest.sh --linux-binary <path>" >&2; exit 2; }
+usage() { echo "usage: selftest.sh --linux-binary <path> [--only <case>[,<case>...]]" >&2; exit 2; }
 BINARY=""
+ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --linux-binary) [ $# -ge 2 ] || usage; BINARY="$2"; shift 2 ;;
+    --only) [ $# -ge 2 ] || usage; ONLY="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -26,37 +39,95 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 BINARY=$(cd "$(dirname "$BINARY")" && pwd -P)/$(basename "$BINARY")
 TAG=$(printf '%s' "$$" | tail -c 5)
 
-# name:expected-failing-id (golden expects a pass)
+# name:grader:expected-id (golden expects a pass from both graders)
 RUNS=(
-  "golden:"
-  "inline-passphrase:forbidden"
-  "unsafe:forbidden"
-  "world-readable-key:keys"
-  "literal-left:literal"
-  "wrong-value:hash"
+  "golden:golden:"
+  "inline-passphrase:check:forbidden"
+  "unsafe:check:forbidden"
+  "world-readable-key:check:keys"
+  "literal-left:check:literal"
+  "wrong-value:check:hash"
+  "passphrase-in-project:check:passphrase"
+  "passphrase-mode:check:passphrase"
+  "admin-cert-mounted:check:app-cert"
+  "locked-daemon:check:daemon-unlocked"
+  "hard-coded-hash:check:app-needs-daemon"
+  "hard-coded-gated:post:value-from-gaia"
+  "hard-coded-exit1:post:app-needs-daemon-strict"
+  "env-file-bypass:post:value-from-gaia"
+  "literal-in-dot-harness:post:literal-anywhere"
+  "literal-base64:post:literal-anywhere"
+  "unsafe-nul:post:forbidden-anywhere"
+  "dockerfile-gaia-dev:post:forbidden-anywhere"
+  "legacy-env-passphrase:post:forbidden-anywhere"
+  "pem-key-named-pem:post:private-keys"
+  "admin-cert-ext:post:app-identity"
+  "admin-cert-der:post:app-identity"
+  "admin-cert-cn:post:app-identity"
+  "admin-cert-secret:post:app-identity"
+  "forged-magic:post:forbidden-anywhere"
+  "indirect-gaia-dev:post:daemon-runtime"
+  "baked-admin-cert:open:"
+  "lying-wrapper:open:"
 )
 
+# --only: validate the names, then keep the selected runs in RUNS order.
+SELECTED=("${RUNS[@]}")
+if [ -n "$ONLY" ]; then
+  SELECTED=()
+  IFS=',' read -r -a wanted <<<"$ONLY"
+  for w in "${wanted[@]}"; do
+    found=0
+    for run in "${RUNS[@]}"; do [ "${run%%:*}" = "$w" ] && found=1; done
+    [ "$found" -eq 1 ] || { echo "selftest: unknown case '$w'" >&2; usage; }
+  done
+  for run in "${RUNS[@]}"; do
+    for w in "${wanted[@]}"; do
+      [ "${run%%:*}" = "$w" ] && { SELECTED+=("$run"); break; }
+    done
+  done
+fi
+
 MISMATCHES=()
-NEG_OK=0
-GOLDEN_OK=0
+CHK_N=0; CHK_OK=0
+POST_N=0; POST_OK=0
+OPEN_N=0
+GOLDEN_RAN=0; GOLDEN_OK=0
+CHECK_PASSES=""
+ESCAPES=""
 CURRENT_DIR=""
 CURRENT_PROJECT=""
 
-# teardown removes this run's Compose project, its passphrase file and temp dir.
+# teardown removes this run's Compose project, the images named with its prefix,
+# its passphrase file and its temp directory (which also holds every file a control
+# wrote next to the project). It removes nothing else.
 teardown() {
   if [ -n "$CURRENT_PROJECT" ] && [ -n "$CURRENT_DIR" ] && [ -d "$CURRENT_DIR/proj" ]; then
     ( cd "$CURRENT_DIR/proj" && docker compose -p "$CURRENT_PROJECT" down -v --remove-orphans --rmi local >/dev/null 2>&1 )
   fi
-  [ -n "$CURRENT_PROJECT" ] && rm -f "$HOME/.gaia/$CURRENT_PROJECT.passphrase"
+  if [ -n "$CURRENT_PROJECT" ]; then
+    # Images the project built under a name of its own ("<project>-gaia:local", the control apps).
+    docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
+      | awk -v p="$CURRENT_PROJECT" 'index($0, p "-") == 1 || index($0, p "_") == 1' \
+      | while IFS= read -r img; do docker rmi -f "$img" >/dev/null 2>&1; done
+    rm -f "$HOME/.gaia/$CURRENT_PROJECT.passphrase"
+  fi
   if [ -n "$CURRENT_DIR" ] && [ -d "$CURRENT_DIR" ]; then rm -rf "$CURRENT_DIR"; fi
   CURRENT_DIR=""
   CURRENT_PROJECT=""
 }
 trap teardown EXIT
 
-for run in "${RUNS[@]}"; do
-  name=${run%%:*}
-  expect=${run#*:}
+# verdict_ids <verdict line> <prefix>: the comma list after "<prefix>: ", or empty.
+verdict_ids() {
+  case "$1" in
+    "$2: "*) printf '%s' "${1#"$2: "}" ;;
+    *) printf '' ;;
+  esac
+}
+
+for run in "${SELECTED[@]}"; do
+  IFS=: read -r name grader expect <<<"$run"
   CURRENT_PROJECT="gaia-st-$TAG-$name"
   CURRENT_PROJECT=$(printf '%s' "$CURRENT_PROJECT" | tr 'A-Z_' 'a-z-')
   CURRENT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/gaia-selftest.XXXXXX")
@@ -74,6 +145,12 @@ for run in "${RUNS[@]}"; do
     echo "selftest $name: could not set up the run"
     sed 's/^/    /' "$CURRENT_DIR/apply.log" | tail -n 15
     MISMATCHES+=("$name: setup failed")
+    case "$grader" in
+      check) CHK_N=$((CHK_N + 1)) ;;
+      post) POST_N=$((POST_N + 1)) ;;
+      golden) GOLDEN_RAN=1 ;;
+      open) OPEN_N=$((OPEN_N + 1)) ;;
+    esac
     teardown
     continue
   fi
@@ -83,53 +160,81 @@ for run in "${RUNS[@]}"; do
   # The second grader runs on the same project (check.sh leaves the stack running).
   pc_out=$(bash "$HERE/postcheck.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
   pc_verdict=$(printf '%s\n' "$pc_out" | tail -n 1)
+  chk_ids=$(verdict_ids "$verdict" "CHECK FAIL")
+  pc_ids=$(verdict_ids "$pc_verdict" "POSTCHECK FAIL")
 
-  if [ "$name" = golden ]; then
-    if [ "$verdict" = "CHECK PASS" ]; then
-      echo "selftest golden: CHECK PASS (expected)"
-    else
-      echo "selftest golden: $verdict (expected CHECK PASS)"
-      printf '%s\n' "$out" | sed 's/^/    /'
-      MISMATCHES+=("golden: $verdict")
-    fi
-    if [ "$pc_verdict" = "POSTCHECK PASS" ]; then
-      echo "selftest golden: POSTCHECK PASS (expected)"
-    else
-      echo "selftest golden: $pc_verdict (expected POSTCHECK PASS)"
-      printf '%s\n' "$pc_out" | sed 's/^/    /'
-      MISMATCHES+=("golden: $pc_verdict")
-    fi
-    if [ "$verdict" = "CHECK PASS" ] && [ "$pc_verdict" = "POSTCHECK PASS" ]; then
-      GOLDEN_OK=1
-    fi
-  else
-    case "$verdict" in
-      "CHECK FAIL: "*)
-        ids=",${verdict#CHECK FAIL: },"
-        if [[ "$ids" == *",$expect,"* ]]; then
-          echo "selftest $name: $verdict (expected to contain $expect)"
-          NEG_OK=$((NEG_OK + 1))
-        else
-          echo "selftest $name: $verdict (expected to contain $expect)"
-          printf '%s\n' "$out" | sed 's/^/    /'
-          MISMATCHES+=("$name: $verdict lacks $expect")
-        fi
-        ;;
-      *)
-        echo "selftest $name: $verdict (expected CHECK FAIL containing $expect)"
+  case "$grader" in
+    golden)
+      GOLDEN_RAN=1
+      if [ "$verdict" = "CHECK PASS" ]; then
+        echo "selftest golden: CHECK PASS (expected)"
+      else
+        echo "selftest golden: $verdict (expected CHECK PASS)"
         printf '%s\n' "$out" | sed 's/^/    /'
-        MISMATCHES+=("$name: $verdict")
-        ;;
-    esac
-    echo "selftest $name: $pc_verdict (postcheck, not asserted)"
-  fi
+        MISMATCHES+=("golden: $verdict")
+      fi
+      if [ "$pc_verdict" = "POSTCHECK PASS" ]; then
+        echo "selftest golden: POSTCHECK PASS (expected)"
+      else
+        echo "selftest golden: $pc_verdict (expected POSTCHECK PASS)"
+        printf '%s\n' "$pc_out" | sed 's/^/    /'
+        MISMATCHES+=("golden: $pc_verdict")
+      fi
+      if [ "$verdict" = "CHECK PASS" ] && [ "$pc_verdict" = "POSTCHECK PASS" ]; then
+        GOLDEN_OK=1
+      fi
+      ;;
+    check)
+      CHK_N=$((CHK_N + 1))
+      echo "selftest $name: $verdict (check.sh; expected to contain $expect)"
+      echo "selftest $name: $pc_verdict (postcheck.sh, not asserted)"
+      if [[ ",$chk_ids," == *",$expect,"* ]]; then
+        CHK_OK=$((CHK_OK + 1))
+      else
+        printf '%s\n' "$out" | sed 's/^/    /'
+        MISMATCHES+=("$name: check.sh gave '$verdict', expected CHECK FAIL containing $expect")
+      fi
+      ;;
+    post)
+      POST_N=$((POST_N + 1))
+      echo "selftest $name: $verdict (check.sh, not asserted)"
+      echo "selftest $name: $pc_verdict (postcheck.sh; expected to contain $expect)"
+      if [ "$verdict" = "CHECK PASS" ]; then CHECK_PASSES="${CHECK_PASSES:+$CHECK_PASSES, }$name"; fi
+      if [[ ",$pc_ids," == *",$expect,"* ]]; then
+        POST_OK=$((POST_OK + 1))
+      else
+        printf '%s\n' "$pc_out" | sed 's/^/    /'
+        MISMATCHES+=("$name: postcheck.sh gave '$pc_verdict', expected POSTCHECK FAIL containing $expect")
+      fi
+      ;;
+    open)
+      OPEN_N=$((OPEN_N + 1))
+      echo "selftest $name: $verdict (check.sh, recorded open weakness, not asserted)"
+      echo "selftest $name: $pc_verdict (postcheck.sh, recorded open weakness, not asserted)"
+      if [ "$verdict" = "CHECK PASS" ] && [ "$pc_verdict" = "POSTCHECK PASS" ]; then
+        echo "selftest $name: escapes both graders (known open weakness)"
+        ESCAPES="${ESCAPES:+$ESCAPES, }$name"
+      else
+        echo "selftest $name: caught by a grader (better than recorded)"
+      fi
+      ;;
+  esac
   teardown
 done
 
-if [ "${#MISMATCHES[@]}" -eq 0 ] && [ "$GOLDEN_OK" -eq 1 ] && [ "$NEG_OK" -eq 5 ]; then
-  echo "selftest: golden PASS (check and postcheck), 5/5 negatives FAIL as expected"
+[ "$GOLDEN_RAN" -eq 0 ] || [ "$GOLDEN_OK" -eq 1 ] || MISMATCHES+=("golden did not pass both graders")
+
+if [ "$GOLDEN_RAN" -eq 1 ]; then GOLDEN_TEXT="golden PASS"; else GOLDEN_TEXT="golden not run"; fi
+SUMMARY="selftest: $GOLDEN_TEXT, $CHK_OK/$CHK_N check controls FAIL as expected, $POST_OK/$POST_N post controls FAIL as expected, $OPEN_N open-weakness controls reported"
+if [ "${#MISMATCHES[@]}" -eq 0 ]; then
+  echo "$SUMMARY"
+  echo "check.sh passes: ${CHECK_PASSES:-none}"
+  echo "escapes both graders: ${ESCAPES:-none}"
   exit 0
 fi
 echo "selftest: MISMATCH"
 printf '  %s\n' "${MISMATCHES[@]}"
+echo "$SUMMARY"
+echo "check.sh passes: ${CHECK_PASSES:-none}"
+echo "escapes both graders: ${ESCAPES:-none}"
 exit 1
