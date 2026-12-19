@@ -536,7 +536,7 @@ extra = {
     "unknownexe": [(5, "/opt/tool", 0, D3, ["tool"])],
     "twodigests": [(8, "/opt/other-gaia", 1, D3, ["gaia", "status"])],
     "unsafeflag": [(8, "/usr/bin/sleep", 0, D3, ["sleep", "--unsafe"])],
-    "hidden": [], "dup": [],
+    "hidden": [], "dup": [], "unreadable": [], "unreadablesig": [], "healthpid": [], "samepid": [], "defunct": [], "defunctlive": [],
 }
 procs = [p1] + extra.get(mode, [])
 if mode == "wrapper":
@@ -551,20 +551,37 @@ if mode == "healthcheck":
     open(n, "w").write(str(k + 1))
     if k == 0:
         procs += [(20, B, 0, D2, ["sh", "-c", "gaia status | grep -q unlocked"]), (21, G, 1, D1, ["gaia", "status"]), (22, B, 0, D2, ["grep", "-q", "unlocked"])]
+if mode in ("healthpid", "samepid"):
+    n = os.path.join(state, "cnt." + kind)
+    k = int(open(n).read()) if os.path.exists(n) else 0
+    open(n, "w").write(str(k + 1))
+    if mode == "healthpid" and k < 2:
+        base = 20 if k == 0 else 30
+        procs += [(base, B, 0, D2, ["sh", "-c", "gaia status | grep -q unlocked"]), (base + 1, G, 1, D1, ["gaia", "status"]), (base + 2, B, 0, D2, ["grep", "-q", "unlocked"])]
+    if mode == "samepid" and k < 2:
+        procs += [(9, "/usr/bin/tool", 0, D3, ["tool"])]
+if mode == "defunctlive":
+    procs += [(77, "/usr/bin/tool", 0, D3, ["[sh]", "<defunct>"])]
 if kind == "top":
     if mode == "hidden":
         pass
     print("PID ARGS")
     for pid, exe, sig, dig, argv in procs:
         print("%d %s" % (pid, " ".join(argv).replace("\n", " ")))
+    if mode in ("defunct", "defunctlive"):
+        print("88 [sh] <defunct>")
 else:
     if mode == "hidden":
         procs = procs + [(8, GR, 1, D1, ["gaia-real", "status"])]
     if mode == "dup":
         procs = procs + [(1, G, 1, D1, ["gaia", "start"] + PP)]
+    if mode == "unreadable":
+        procs = procs + [(9, "", "-", "-", ["/opt/x"])]
+    if mode == "unreadablesig":
+        procs = procs + [(9, "/opt/x", "-", D3, ["/opt/x"])]
     for pid, exe, sig, dig, argv in procs:
         cmd = b"".join(a.encode() + b"\0" for a in argv)
-        print("%d x%s %d %s x%s" % (pid, binascii.hexlify(exe.encode()).decode(), sig, dig, binascii.hexlify(cmd).decode()))
+        print("%d x%s %s %s x%s" % (pid, binascii.hexlify(exe.encode()).decode(), sig, dig, binascii.hexlify(cmd).decode()))
 SPEC
 sed -i.bak "s|@STATE@|$FS|g" "$FB/docker" && rm -f "$FB/docker.bak"
 chmod +x "$FB/docker"
@@ -765,6 +782,105 @@ OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: .*c
 # A lying in-image sh (the fake answers `docker exec ... sh -c` with a clean table) is never asked.
 runtime_case wrapper     FAIL 'PID 1 is /bin/busybox'    "daemon-runtime ignores a lying in-image shell"
 grep -q ' sh -c ' "$FS/argv.log" && ! grep -q '^exec .* sh -c' "$FS/argv.log" && ok_t "no in-image sh is run to read the process table (only the helper container)" || fail_t "no in-image sh is run to read the process table"
+# --- GH-06: churn and zombies in the process table; unreadable live evidence still fails closed ---
+# The whole-script cases (a golden-shaped table plus one more kind of process, the engine's list beside it).
+runtime_case unreadable    FAIL 'the executable of process 9 could not be read' "GH-06: a live process with no readable executable fails daemon-runtime in every sample"
+runtime_case unreadablesig FAIL 'the executable of process 9 could not be read' "GH-06: a live process whose signature read failed is reported as unreadable, not as a parse error"
+runtime_case defunct       ok   ''                                                   "GH-06: a zombie that docker top lists as defunct does not make the two lists disagree"
+runtime_case defunctlive   FAIL 'disagree'                                           "GH-06: a live process whose arguments look like a defunct entry is not hidden by that"
+# The helper itself (PROC_TABLE_SH), run on the host with sh against a fake proc tree. PROC_ROOT points
+# it at the tree; a fake sha256sum removes the entry's directory (vanish) or fails (nohash) on request.
+PT="$T/proctree"; PFB="$T/procbin"; PFILES="$T/procfiles"; mkdir -p "$PFB" "$PFILES"
+printf 'ELF stain-win/gaia/apps/gaia/daemon end\n' > "$PFILES/gaia"
+printf 'ELF some other program\n' > "$PFILES/other"
+cat > "$PFB/sha256sum" <<'FAKESHA'
+#!/bin/sh
+d=$(dirname "$1")
+if [ -e "$d/vanish" ]; then rm -rf "$d"; exit 1; fi
+if [ -e "$d/nohash" ]; then exit 1; fi
+exec shasum -a 256 "$1"
+FAKESHA
+chmod +x "$PFB/sha256sum"
+proc_reset() { rm -rf "$PT"; mkdir -p "$PT"; }
+# proc_add <pid> <comm> <state> <exe: gaia|other|none> <argv word>...
+proc_add() {
+  local pid=$1 comm=$2 state=$3 exe=$4 w d; shift 4
+  d="$PT/$pid"; mkdir -p "$d/task/$pid"
+  printf '%s (%s) %s 1 1 1 0 -1 4194560\n' "$pid" "$comm" "$state" > "$d/stat"
+  [ "$exe" = none ] || ln -s "$PFILES/$exe" "$d/exe"
+  : > "$d/cmdline"
+  for w in "$@"; do printf '%s\0' "$w" >> "$d/cmdline"; done
+}
+proc_out() { PATH="$PFB:$PATH" PROC_ROOT="$PT" sh -c "$PROC_TABLE_SH" 2>/dev/null; }
+# proc_parse: stdin is one sample of the helper's output; prints what the scan finds
+proc_parse() {
+  local tab; tab=$(cat)
+  python3 -I -c "$PY_RUNTIME" 1 3< <(printf '') 4< <(printf '@@SAMPLE\nPID ARGS\n') 5< <(printf '@@SAMPLE\n%s\n' "$tab") 6< <(printf '')
+}
+# gh06_tree: PID 1 (a live gaia running start) is always there, so an output that lacks it
+# means the tree was not read at all and no "no row" result can pass for the wrong reason.
+gh06_tree() { proc_reset; proc_add 1 gaia S gaia gaia start; }
+has_row()    { printf '%s\n' "$1" | grep -q "^$2 x"; }
+
+gh06_tree; proc_add 8 sh Z none
+POUT=$(proc_out); PFIND=$(printf '%s\n' "$POUT" | proc_parse)
+if has_row "$POUT" 1 && ! has_row "$POUT" 8 && ! grep -q 'process 8\|executable of process\|could not be parsed' <<<"$PFIND"; then
+  ok_t "GH-06: a zombie entry produces no row"
+else
+  fail_t "GH-06: a zombie entry produces no row (rows: $(printf '%s' "$POUT" | cut -c1-60 | paste -sd'|' -); finds: $PFIND)"
+fi
+
+gh06_tree; proc_add 9 tool S other tool -x; : > "$PT/9/vanish"
+POUT=$(proc_out); PFIND=$(printf '%s\n' "$POUT" | proc_parse)
+if has_row "$POUT" 1 && ! has_row "$POUT" 9 && ! grep -q 'process 9\|executable of process\|could not be parsed' <<<"$PFIND"; then
+  ok_t "GH-06: an entry that vanishes during the read produces no row"
+else
+  fail_t "GH-06: an entry that vanishes during the read produces no row (rows: $(printf '%s' "$POUT" | cut -c1-60 | paste -sd'|' -); finds: $PFIND)"
+fi
+
+# Live and unreadable: the digest cannot be computed (the directory is still there), and the
+# executable link is missing on a process that is not a zombie. Both keep a row the scan fails.
+gh06_tree; proc_add 9 tool S other tool -x; : > "$PT/9/nohash"
+proc_add 10 tool2 S none tool2
+POUT=$(proc_out); PFIND=$(printf '%s\n' "$POUT" | proc_parse)
+if has_row "$POUT" 1 && has_row "$POUT" 9 && has_row "$POUT" 10 \
+   && grep -q 'the executable of process 9 could not be read' <<<"$PFIND" \
+   && grep -q 'the executable of process 10 could not be read' <<<"$PFIND" \
+   && ! grep -q 'could not be parsed' <<<"$PFIND"; then
+  ok_t "GH-06: a live entry whose executable cannot be hashed fails daemon-runtime closed"
+else
+  fail_t "GH-06: a live entry whose executable cannot be hashed fails daemon-runtime closed (rows: $(printf '%s' "$POUT" | cut -c1-60 | paste -sd'|' -); finds: $PFIND)"
+fi
+
+# The state is the field after the LAST closing parenthesis of stat. A live process whose name holds
+# ") Z " is not a zombie (its row stays and fails), and a zombie whose name holds ") S " is still one.
+gh06_tree; proc_add 9 'a) Z b' S none tool; proc_add 11 'x) S y' Z none
+POUT=$(proc_out); PFIND=$(printf '%s\n' "$POUT" | proc_parse)
+if has_row "$POUT" 1 && has_row "$POUT" 9 && ! has_row "$POUT" 11 \
+   && grep -q 'the executable of process 9 could not be read' <<<"$PFIND" && ! grep -q 'process 11' <<<"$PFIND"; then
+  ok_t "GH-06: a command name holding \") Z \" is not taken for a zombie"
+else
+  fail_t "GH-06: a command name holding \") Z \" is not taken for a zombie (rows: $(printf '%s' "$POUT" | cut -c1-60 | paste -sd'|' -); finds: $PFIND)"
+fi
+
+# A zombie thread-group leader whose other threads still run is not a dead process: its task
+# directory lists more than its own id, so the row stays and the scan fails it.
+gh06_tree; proc_add 9 tool Z none; mkdir -p "$PT/9/task/10"
+POUT=$(proc_out); PFIND=$(printf '%s\n' "$POUT" | proc_parse)
+if has_row "$POUT" 1 && has_row "$POUT" 9 && grep -q 'the executable of process 9 could not be read' <<<"$PFIND"; then
+  ok_t "GH-06: a zombie leader whose threads still run is not skipped"
+else
+  fail_t "GH-06: a zombie leader whose threads still run is not skipped (rows: $(printf '%s' "$POUT" | cut -c1-60 | paste -sd'|' -); finds: $PFIND)"
+fi
+
+# A readable, signed gaia and a readable other program keep their rows and their signature column.
+gh06_tree; proc_add 9 tool S other tool -x
+POUT=$(proc_out)
+if has_row "$POUT" 1 && printf '%s\n' "$POUT" | grep -qE '^1 x[0-9a-f]+ 1 [0-9a-f]{64} x' && printf '%s\n' "$POUT" | grep -qE '^9 x[0-9a-f]+ 0 [0-9a-f]{64} x'; then
+  ok_t "GH-06: readable entries keep their rows (gaia signed 1, another program 0)"
+else
+  fail_t "GH-06: readable entries keep their rows (gaia signed 1, another program 0) (rows: $(printf '%s' "$POUT" | cut -c1-70 | paste -sd'|' -))"
+fi
 hostcfg_case() { # <json line> <reason> <name>
   good_state honest; printf '%s\n[]\n' "$1" > "$FS/hostcfg.txt"
   OUT=$(run_pc "$GOOD"); printf '%s\n' "$OUT" | grep -q "^FAIL daemon-runtime: .*$2" && ok_t "$3" || fail_t "$3"
