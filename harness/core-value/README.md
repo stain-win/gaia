@@ -354,6 +354,14 @@ Per D-16:
   sha256 is compared with the start digest immediately before it runs. The
   transcript is still scanned and kept. A process the agent leaves running could
   still change a file after the last re-check; that gap is narrowed, not closed.
+- **Nothing after the agent runs a file the agent could have edited.** The docs
+  container is stopped by its Compose project label with the same scrubbed Docker
+  calls that remove the agent's own stack, not with `make docs-down` or the docs
+  Compose file, and the git facts in `meta.json` (docs commit, dirty flag, the
+  `FREEZE` blob) are read before the agent starts. Cleanup removes only the
+  containers, networks and volumes labelled with this run's two project names; it
+  never touches a container named `gaia-docs` that the run did not start, nor the
+  `gaia-docs:local` image.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in

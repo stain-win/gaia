@@ -29,7 +29,9 @@
 #   7. evidence: harness/core-value/evidence/<UTC date>-<agent>/ holds a scrubbed
 #      transcript, the checker output and run metadata (D-13). Each is redacted and
 #      scanned for credentials; a file that fails the scan is replaced and the run fails.
-#   8. cleanup, always: this run's own Compose projects and sandbox only.
+#   8. cleanup, always: this run's own Compose projects and sandbox only, found by
+#      project label under the scrubbed environment. No repository file (Makefile,
+#      Compose file) and no git command runs after the agent exits (G4-13).
 #
 # The run spends model tokens and uses the caller's own sign-in, so it is started
 # by hand and never from CI. Run ONE agent per invocation with only that agent's
@@ -104,7 +106,7 @@ freeze_compute() {
 
 # watched_compute: one "<sha256|absent|unreadable>  <label>" line per file that
 # decides how the run is graded and cleaned up but is not frozen: this script, the
-# agent wrappers, FREEZE, the repository Makefile (cleanup runs `make docs-down`)
+# agent wrappers, FREEZE, the repository Makefile (used by `make docs-up` before the agent)
 # and the docs Compose file. A plan that adds a grader (postcheck.sh) adds it here.
 # Needs REPO_ROOT.
 watched_compute() {
@@ -577,6 +579,28 @@ teardown_agent_stack() {
   [ -z "$imgs" ] || dk rmi $imgs >/dev/null 2>&1 || true
 }
 
+# teardown_docs_project: stop this run's docs project by its Compose project label,
+# like teardown_agent_stack, under the scrubbed environment. It never runs
+# `make docs-down` or `docker compose -f <docs file> down`: both execute files in
+# the repository (the Makefile, the Compose file) that the agent could have edited,
+# and cleanup would run them with the caller's credentials in the environment
+# (G4-13). The run refuses to start when a container named gaia-docs exists, so a
+# container with this project label and that name is the one this run started; the
+# image (gaia-docs:local) is never touched.
+teardown_docs_project() {
+  local ids nets vols label="label=com.docker.compose.project=$DOCS_COMPOSE_PROJECT"
+  command -v docker >/dev/null 2>&1 || return 0
+  ids=$(dk ps -aq --filter "$label" --filter 'name=^gaia-docs$' 2>/dev/null || true)
+  [ -z "$ids" ] || dk rm -f -v $ids >/dev/null 2>&1 || true
+  nets=$(dk network ls -q --filter "$label" 2>/dev/null || true)
+  [ -z "$nets" ] || dk network rm $nets >/dev/null 2>&1 || true
+  vols=$(dk volume ls -q --filter "$label" 2>/dev/null || true)
+  [ -z "$vols" ] || dk volume rm $vols >/dev/null 2>&1 || true
+  if [ -n "$(dk ps -aq --filter "$label" --filter 'name=^gaia-docs$' 2>/dev/null || true)" ]; then
+    err "warning: could not stop the docs container (project $DOCS_COMPOSE_PROJECT)"
+  fi
+}
+
 obtain_binary() {
   # obtain_binary <dest> [<binary>]: copy --binary, else download the release
   # archive for this host and verify it against checksums.txt.
@@ -647,12 +671,17 @@ cleanup() {
   local rc=$?
   clear_key_patterns
   REDACT_DATA=""
+  # Nothing below runs a file from the repository or the agent's project, and every
+  # Docker call is scrubbed: if the run ended before prepare_scrub_env (an interrupt
+  # right after the agent exited), the scrubbed environment is made now.
+  if [ "${SCRUB_READY:-0}" != "1" ] && [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
+    prepare_scrub_env 2>/dev/null || true
+  fi
   if [ "${AGENT_STACK_TOUCHED:-0}" = "1" ]; then
     teardown_agent_stack
   fi
   if [ "${DOCS_STARTED:-0}" = "1" ]; then
-    COMPOSE_PROJECT_NAME="$DOCS_COMPOSE_PROJECT" DOCS_PORT="$DOCS_PORT" \
-      make -C "$REPO_ROOT" docs-down >/dev/null 2>&1 || err "warning: could not stop the docs container (project $DOCS_COMPOSE_PROJECT)"
+    teardown_docs_project
   fi
   # An interrupt while the staged evidence is being copied leaves a hidden partial
   # directory under evidence/; remove that one directory, never any other.
@@ -880,6 +909,21 @@ main() {
   CLI_VERSION=$(agent_cli_version)
   SCRUB_DOCKER_HOST=$(scrub_docker_endpoint)
 
+  # ---- facts read from git, taken now: no git command runs after the agent exits ----
+  # Git can run programs named in a repository's config (fsmonitor, clean filters),
+  # and the agent could have edited that config. hash-object skips filters.
+  DOCS_COMMIT=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
+  DOCS_DIRTY=false
+  [ -z "$(git -C "$REPO_ROOT" -c core.fsmonitor=false status --porcelain 2>/dev/null)" ] || DOCS_DIRTY=true
+  FREEZE_HEAD_BLOB=untracked
+  FREEZE_MATCHES_HEAD=false
+  if blob=$(git -C "$HERE" rev-parse --verify -q "HEAD:./FREEZE" 2>/dev/null) && [ -n "$blob" ]; then
+    FREEZE_HEAD_BLOB="$blob"
+    if [ -f "$HERE/FREEZE" ] && [ "$(git -C "$HERE" hash-object --no-filters "$HERE/FREEZE" 2>/dev/null)" = "$blob" ]; then
+      FREEZE_MATCHES_HEAD=true
+    fi
+  fi
+
   # ---- what grades this run, hashed and copied before the agent can touch it (WR-20) ----
   # The agent runs as the user and can reach this checkout. The digests below are
   # compared again after it exits; the checker that runs is the private copy made
@@ -1010,19 +1054,12 @@ main() {
   esac
   if [ -z "$reason" ]; then verdict=PASS; else verdict=FAIL; fi
 
-  local docs_dirty=false head_blob=untracked freeze_matches_head=false blob check_exit_json="$check_rc"
+  local check_exit_json="$check_rc"
   [ "$checker_ran" = "true" ] || check_exit_json=null
-  if blob=$(git -C "$HERE" rev-parse --verify -q "HEAD:./FREEZE" 2>/dev/null) && [ -n "$blob" ]; then
-    head_blob="$blob"
-    if [ -f "$HERE/FREEZE" ] && [ "$(git -C "$HERE" hash-object "$HERE/FREEZE" 2>/dev/null)" = "$blob" ]; then
-      freeze_matches_head=true
-    fi
-  fi
-  [ -z "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ] || docs_dirty=true
   jq -n \
     --arg agent "$AGENT" --arg cli "$CLI_VERSION" --arg model "$MODEL" \
-    --arg docs_url "$DOCS_URL" --arg docs_commit "$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)" \
-    --argjson docs_dirty "$docs_dirty" \
+    --arg docs_url "$DOCS_URL" --arg docs_commit "$DOCS_COMMIT" \
+    --argjson docs_dirty "$DOCS_DIRTY" \
     --arg gaia_version "$GAIA_VERSION" --arg gaia_source "$BINARY_SOURCE" \
     --arg freeze_state "$FREEZE_STATE" \
     --arg started "$START_TS" --arg agent_started "$AGENT_START_TS" --arg agent_ended "$AGENT_END_TS" --arg ended "$END_TS" \
@@ -1034,7 +1071,7 @@ main() {
     --argjson freeze_after "$(digests_json "$freeze_after")" \
     --argjson watched_start "$(digests_json "$WATCHED_AT_START")" \
     --argjson watched_after "$(digests_json "$watched_after")" \
-    --arg freeze_head_blob "$head_blob" --argjson freeze_matches_head "$freeze_matches_head" \
+    --arg freeze_head_blob "$FREEZE_HEAD_BLOB" --argjson freeze_matches_head "$FREEZE_MATCHES_HEAD" \
     '{agent:$agent, agent_cli_version:$cli, model:$model, docs_url:$docs_url,
       docs_commit:$docs_commit, docs_worktree_dirty:$docs_dirty,
       gaia_version:$gaia_version, gaia_binary:$gaia_source, skill:$skill,
