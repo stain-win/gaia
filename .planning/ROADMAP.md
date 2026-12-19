@@ -145,7 +145,7 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 25/30 plans executed
+**Plans**: 26/30 plans executed
 
 Plans:
 - [x] 03-21-PLAN.md
@@ -154,7 +154,7 @@ Plans:
 - [x] 03-24-PLAN.md
 - [x] 03-25-PLAN.md
 - [x] 03-26-PLAN.md
-- [ ] 03-27-PLAN.md
+- [x] 03-27-PLAN.md
 - [ ] 03-28-PLAN.md
 - [ ] 03-29-PLAN.md
 - [ ] 03-30-PLAN.md
@@ -315,7 +315,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 25/30 | In Progress | - |
+| 3. Hero Deployment & Core-Value Proof | 26/30 | In Progress | - |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
