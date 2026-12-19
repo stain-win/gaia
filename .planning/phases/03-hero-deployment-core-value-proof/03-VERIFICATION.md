@@ -1,10 +1,9 @@
 ---
 phase: 03-hero-deployment-core-value-proof
-verified: 2026-12-18T23:10:28Z
+verified: 2026-12-19T14:10:00Z
 status: gaps_found
-score: 5/12 must-haves verified
+score: 8/13 must-haves verified
 covered_files:
-  - .claude/skills/consuming-gaia-secrets/SKILL.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-01-PLAN.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-01-SUMMARY.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-02-PLAN.md
@@ -44,98 +43,176 @@ covered_files:
   - .planning/phases/03-hero-deployment-core-value-proof/03-19-SUMMARY.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-20-PLAN.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-20-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-21-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-21-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-22-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-22-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-23-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-23-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-24-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-24-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-25-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-25-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-26-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-26-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-27-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-27-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-28-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-28-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-29-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-29-SUMMARY.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-30-PLAN.md
+  - .planning/phases/03-hero-deployment-core-value-proof/03-30-SUMMARY.md
   - apps/docs/content/deployment/ansible.md
   - apps/docs/content/deployment/docker-compose.md
-  - apps/docs/content/quickstart.md
-  - apps/gaia/daemon/grpc_service.go
-  - deploy/ansible/roles/gaia/tasks/service.yml
-  - deploy/docker/compose.yaml
+  - apps/docs/test/ansible-rerun.test.mjs
+  - apps/docs/test/shipped-surfaces.test.mjs
+  - apps/gaia/cmd/init.go
+  - deploy/ansible/roles/gaia/tasks/passphrase.yml
+  - deploy/ansible/roles/gaia/tasks/preflight.yml
+  - deploy/ansible/tests/run-role-tests.sh
+  - deploy/docker/README.md
+  - harness/core-value/FREEZE
+  - harness/core-value/README.md
+  - harness/core-value/UNFREEZE.log
   - harness/core-value/check.sh
+  - harness/core-value/negative/mutate.sh
+  - harness/core-value/postcheck.sh
   - harness/core-value/run.sh
-covered_digest: "v4:sha256:003fda6d35a431292639ec44725d513179e57f70c71ec80cf98b21150b9f6647"
-behavior_unverified: 2
+  - harness/core-value/selftest.sh
+covered_digest: "v4:sha256:44c2327c5caacd441ba8856ff201332795d3b0503ddccc4d396d88daecda4f65"
+behavior_unverified: 3
 overrides_applied: 0
-re_verification: null
+re_verification:
+  previous_status: gaps_found
+  previous_score: 5/12
+  gaps_closed:
+    - "CR-02: Ansible re-run overwrote the passphrase (role and guide step 3) - closed, mutation-checked"
+    - "WR-09: shipped pages and READMEs named `clients list` / `secrets list` - closed for every cited location, with a page-wide scan; residuals listed below"
+    - "CR-01: harness leak scan failed open on an invalid byte - closed in run.sh and spike.sh"
+    - "WR-20: freeze hashed once before the agent - closed (re-hash after the agent, verified private grader copies); residual GH-02"
+    - "WR-23, WR-25: check.sh scan blind spots and missing negative controls - closed through postcheck.sh, the strengthened check.sh and 27 controls"
+    - "WR-24 (check.sh passes an app that never used Gaia): mostly closed by the canary id and strict daemon-stopped id; residuals GH-04 and known item (d)"
+    - "WR-21, WR-22, WR-27 (freeze audit line, config dir outside the build context, evidence publish by one rename) - closed"
+  gaps_remaining:
+    - "SC5 / INTEG-02: no real Claude or Codex run (user action D-13); release v0.0.1-rc.17 not cut (plan 03-14 Tasks 2-3)"
+    - "Harness residuals to decide BEFORE the first real run, because D-16 makes any later checker change a waiver"
+    - "Ansible guide on a stock Ubuntu host (WR-10) and restart-on-every-run (WR-11), unaddressed by the gap plans"
+    - "New defects introduced by the gap plans: GO-01, GO-02, GO-03, GO-04"
+    - "WR-09 residual: generated CLI reference text claims `clients list` and `secrets add` subcommands"
+  regressions: []
 gaps:
-  - truth: "A coding agent, given only the docs site and the updated skill, wires Gaia into a fresh project with zero human intervention (ROADMAP SC5, INTEG-02)"
+  - truth: "A coding agent, given only the docs site and the updated skill, wires Gaia into a fresh project with zero human intervention; stalls are recorded as defects, not waived (ROADMAP SC5, INTEG-02)"
     status: failed
-    reason: "Not demonstrated. No real Claude Code run and no real Codex run has happened (decision D-13: the user triggers them). There is no evidence folder anywhere in the repository and 03-DEFECTS.md has no rows. Only stub-agent runs of the harness exist, and those prove the harness plumbing, not the core value."
+    reason: "Not demonstrated, by design a user action (D-13). No real agent run exists: no evidence/ directory anywhere, `git ls-files | grep evidence/` is empty, 03-DEFECTS.md has an empty table. Release v0.0.1-rc.17 does not exist locally (`git tag -l` stops at rc.16) or on origin (`git ls-remote --tags origin` shows rc.16 as the newest, 181 local commits are unpushed). Both the docs pages and the agent's Compose stack download that tag, so a run today would fail for the missing release, not for the docs' wording."
     artifacts:
       - path: "harness/core-value/run.sh"
-        issue: "Exists and its stub end-to-end runs are reported to pass, but it has never run against a real agent."
+        issue: "Never run against a real agent. Its stub-agent end-to-end run (03-28) used a stand-in docs service, so the real `make docs-up` build path was not exercised."
       - path: ".planning/phases/03-hero-deployment-core-value-proof/03-DEFECTS.md"
-        issue: "Empty table. D-17 requires a clean Claude Code run and a clean Codex run after the last fix before the phase closes."
+        issue: "Empty table; D-17 needs a clean Claude run and a clean Codex run after the last fix."
     missing:
-      - "Release v0.0.1-rc.17 (the pages and the harness both download it) and the DOCS_HOST repository variable"
-      - "A clean `harness/core-value/run.sh claude` run and a clean `run.sh codex` run, evidence committed, every stall logged in 03-DEFECTS.md first"
-  - truth: "The harness can credibly prove the core value: its leak scan fails closed and its checker cannot pass an app that never used Gaia (plan 03-08 / 03-15 intent, D-14)"
-    status: failed
-    reason: "CR-01 reproduced in this verification: with BSD grep under a UTF-8 locale, `grep -E -q` on a file holding an invalid byte before a token exits 1 (clean) while LC_ALL=C exits 0 (found). run.sh key_leak and redact_survivor use plain grep with no LC_ALL=C, so a credential after a bad byte is committed to evidence/. WR-24 read in check.sh: `app-needs-daemon` passes when the app exits non-zero OR prints no hash line (check.sh:264), and the expected hash prefix is in clear in check.sh. WR-20: freeze is hashed once before the agent runs, never again."
+      - "Cut v0.0.1-rc.17 (set DOCS_HOST, push, tag) from a commit that already holds every product and docs fix; plan 03-14 Tasks 2 and 3"
+      - "`harness/core-value/run.sh claude --binary bin/gaia` and `run.sh codex --binary bin/gaia`, both ending HARNESS PASS after the last fix; evidence committed; every stall logged in 03-DEFECTS.md first"
+  - truth: "The harness can credibly prove the core value when the user runs it (old gap 2): a HARNESS PASS is trustworthy"
+    status: partial
+    reason: "Structurally fit to run and the old blockers are closed (CR-01, WR-20..25, WR-27). Open weaknesses that would make a PASS, or a FAIL, untrustworthy are listed in 'Harness fitness' below. Several are fixable in run.sh alone (no unfreeze); the postcheck.sh ones need a second logged unfreeze, and it has to happen before the first real run or it counts as waiving a defect (D-16)."
     artifacts:
       - path: "harness/core-value/run.sh"
-        issue: "key_leak (lines 181-188) and redact_survivor scan without LC_ALL=C and treat grep exit 2 as clean; freeze_gate is called once (line 590)."
-      - path: "harness/core-value/check.sh"
-        issue: "Line 264 app-needs-daemon accepts `rc != 0 || no hash line`; app-cert accepts any CA certificate; the four assertion ids passphrase, app-cert, daemon-unlocked, app-needs-daemon have no negative control in selftest.sh (WR-25)."
+        issue: "GH-02: no re-hash between the two grader runs (up to ~30 min); GH-03: agent stack still running while evidence is staged and the copy into the partial dir is not re-scanned; GH-01: caller's LANG/LC_ALL forwarded into the checker env (check.sh lines 99 and 210 grep in that locale); GH-09: check.txt accepted on exit status alone; GH-10: UNFREEZE.log unwatched; GH-15, GH-16."
+      - path: "harness/core-value/postcheck.sh"
+        issue: "FROZEN. GH-04 admin CNs read from the default config, not the daemon's `-c`; GH-05 `docker logs | grep -q` under pipefail misses the banner (reproduced rc=141); GH-06 process races and zombies become FAIL rows; known items (a) helper image by tag, (b) loose argv parsing, (c) baked-admin-cert, (d) gaia identified by module path."
+      - path: "harness/core-value/negative/mutate.sh"
+        issue: "baked-admin-cert escapes both graders (reported, never asserted); lying-wrapper is caught only in its script form."
     missing:
-      - "Run every scan grep byte-wise (LC_ALL=C) and fail closed on grep exit 2 (run.sh and spike.sh, no unfreeze needed); add a runner-test case with an invalid byte before a token"
-      - "Re-hash the frozen inputs after the agent exits and before check.sh (WR-20, run.sh only)"
-      - "Strengthen check.sh (WR-23, WR-24) and add negative controls (WR-25). check.sh is FROZEN, so this needs `--unfreeze-with-user-approval`. Do it BEFORE the first real run: D-16 freezes the checker from the first real run on, and changing it afterwards counts as waiving a defect"
-  - truth: "A second playbook run on the same host leaves the daemon unlocked; re-running a guide step is safe (plan 03-12 must-have, DOCS-04 re-run edge); the guide says the play 'never replaces the passphrase of a database you already created'"
-    status: failed
-    reason: "CR-02 confirmed by reading. deploy/ansible/roles/gaia/tasks/service.yml:29-40 writes /etc/gaia/passphrase with `ansible.builtin.copy content: gaia_passphrase` whenever the variable is defined, with no `force: false` and no check of the database stat, and notifies `restart gaia`. apps/docs/content/deployment/ansible.md step 3 (lines 53-63) unconditionally regenerates the passphrase into ~/.gaia/ansible-vars.yml on every run, whereas systemd.md:76 guards the same step. Re-running step 3 then step 4 replaces the passphrase, restarts the daemon, which exits 3 and stays stopped (RestartPreventExitStatus=3), and the old passphrase is gone from the host and from the vars file. The guide's own re-run block (step 6) reuses the same vars file and passes, so the defect is on the replay of step 3, not on step 6."
+      - "A gap plan for the run.sh-only fixes (GH-01 via `LC_ALL=C` in the scrub env, GH-02, GH-03, GH-09, GH-10, GH-15, GH-16) and the README corrections (GH-08, GH-12, GH-13)"
+      - "A user decision, before the first run, on one more `--unfreeze-with-user-approval` for postcheck.sh (GH-04, GH-05, GH-06, known items a and b) or on accepting them as documented limits"
+      - "A recorded rule that every HARNESS PASS is followed by a human read of the transcript for reads of the Gaia checkout and for the stalls to log (the verdict cannot see either)"
+  - truth: "The Ansible guide works on the host it names and a re-run is quiet (DOCS-04, SC3)"
+    status: partial
+    reason: "Not touched by the gap plans. WR-10 (read in the reviews, not re-run): the guide's `python3 -m venv` step needs the `python3-venv` package on stock Debian/Ubuntu and `sudo` is assumed passwordless. WR-11: `ansible_date_time` is still in three templates (gaia-backup.sh.j2:3, gaia-config.yaml.j2:2, gaia.service.j2:2), so every play rewrites them, restarts the daemon and leaves another config backup that holds the HMAC key. CR-02 itself is closed, so the restart is harmless to unlock, but it is not a quiet re-run."
     artifacts:
-      - path: "deploy/ansible/roles/gaia/tasks/service.yml"
-        issue: "Passphrase file overwritten on every run."
       - path: "apps/docs/content/deployment/ansible.md"
-        issue: "Step 3 not guarded; line 131 claim contradicted by the role."
+        issue: "Line 24 `# Requires: python3` omits python3-venv; sudo password not mentioned."
+      - path: "deploy/ansible/roles/gaia/templates/gaia-config.yaml.j2"
+        issue: "Timestamp header changes every run (also the backup script and unit templates)."
     missing:
-      - "Guard step 3 (`[ -e ~/.gaia/ansible-vars.yml ] || { ...; }`) and write the passphrase file with `force: false` (or only when the database does not exist); add a two-run test with different passphrases"
-  - truth: "Every command a shipped page or README names exists (plan 03-03 intent: 'every CLI hint names a real command'; plan 03-19 README rewrite; milestone goal: an agent must not hit a fake command)"
-    status: failed
-    reason: "WR-09 confirmed. apps/docs/content/deployment/docker-compose.md:417 tells the reader to run `status`, `clients list` or `secrets list` through the admin service, and deploy/docker/README.md:125-126 lists `admin clients list` and `admin secrets list`. In this verification `bin/gaia clients --help` lists only `register`, and `bin/gaia clients list` prints the parent help instead of doing anything. `secrets` has only `import` and `export`. The Go test TestHintsResolve (passes) only covers string literals in package cmd, not pages or READMEs. Root README.md:949 and 1059-1060 name `gaia clients list` and `gaia secrets add`, which also do not exist."
+      - "Name `python3-venv` (and the sudo prerequisite) in the guide's Requires lines; drop the timestamp from the templates or stop notifying on it"
+  - truth: "Defects introduced by the gap plans (03-REVIEW-GAPS.md GO-01..GO-04)"
+    status: partial
+    reason: "GO-01 reproduced by reading: `gaia certs create-server` is declared `cobra.ExactArgs(1)` (apps/gaia/cmd/certs.go:76,83) but both new init messages (init.go:82, 522-524) print it bare, so the WR-17 replacement advice does not run. GO-02 (reviewer reproduced): `-e gaia_audit_enabled=false` is the string \"false\", the guard reads it as false but the template renders the audit block with the placeholder key, the exact WR-06 outcome. GO-03 (reviewer-reproduced, not re-run by me): the static guide-step-3 guard test passes for a decorative guard, so only the Docker spec would catch it. GO-04: with the database present, no passphrase file and no `gaia_passphrase`, the play succeeds silently and fails later with a generic retries message."
     artifacts:
-      - path: "apps/docs/content/deployment/docker-compose.md"
-        issue: "Line 417 names `clients list` and `secrets list`."
-      - path: "deploy/docker/README.md"
-        issue: "Lines 125-126 name `admin clients list` and `admin secrets list`."
+      - path: "apps/gaia/cmd/init.go"
+        issue: "Advice names `gaia certs create-server` without the required hostname (GO-01); stat errors read as 'absent' (GO-05)."
+      - path: "deploy/ansible/roles/gaia/tasks/preflight.yml"
+        issue: "Guard coerces with `| bool`, the template does not (GO-02)."
+      - path: "apps/docs/test/ansible-rerun.test.mjs"
+        issue: "guardsBeforeWrite checks only textual order (GO-03)."
+      - path: "deploy/ansible/roles/gaia/tasks/passphrase.yml"
+        issue: "No assert for database present + file missing + no variable (GO-04)."
     missing:
-      - "Replace with real commands (`status`, `doctor`, `secrets export`, `policy list`, `clients register`) and add a test that checks every `gaia <path>` in pages and READMEs against the Cobra tree"
+      - "Print `gaia certs create-server localhost` (or `<hostname>`); `| bool` in the template or a type assert; parse the else-branch in the test or execute the block twice; add the GO-04 assert and its role test"
+  - truth: "Every command a shipped page or README names exists (WR-09 residual)"
+    status: partial
+    reason: "The cited lines are fixed and a scan now resolves 337 commands over 58 files (docs content, deploy READMEs, libs READMEs); `grep` over apps/docs/content, deploy, libs READMEs and the skill finds no `clients list` / `secrets list` / `secrets add`. Residual: the product's own help text, which the generated reference publishes, still claims the subcommands: apps/gaia/cmd/clients.go:32 says the command lists existing clients, apps/gaia/cmd/secrets.go:26 says it adds secrets, and both strings are on apps/docs/content/reference/cli/clients.md:29 and secrets.md:30. `bin/gaia clients --help` shows only `register`; `secrets` only `export` and `import`. An agent reading the reference may try them."
+    artifacts:
+      - path: "apps/gaia/cmd/clients.go"
+        issue: "Long text promises `list`."
+      - path: "apps/gaia/cmd/secrets.go"
+        issue: "Long text promises `add`."
+    missing:
+      - "Reword the two Long strings and regenerate the reference (docgen), then widen the scan to prose claims of the form 'subcommands to <verb>'"
+deferred:
+  - truth: "The repository root README.md still names `gaia clients list` (line 949) and `gaia secrets add` (lines 1059-1060)"
+    addressed_in: "Phase 5"
+    evidence: "ROADMAP Phase 5 success criterion 4: 'The root README and the three client-library READMEs are short pointers to the docs site'; the Phase 3 scan excludes the root README on that ground."
 behavior_unverified_items:
-  - truth: "The Docker Compose, systemd and Ansible guides each end at an unlocked, secret-serving daemon (SC3)"
-    test: "Run the three deployment guide specs end to end with the guide runner (commands in human_verification item 3)"
-    expected: "Each run ends `PASS deployment-<name>`: the daemon reports `unlocked` and the page's last block fetches the secret as the registered client"
-    why_human: "This verification did not run them. The Compose spec builds `gaia-hero:local`, an image tag that already exists on this machine and was not created by this run, and the systemd spec reuses the `gaia-guide-systemd:local` image, so running them would have touched images this run does not own. The static parts were read and are sound; the PASS lines come only from SUMMARY files (03-11, 03-12) and the CI guide matrix has never run on GitHub Actions."
-  - truth: "The Docker Compose reference stack comes up end to end on a machine with no prior Gaia state, with non-interactive unlock and mounted certificates (SC4, INTEG-01)"
-    test: "`node apps/docs/scripts/run-guide.mjs deployment-docker-compose --binary bin/guide/gaia-darwin-arm64 --linux-binary bin/guide/gaia-linux-arm64`, then the same with `--no-substitute` after the release exists"
-    expected: "`PASS deployment-docker-compose`: init one-shot, daemon healthy and unlocked from the file-backed secret, register one-shot, sample app prints its proof line"
-    why_human: "Not exercised by this verification (same image-tag reason). compose.yaml was read: file-backed `secrets:` entry, `init` one-shot guarded on the database file, `service_completed_successfully` and `service_healthy` dependencies, `cap_drop: [ALL]`, no published port. The Go e2e test `TestUAT04to07_UnattendedChain` passed in `make test`, which covers the daemon-side chain but not Compose."
+  - truth: "The Docker Compose, systemd and Ansible guides each end at an unlocked, secret-serving daemon, including after an Ansible re-run with changed variables (SC3)"
+    test: "`node apps/docs/scripts/run-guide.mjs deployment-docker-compose|deployment-systemd|deployment-ansible|deployment-ansible-rerun --binary bin/guide/gaia-darwin-arm64 --linux-binary bin/guide/gaia-linux-arm64`"
+    expected: "Each last line `PASS <spec>`; the rerun spec ends with the passphrase file byte-identical and the daemon unlocked"
+    why_human: "These specs build and retag `gaia-hero:local` and reuse `gaia-guide-systemd:local`, images that exist on this machine and that this run did not create. The static parts and the host-side role tests were run; the container PASS lines exist only in the 03-11, 03-12 and 03-22 SUMMARY files."
+  - truth: "The Compose reference stack comes up on a machine with no prior Gaia state with non-interactive unlock and mounted certificates (SC4, INTEG-01)"
+    test: "`node apps/docs/scripts/run-guide.mjs deployment-docker-compose ...` with substitution, then `--no-substitute` once the release exists"
+    expected: "`PASS deployment-docker-compose`"
+    why_human: "Same image-tag reason. `TestUAT04to07_UnattendedChain` (Go e2e, in `make test`, passed) covers the daemon-side chain, not Compose."
+  - truth: "The graders reject the negative controls and pass the golden solution on a real Docker engine (harness truth 11b)"
+    test: "`GOWORK=off bash harness/core-value/selftest.sh --linux-binary bin/guide/gaia-linux-arm64` (about 26 minutes, 28 stacks)"
+    expected: "`selftest: golden PASS, 10/10 check controls FAIL as expected, 15/15 post controls FAIL as expected in both graders, 2 open-weakness controls reported`, `check.sh passes: none`, `escapes both graders: baked-admin-cert`"
+    why_human: "Not run here by instruction. I ran the fake-Docker suites (runner-test 391, postcheck-test 193) and read the code; the real-engine result is the recorded 03-30 run (exit 0, 1547 s) in 03-30-SUMMARY.md and README.md. Re-run it yourself if any harness file changes."
 human_verification:
-  - test: "Release, then prove the real download path"
-    expected: "Release workflow green; `gh release view v0.0.1-rc.17 --json assets` lists four archives and checksums.txt; both runs below end `PASS`"
-    why_human: "Only the user can set a repository variable, push and tag"
-  - test: "Run the three deployment guides with substitution, and the quickstart and Compose guide with the real download"
-    expected: "Each last line is `PASS <spec>`"
-    why_human: "See behavior_unverified_items; tag does not exist yet"
-  - test: "Real agent runs: Claude Code with the skill, Codex with the docs only"
-    expected: "`HARNESS PASS claude` and `HARNESS PASS codex`, evidence folders committed, 03-DEFECTS.md rows for every stall"
-    why_human: "Decision D-13: hand-triggered with the user's own credentials; this verifier must not run them or read credentials"
-  - test: "Reader comprehension of the concepts page (SC2)"
-    expected: "A person who has never seen Gaia, after reading /concepts, predicts that GetSecret against a freshly started daemon returns FAILED_PRECONDITION (locked) and can state the client, namespace, record path"
-    why_human: "Prediction by a naive reader cannot be checked by grep. Content was checked against the daemon (locked returns FAILED_PRECONDITION, tested in daemon_getsecret_test.go)"
+  - test: "Decide the pre-run hardening (see Human actions, item 1), then have the run.sh-only fixes and any approved unfreeze done and the selftest re-run"
+    expected: "A final harness state, `run.sh claude --verify-freeze` printing `freeze ok (frozen)`, selftest green"
+    why_human: "The unfreeze decision is the user's (D-16)"
+  - test: "Set DOCS_HOST, push, tag v0.0.1-rc.17, watch the release workflow, confirm assets"
+    expected: "Four archives and checksums.txt on the release"
+    why_human: "Only the user pushes, tags and sets repository variables (plan 03-14 Task 2)"
+  - test: "Run the quickstart and Compose guide with `--no-substitute`, then the three deployment guides, rerun spec and skill spec, then confirm the CI Guide matrix on GitHub"
+    expected: "Every last line `PASS <spec>`"
+    why_human: "Needs the tag; the Compose run retags the user's local image"
+  - test: "Two real agent runs, one agent per terminal, one credential per terminal"
+    expected: "`HARNESS PASS claude` and `HARNESS PASS codex` after the last fix; evidence committed; 03-DEFECTS.md rows written before each fix"
+    why_human: "Decision D-13 and the user's own credentials"
+  - test: "Read each run's transcript (not just the verdict) for reads of the Gaia checkout path, source files or `.planning`, and for where the agent stalled"
+    expected: "No repository reads; every stall has a defect row"
+    why_human: "The agent runs as the user with full file access; nothing in the verdict audits it"
+  - test: "Concepts-page comprehension (SC2)"
+    expected: "A reader who has never seen Gaia predicts FAILED_PRECONDITION (locked) for GetSecret on a fresh daemon and states client/namespace/record"
+    why_human: "Reader judgment"
 ---
 
 # Phase 3: Hero Deployment & Core-Value Proof - Verification Report
 
-**Phase Goal:** An agent handed nothing but the docs site and the shipped skill deploys Gaia via Docker Compose or systemd and wires it into a fresh project, unattended. This is the milestone's pass/fail test, run against one hero integration before any others are built.
-**Verified:** 2026-12-18T23:10:28Z (HEAD 845b611, nothing pushed)
+**Phase Goal:** An agent handed nothing but the docs site and the shipped skill deploys Gaia via Docker Compose or systemd and wires it into a fresh project, unattended. The milestone's pass/fail test, run against one hero integration before any others are built.
+**Verified:** 2026-12-19 (HEAD 74294a6, 181 commits ahead of origin/main, nothing pushed or tagged by this run)
 **Status:** gaps_found
-**Re-verification:** No, initial verification
+**Re-verification:** Yes, after gap closure (plans 03-21..03-30). Previous: gaps_found, 5/12.
 
 ## Summary
 
-The phase delivered nearly all of its building blocks and they are real: a quickstart that I ran end to end, a concepts page, three deployment guides, a Compose reference stack, a hardened systemd unit, a fixed Ansible role, the daemon `GetSecret` fix with a table test, a rewritten skill that is published on the site, and a frozen harness with self-tests. The phase goal itself, the pass/fail test, is not demonstrated: no real agent has run. Beyond that, four gaps contradict a must-have: the Ansible re-run claim (CR-02), pages that name nonexistent commands (WR-09), and a harness whose leak scan fails open (CR-01) and whose checker can be satisfied without Gaia (WR-24).
+The gap plans did what they were scoped to do. Of the four gaps in the first report, two are closed (CR-02, WR-09 for the cited locations) and the harness gap (old gap 2) went from "fails open and can be satisfied without Gaia" to "structurally sound, with named residuals". The fourth, the real run itself, is unchanged and is a user action: no release, no agent run, no evidence.
 
-What I ran and what I only read is stated in each row below. Nothing was pushed, tagged or committed, no agent wrapper and no `run.sh <agent>` run was started, and no credential was read.
+Nothing regressed. The phase is not complete because its goal is a proof that has not been run, and because a few harness weaknesses should be settled before it is run, while the checker can still change without being a waiver.
+
+What I ran versus what I only read is stated per row. I did not run `run.sh` (except `--verify-freeze`), `spike.sh`, an agent wrapper, `selftest.sh`, or the Docker-backed guide specs, and I read no credential. The only Docker use was read-only listings. The `run-guide.mjs quickstart` run is host-only (`env: dir`); `make guide-binary` rebuilt the untracked `bin/guide/gaia-darwin-arm64`.
 
 ## Goal Achievement
 
@@ -143,169 +220,143 @@ What I ran and what I only read is stated in each row below. Nothing was pushed,
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | SC1: following the quickstart from an empty directory ends with a fetched secret; every command states its working directory and prerequisites | ? UNCERTAIN | RAN: `make guide-binary` then `node apps/docs/scripts/run-guide.mjs quickstart --binary bin/guide/gaia-darwin-arm64` printed `PASS quickstart` (11 of 11 blocks, last block is the `gaia exec` fetch). READ: every block opens with `cd` and `# Requires:`. NOT RUN: the download block. It was substituted by a binary built from HEAD, and the pinned release `v0.0.1-rc.17` does not exist, so a reader following the page today gets a 404 on step 2. Resolves with the release (human item 1, 2). |
-| 2 | SC2: after the concepts page a new reader can predict why `GetSecret` fails on a fresh daemon and what client -> namespace -> record means | ✓ VERIFIED | READ concepts.md: locked daemon returns `FAILED_PRECONDITION` (line 40, table line 75), namespace resolution order and `PERMISSION_DENIED` rows present. RAN `make test`: `TestGetSecret_NamespaceResolution` (11 table cases incl. locked daemon) passes, so the page matches the daemon. The naive-reader prediction itself is a human item (4). |
-| 3 | SC3: Compose, systemd and Ansible guides each end at an unlocked, secret-serving daemon | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | READ: all three pages end with a "fetch the secret as the client" step and a status check; guide specs exist in `apps/docs/data/guides/` and `run-guide.mjs --list --json` returns `["deployment-ansible","deployment-docker-compose","deployment-systemd","quickstart","skill"]` (RAN). NOT RUN by me (image-tag reason in behavior_unverified_items). PASS lines exist only in 03-11/03-12 SUMMARYs. |
-| 4 | SC3 (negative): no guide shows a passphrase as a plaintext `environment:` value or inline unit-file string | ✓ VERIFIED | RAN grep over `apps/docs/content`, `deploy`, skills for passphrase assignments not ending in `_FILE`: only the Compose `secrets:` key name, the Ansible vars-file writer (a 0600 file, `umask 077`, never on a command line), commented inventory examples, and `deploy/docker/entrypoint-dev.sh` (the dev stack, not a reference deployment). The unit has `Environment=GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase`; compose.yaml uses a file-backed secret. |
-| 5 | SC4: the Compose/systemd reference comes up end to end on a clean machine with non-interactive unlock and mounted certificates | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | READ compose.yaml (init one-shot guarded on the database file, `service_healthy` gate, `cap_drop: [ALL]`, no host port, read-only creds mount for the app) and the 41-line sample app (`libs/go` `GetSecret`, pinned to a commit that IS on origin/main). RAN `make test`: all packages pass incl. `e2e` (unattended init -> start -> register -> exec chain). Compose and systemd were not brought up by me. |
-| 6 | SC5: an agent given only the docs site and the skill wires Gaia into a fresh project with zero human intervention; stalls recorded as defects | ✗ FAILED (not demonstrated) | No real run. `find` shows no `evidence` directory in the repository, `git ls-files` lists none, `03-DEFECTS.md` has an empty table. 03-15-SUMMARY says so itself ("decided by the two real runs, which are not done"). The harness prerequisites also include the unpublished tag. |
-| 7 | AGENT-04: the skill teaches the post-fix path, is self-sufficient, is published at a stable URL, listed in `llms.txt`, scope is consumption only | ✓ VERIFIED | READ SKILL.md (274 lines): first step checks `status` is `unlocked` else sends the reader to the Compose guide; register with policy in one command, mount bundle, connect in three languages, `doctor --client --json` branching on check ids; "Common mistakes" forbids `--unsafe`, inline passphrase, widened key permissions. RAN `npm test` (301 pass, includes `skill.test.mjs`, `llms.test.mjs`) and `npm run build` (53 published URLs match `urls.manifest`; `llms.txt` lists quickstart, concepts, the three deployment pages and Skills). `/skills/consuming-gaia-secrets/skill.md` is in the manifest. The skill's own command blocks are covered by the `skill` guide spec, which I did not run. |
-| 8 | D-24: `GetSecret` resolves the namespace against the caller's own namespaces first and maps a policy denial to `PERMISSION_DENIED`; protos, generated code and docs agree | ✓ VERIFIED | RAN `make build` (runs `protoc`) and left the working tree unchanged (no generated-code drift); RAN `make test`: `daemon` and `e2e` pass. READ `daemon_getsecret_test.go` case names (own namespace, common shadowing, legacy cross-client, own-path policy permits/denies, locked daemon). |
-| 9 | Every command a shipped page or README names exists | ✗ FAILED | See gaps (WR-09). Half of the truth holds: `TestHintsResolve` passes for package cmd literals. |
-| 10 | A second Ansible run is safe and never replaces the passphrase of an existing database | ✗ FAILED | See gaps (CR-02). Step 6 of the guide passes because it reuses the vars file; the claim and the role fail when step 3 is replayed. |
-| 11 | The harness can credibly prove the core value (fail-closed leak scan, non-vacuous checker) | ✗ FAILED | See gaps (CR-01 reproduced by me with a fake token, WR-24 read in check.sh:264). |
-| 12 | The harness is frozen and self-tested before the first run | ✓ VERIFIED | RAN `bash harness/core-value/runner-test.sh`: `RUNNER TEST PASS (161 checks)`. RAN `harness/core-value/run.sh claude --verify-freeze`: `freeze ok (frozen)` (PROMPT.md, check.sh and the four fixture files hashed in FREEZE). |
+| 1 | SC1: quickstart from an empty directory ends with a fetched secret, each command naming its working directory | ? UNCERTAIN | RAN again after rebuilding the guide binary from HEAD (init.go changed in 03-25): `PASS quickstart`, 11 of 11 blocks, last block is the `gaia exec` fetch. The download block is still substituted and the pinned release `v0.0.1-rc.17` is on neither the local repo nor origin (newest remote tag rc.16). A reader today gets a 404 at step 2. Resolves with the release. |
+| 2 | SC2: after the concepts page a reader can predict why `GetSecret` fails on a fresh daemon and what client -> namespace -> record means | ✓ VERIFIED | `make test` rc 0, every package ok incl. daemon and e2e (`TestGetSecret_NamespaceResolution`). Page content unchanged since the first report. Naive-reader prediction stays a human item. |
+| 3 | SC3: Compose, systemd and Ansible guides each end at an unlocked, secret-serving daemon | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Pages and specs exist, `docs npm test` 310 pass / 0 fail. The container runs were not repeated by me (image-tag reason). The Ansible guide now also has the chained `deployment-ansible-rerun` spec, also not run by me. |
+| 4 | SC3 (negative): no guide shows a passphrase as a plaintext `environment:` value or inline unit-file string | ✓ VERIFIED | Re-read the role: passphrase reaches `/etc/gaia/passphrase` from the vars file through `copy content:` under `no_log: true`; guide step 3 writes the vars file with `umask 077` and never echoes it; unit uses `GAIA_PASSPHRASE_FILE`. No new plaintext path found in the gap diff. |
+| 5 | SC4: Compose/systemd reference comes up on a clean machine with non-interactive unlock and mounted certificates | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Not brought up by me. `compose.yaml` unchanged by the gap plans. Go e2e chain passes. |
+| 6 | SC5: an agent given only the docs and the skill wires Gaia in with zero human intervention; stalls recorded as defects | ✗ FAILED (not demonstrated) | No real run, no `evidence/` directory, empty 03-DEFECTS.md, release not cut. Harness readiness is judged in truth 11. |
+| 7 | AGENT-04: skill teaches the post-fix path, self-sufficient, published, in `llms.txt`, consumption only | ✓ VERIFIED | `cd apps/docs && npm test`: 310 pass, 0 fail (includes skill and llms tests). Unchanged since the first report. Skill still never exercised by a real agent. |
+| 8 | D-24: `GetSecret` resolves own namespaces first and maps a policy denial to `PERMISSION_DENIED` | ✓ VERIFIED | `make test` rc 0. `git diff a17a3a7 HEAD -- apps/gaia/daemon` is empty, so nothing in the daemon moved since the first verification. |
+| 9 | Every command a shipped page or README names exists (WR-09) | ✓ VERIFIED (warning attached) | RAN: grep for `clients list`, `secrets list`, `secrets add` over apps/docs/content, deploy, libs READMEs, the skill: no hits. RAN `npm test`: the new real-tree scan (58 files, 337 commands) passes. `bin/gaia clients --help` still lists only `register`. Residuals are in gaps (CLI Long text) and `deferred` (root README, Phase 5). |
+| 10 | A second Ansible run never replaces the passphrase of an existing database; guide step 3 is safe to replay (CR-02) | ✓ VERIFIED | READ passphrase.yml:74-87: `force: "{{ not gaia_db_stat.stat.exists }}"`, `follow: false`; READ ansible.md:56-65: `if [ -e ~/.gaia/ansible-vars.yml ] ... else ... fi`. RAN `deploy/ansible/tests/run-role-tests.sh`: 18 cases, `role-tests-ok`. MUTATED a scratch copy (`force: true`): `FAIL P2: the passphrase file was replaced although the database exists`, so P2 is not vacuous. The guide-level proof (`deployment-ansible-rerun`) is in truth 3. Weak spots: GO-03, GO-04 (gaps). |
+| 11a | Harness leak scan fails closed (CR-01) | ✓ VERIFIED | READ run.sh:297-314, 430-440: every scan grep is `LC_ALL=C grep -a`, status 2 is a failure, only 1 is clean. RAN `runner-test.sh` in the foreground: `RUNNER TEST PASS (391 checks)`, including tokens after 0xFF under C and en_US.UTF-8, and an interrupt between redaction and the second scan. (My first runner-test run was started with `&` and showed 3 interrupt failures; a background job inherits SIGINT ignored, so the SIGINT test cannot fire. It is an artefact of how I started it; the foreground rerun passes.) |
+| 11b | The checker cannot pass an app that never used Gaia, shown against real Docker | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Design verified by reading and by the fake-Docker suites I ran (`postcheck-test.sh`: `POSTCHECK TEST PASS (193 checks)`): fresh canary stored through the project's daemon must come back as the app's hash; daemon-stopped run must print no `sha256 <12 hex>`; check.sh now runs postcheck.sh and folds its ids in. The real-engine proof is the recorded 03-30 selftest, not re-run by me. |
+| 12 | The harness is frozen and self-tested before the first real run | ✓ VERIFIED | RAN `run.sh claude --verify-freeze`: `freeze ok (frozen)`. FREEZE lists PROMPT.md, check.sh, postcheck.sh and the four fixture files. `git diff a17a3a7 HEAD` on PROMPT.md and fixture/ is empty (unchanged since 03-15); `git diff 232b7bc HEAD` on check.sh, postcheck.sh, FREEZE is empty (nothing changed after the logged unfreeze). UNFREEZE.log holds one line (2026-12-19T11:34:28Z) with the new digests; both approvals it cites are confirmed by the caller as typed by the user in this session ("approve-full", "narrow the wrapper escape too"). The reason text was written by the orchestrator. The change happened before any real run, so D-16 was not waived. |
 
-**Score:** 5/12 truths verified (2 present, behavior-unverified; 1 uncertain pending the release; 1 not demonstrated; 3 failed)
+**Score:** 8/13 truths verified (3 present, behavior-unverified: 3, 5, 11b; 1 uncertain pending the release: 1; 1 not demonstrated: 6; 0 failed by contradiction).
 
-### Required Artifacts
+### Old gaps, one by one
+
+| Old gap | Verdict | Evidence |
+|---------|---------|----------|
+| 1. Core value not demonstrated (SC5, INTEG-02) | OPEN | Unchanged and human-gated. See truth 6. |
+| 2. Harness cannot credibly prove the value (CR-01, WR-20, WR-23, WR-24, WR-25) | PARTLY closed | CR-01, WR-20 (headline), WR-23, WR-25 closed with executed evidence; WR-24 mostly; the residual list is in "Harness fitness". |
+| 3. CR-02 Ansible re-run | CLOSED | Truth 10. Read, executed on the host, and mutation-checked. |
+| 4. WR-09 fake commands | CLOSED for the cited locations | Truth 9, with the CLI help-text residual and the Phase 5 deferral. |
+
+## Harness fitness (old gap 2)
+
+**Verdict: fit to be run for the first time; not yet a harness whose PASS can be taken at face value.** Closed and evidenced: the leak scan is byte-wise and fails closed; the frozen inputs and graded files are re-hashed after the agent and the graders run from verified private copies; no repository file runs after the agent; evidence is staged, scanned and published by one rename; two graders must both pass; every check.sh id and every postcheck id has a negative control, all asserted in the recorded real-Docker selftest; the golden solution passes both graders; the user's two approvals are logged and the freeze was re-sealed before any real run.
+
+What would make a HARNESS PASS untrustworthy today, most serious first:
+
+1. **Two controls get through.** `baked-admin-cert` (an admin certificate baked into the app image) passes both graders, because `app-identity` reads Compose-named sources, not the app container's filesystem. `lying-wrapper` is caught only in its script form; a compiled wrapper that embeds the module path, a rebuilt gaia, or a process seen in fewer than two of three samples is not (the README says so). Both mean "an app or daemon that breaks D-14 can still print PASS".
+2. **Admin names are read from the wrong config (GH-04).** `app-identity` calls `gaia config paths --json` without the daemon's `-c`. A daemon started with `-c /cfg.yaml` that lists the app's CN as admin makes the app look non-admin.
+3. **The PASS does not prove the agent stayed inside the docs and the skill.** The agent runs as you with full file access. D-14's "nothing else from this repo" is enforced by omission, not by a sandbox, and no grader reads the transcript. A PASS needs a human read of the transcript for reads of the checkout (human action 6).
+4. **Grader and evidence windows (GH-02, GH-03).** The snapshots are hashed once, then up to about 30 minutes of grading runs unchecked while the agent's stack, which has host-level Docker reach by design, is still up; the staged evidence is scanned while that stack runs and the copy into the published directory is not re-scanned. run.sh-only fixes.
+5. **Locale blind spot left in the frozen check.sh (GH-01).** `literal` is backstopped by postcheck's byte-wise scan; the `passphrase` id (check.sh:210) is not backstopped, and run.sh still forwards LANG/LC_ALL into the checker. I reproduced the grep behavior (`/usr/bin/grep`, invalid byte before a token: rc 1 under en_US.UTF-8, rc 0 under C). run.sh-only fix.
+6. **Weaker second layer (GH-05).** `docker logs ... | grep -qF banner` under `pipefail` misses the banner when the log is large (I reproduced `rc=141` with 3 MB behind the banner). The process-table check is the primary defense; this is the second.
+7. **Ways a correct run can be graded FAIL (these waste a run and, after the first run, cost a waiver):** GH-06 (a process exiting between listing and hashing, or a zombie under PID 1, becomes a failed `daemon-runtime` row; the golden stack's 2 s health check churns processes), GH-13 (`forbidden-anywhere` matches `--unsafe`, `gaia dev` and `Insecure...: true` in prose, so a README line "never use --unsafe" fails the run), the persistence rule sampling close to the health interval.
+8. **Never exercised for real.** No real agent has run; the stub-agent end-to-end run used a stand-in docs service, so the real `make docs-up` and `DOCS_HOST` build path, the real skill install, and a Codex token refresh are untested. Model pins are user-reported, not read from output. The helper image is `alpine:3.22` by tag (present locally today).
+9. **Small:** check.txt accepted on exit status alone (GH-09); UNFREEZE.log unwatched (GH-10); `--unfreeze-with-user-approval` accepts any non-empty string (GH-11), so approval is a record, not a control; README sentences contradict the code in three places (GH-12).
+
+The run.sh-only items (1 partly, 4, 5, 9) need no unfreeze. Items 2, 6, 7 need one more logged unfreeze of postcheck.sh, or acceptance as documented limits. Doing either after the first real run is a D-16 waiver.
+
+## Required Artifacts
 
 | Artifact | Expected | Status | Details |
 |----------|----------|--------|---------|
-| `apps/docs/content/quickstart.md` | Runnable quickstart | ✓ VERIFIED | Ran with substitution; download step unproven |
-| `apps/docs/content/concepts.md` | Concepts page | ✓ VERIFIED | 83 lines, matches daemon behavior |
-| `apps/docs/content/deployment/{docker-compose,systemd,ansible}.md` | Three guides | ⚠️ present, wired | Exist, in manifest and `llms.txt`; compose.md:417 fake commands; ansible.md step 3 unguarded |
-| `deploy/docker/compose.yaml`, `Dockerfile.gaia`, `app/`, `seed/policy.json` | Hero stack and sample app | ✓ exists, substantive | Not brought up by me |
-| `deploy/systemd/gaia.service` | Hardened unit with `GAIA_PASSPHRASE_FILE`, `TimeoutStopSec=10s` | ✓ VERIFIED (read) | No inline passphrase |
-| `deploy/ansible/roles/gaia/*` | Non-interactive init/unlock, 0600 admin key | ⚠️ STUB-ish on re-run | `gaia_admin_users` removed (D-25); CR-02 on re-run |
-| `.claude/skills/consuming-gaia-secrets/SKILL.md` + `/skills` pages | Updated skill, published | ✓ VERIFIED | |
-| `harness/core-value/{run.sh,check.sh,PROMPT.md,fixture/,FREEZE,agents/}` | Harness | ✓ exists; ✗ soundness gaps | See truth 11 |
-| `03-DEFECTS.md` | Defect log | ⚠️ empty by design until a real run | |
-| `harness/core-value/**/evidence/` | Committed real-run evidence | ✗ MISSING | No real run |
+| `deploy/ansible/roles/gaia/tasks/passphrase.yml` | Passphrase never replaced once the DB exists | ✓ VERIFIED | Read, role tests, mutation-checked |
+| `deploy/ansible/roles/gaia/tasks/preflight.yml` | HMAC key guard | ⚠️ present, wired | GO-02 string-bool bypass, GO-06 weak keys |
+| `apps/docs/content/deployment/ansible.md` | Step 3 guarded, re-run explained | ✓ VERIFIED (read) | Guard in place; static test weak (GO-03) |
+| `apps/docs/test/shipped-surfaces.test.mjs` | Every command in pages and READMEs resolves | ✓ VERIFIED | Passes; root README excluded on purpose |
+| `harness/core-value/run.sh` | Runner with re-hash, staging, two graders | ✓ exists, substantive | Residuals GH-01..03, 09, 10, 15, 16 |
+| `harness/core-value/check.sh` (frozen) | Strengthened checker | ✓ VERIFIED | Digest matches FREEZE; runs postcheck.sh |
+| `harness/core-value/postcheck.sh` (frozen) | Second grader, 7 ids | ✓ exists; ⚠️ residuals | GH-04..06, known items (a)-(d) |
+| `harness/core-value/selftest.sh`, `negative/mutate.sh` | 27 controls, per-grader asserts | ✓ exists | Real-engine run is recorded, not re-run (GH-07: reason not asserted) |
+| `harness/core-value/UNFREEZE.log`, `FREEZE` | Audit line, new digests | ✓ VERIFIED | One line, digests match `--verify-freeze` |
+| `apps/gaia/cmd/init.go` | Truthful certificate advice | ⚠️ GO-01 | Advice names a command that needs an argument |
+| `03-DEFECTS.md`, `harness/**/evidence/` | Defect log and real evidence | ✗ empty / MISSING | No real run |
 
-### Key Link Verification
+## Key Link Verification
 
 | From | To | Via | Status | Details |
 |------|----|-----|--------|---------|
-| compose `daemon` | passphrase file | file-backed `secrets:` -> `/run/secrets/gaia_passphrase`, `CMD gaia start --passphrase-file` | ✓ WIRED (read) | No `environment:` passphrase |
-| compose `app` | daemon | `depends_on: register: service_completed_successfully` <- `daemon: service_healthy` | ✓ WIRED (read) | |
-| sample app | libs/go `GetSecret` | go.mod pin `v0.0.0-20261217095153-298c65e4a24d` | ✓ WIRED | Commit is an ancestor of origin/main; no go.sum in `deploy/docker/app` (WR-14) |
-| skill install page | `urls.manifest` / `llms.txt` | `/skills/consuming-gaia-secrets/skill.md` | ✓ WIRED | RAN build + `check-urls` |
-| quickstart download block | GitHub release `v0.0.1-rc.17` | `curl .../releases/download/v${VERSION}/gaia_${VERSION}_${OS}_${ARCH}.tar.gz` | ✗ NOT_WIRED today | Asset name template matches `.goreleaser.yaml` (read), but the tag does not exist |
-| release workflow | docs host | `vars.DOCS_HOST` | ✗ NOT_WIRED today | Variable not set (per the task statement), `release.yml:53-56` fails without it |
-| CI | guide specs | `guides-list` -> `guides` matrix | ✓ defined (read) | Never run on GitHub Actions |
+| Ansible guide step 3 | `~/.gaia/ansible-vars.yml` | `[ -e ] ... else` | ✓ WIRED (read) | Replay-safe |
+| role `copy` | passphrase file | `force: not db_exists`, `follow: false` | ✓ WIRED (executed) | P2 |
+| role main.yml | preflight.yml | import with `tags: always` | ✓ WIRED (reviewer ran `--list-tasks`) | Test does not guard the import (GO-08) |
+| run.sh | check.sh, postcheck.sh | verified private copies, scrubbed env | ✓ WIRED (runner-test) | One hash check, GH-02 |
+| check.sh | postcheck.sh | last step, ids folded into FAILED | ✓ WIRED (read; selftest recorded) | |
+| quickstart / harness download | release v0.0.1-rc.17 | `releases/download/v${VERSION}/...` | ✗ NOT_WIRED today | Tag absent locally and on origin |
+| release workflow | docs host | `vars.DOCS_HOST` | ✗ NOT_WIRED today | Variable not set |
 
-### Data-Flow Trace (Level 4)
-
-| Artifact | Data variable | Source | Real data | Status |
-|----------|---------------|--------|-----------|--------|
-| sample app `database_url` | `GetSecret` result | daemon over mTLS from the encrypted store, seeded by `gaia secrets import` | Yes (read) | ✓ FLOWING (not run by me) |
-| quickstart final line | `GAIA_PRODUCTION_DATABASE_URL` | `gaia exec` -> `ListSecrets` as `my-app` | Yes | ✓ FLOWING (RAN) |
-
-### Behavioral Spot-Checks
+## Behavioral Spot-Checks
 
 | Behavior | Command | Result | Status |
 |----------|---------|--------|--------|
-| Build | `make build` | success, no tree changes | ✓ PASS (ran) |
-| Go tests | `make test` | every package `ok` incl. cmd, daemon, e2e, docgen | ✓ PASS (ran) |
-| Docs tests | `cd apps/docs && npm test` | 301 pass, 0 fail | ✓ PASS (ran) |
-| Docs site build | `npm run build` | 53 URLs match manifest; llms.txt generated; no foreign host | ✓ PASS (ran) |
-| Harness runner tests | `bash harness/core-value/runner-test.sh` | `RUNNER TEST PASS (161 checks)` | ✓ PASS (ran) |
-| Harness freeze | `run.sh claude --verify-freeze` | `freeze ok (frozen)` | ✓ PASS (ran) |
-| Guide list | `run-guide.mjs --list --json` | five specs | ✓ PASS (ran) |
-| Quickstart guide (substituted) | `run-guide.mjs quickstart --binary bin/guide/gaia-darwin-arm64` | `PASS quickstart` | ✓ PASS (ran) |
-| CR-01 leak-scan blind spot | `grep -E -q` on a file with `\xff` before a fake `sk-` token, UTF-8 vs `LC_ALL=C` | rc 1 (miss) vs rc 0 (found) | ✗ confirms defect (ran, fake value, scratch file removed) |
-| Fake commands | `bin/gaia clients list`, `clients --help` | prints parent help; only `register` exists | ✗ confirms WR-09 (ran) |
-| Compose / systemd / Ansible / skill guide specs | `run-guide.mjs deployment-* skill` | not run | ? SKIP (would retag `gaia-hero:local` and reuse `gaia-guide-systemd:local`, which this run did not create) |
+| Go tests | `make test` | rc 0, every package ok | ✓ PASS |
+| Docs tests | `cd apps/docs && npm test` | 310 pass, 0 fail | ✓ PASS |
+| Role tests | `bash deploy/ansible/tests/run-role-tests.sh` | `role-tests-ok`, 18 cases | ✓ PASS |
+| Role test mutation | scratch copy with `force: true` | `FAIL P2` | ✓ PASS (test is real) |
+| Runner tests | `bash harness/core-value/runner-test.sh` (foreground) | `RUNNER TEST PASS (391 checks)` | ✓ PASS |
+| Postcheck tests | `bash harness/core-value/postcheck-test.sh` | `POSTCHECK TEST PASS (193 checks)` | ✓ PASS |
+| Freeze | `run.sh claude --verify-freeze` | `freeze ok (frozen)` | ✓ PASS |
+| Quickstart guide (substituted) | `run-guide.mjs quickstart --binary bin/guide/gaia-darwin-arm64` | `PASS quickstart` | ✓ PASS |
+| GH-05 pipefail miss | banner first, 3 MB behind, `grep -q` under pipefail | `MISSED rc=141` | ✗ confirms defect |
+| GH-01 locale miss | `/usr/bin/grep -aoE` on `x\xff y postgres://...` | rc 1 (UTF-8) vs rc 0 (C) | ✗ confirms defect |
+| Fake subcommands | `bin/gaia clients --help`, `secrets --help` | `register` only; `export`, `import` only | ✗ help text still claims list/add |
+| Guide specs deployment-*, skill; `selftest.sh`; `run.sh <agent>` | not run | | ? SKIP (instruction and image ownership) |
 
-### Probe Execution
+## Probe Execution
 
-No `probe-*.sh` files are declared by this phase. SKIPPED.
+No `probe-*.sh` declared by this phase. SKIPPED.
 
-### Requirements Coverage
+## Requirements Coverage
 
-All six IDs are declared in plan frontmatter and mapped to Phase 3 in REQUIREMENTS.md; no orphaned requirement. Plan 03-14 declares DOCS-02 and INTEG-01 and has no SUMMARY.
+| Requirement | Source plans | Status | Evidence |
+|-------------|--------------|--------|----------|
+| DOCS-02 | 03-01, 03-14, 03-16 | ? NEEDS HUMAN | Quickstart passes substituted; the real download needs the release (03-14 Tasks 2-3). REQUIREMENTS.md "Pending" is accurate. |
+| DOCS-03 | 03-02, 03-09, 03-17 | ✓ SATISFIED | Truth 2. "Complete" is accurate. |
+| DOCS-04 | 03-05, 03-07, 03-11, 03-12, 03-16, 03-18, 03-21, 03-22 | ✓ SATISFIED (first-run and re-run); warnings | CR-02 closed, WR-09 closed. WR-10 and WR-11 still open; container runs not repeated by me. "Complete" holds. |
+| AGENT-04 | 03-10, 03-13, 03-20 | ✓ SATISFIED | Truth 7. "Complete" is accurate. |
+| INTEG-01 | 03-05, 03-06, 03-07, 03-11, 03-12, 03-14, 03-17..03-19, 03-21..03-23, 03-25 | ? NEEDS HUMAN | Truths 3 and 5 are behavior-unverified by me; the real download is untested. "Pending" is accurate. |
+| INTEG-02 | 03-04, 03-08, 03-15, 03-24..03-30 | ✗ NOT SATISFIED | Truth 6. Harness fit to run with the residuals above; no real run. "Pending" is accurate. |
 
-| Requirement | Source plans | Description | Status | Evidence |
-|-------------|--------------|-------------|--------|----------|
-| DOCS-02 | 03-01, 03-14, 03-16 | Quickstart from zero to a fetched secret, each command stating its working directory | ? NEEDS HUMAN | Page exists, quickstart ran green with substitution; real download unproven, tag unpublished. REQUIREMENTS.md "Pending" is accurate. |
-| DOCS-03 | 03-02, 03-09, 03-17 | Concepts page: hierarchy, locked/unlocked lifecycle, mTLS identity | ✓ SATISFIED | Page checked against daemon and tests. REQUIREMENTS.md "Complete" is accurate. |
-| DOCS-04 | 03-05, 03-07, 03-11, 03-12, 03-16, 03-18 | Three deployment guides, each with a working unlock path | ⚠️ SATISFIED with defects | Guides exist and unlock by passphrase file; first-run runs not re-run by me; CR-02 (re-run claim false), WR-10 (Ansible guide fails on stock Ubuntu: `python3-venv`, sudo password, per review), WR-09. "Complete" holds for the first-run path only. |
-| AGENT-04 | 03-10, 03-13, 03-20 | Skill updated to the post-fix path | ✓ SATISFIED | Truth 7. Note that the skill has never been exercised by a real agent. |
-| INTEG-01 | 03-02, 03-03, 03-05, 03-06, 03-07, 03-11, 03-12, 03-14, 03-17, 03-18, 03-19 | Compose/systemd reference runs end to end, non-interactive unlock, mounted certs | ? NEEDS HUMAN | Truths 3 and 5. Assets are correct on reading; no fresh run by me; real download untested. REQUIREMENTS.md "Pending" is accurate. |
-| INTEG-02 | 03-04, 03-08, 03-15 | Core-value test passes against the hero integration | ✗ NOT SATISFIED | Truth 6 and 11. REQUIREMENTS.md "Pending" is accurate. |
+No orphaned requirements: all six IDs are claimed by plans.
 
-### Anti-Patterns Found
+## Anti-Patterns Found
 
 | File | Line | Pattern | Severity | Impact |
 |------|------|---------|----------|--------|
-| harness/core-value/run.sh | 181-188, 304-310 | scan grep without `LC_ALL=C`; exit 2 treated as clean | BLOCKER | Credentials can reach committed evidence (CR-01) |
-| deploy/ansible/roles/gaia/tasks/service.yml | 29-40 | unconditional passphrase overwrite | BLOCKER | Permanent loss of access on replay (CR-02) |
-| apps/docs/content/deployment/docker-compose.md | 417 | names nonexistent commands | WARNING | Agent or reader hits `clients list` (WR-09) |
-| harness/core-value/check.sh | 264 | `rc != 0 \|\| no hash` | WARNING | Vacuous pass path (WR-24) |
-| apps/docs/scripts/run-guide.mjs | 167-175 | `--privileged` container with host cgroups rw | WARNING | CI/dev host exposure (WR-01) |
-| deploy/ansible/templates `*.j2` | line 2 | `ansible_date_time` in headers | WARNING | Every run restarts the daemon and writes another key-bearing backup (WR-11) |
+| harness/core-value/postcheck.sh | 1250 | `docker logs ... \| grep -q` under pipefail | WARNING | Banner missed on large logs (GH-05) |
+| harness/core-value/check.sh | 99, 210 | grep in the caller's locale | WARNING | Passphrase scan blind spot (GH-01) |
+| harness/core-value/run.sh | 1048, 1057, 1188 | no re-hash between graders; unscanned copy | WARNING | GH-02, GH-03 |
+| apps/gaia/cmd/init.go | 82, 522 | advice names `create-server` with no argument | WARNING | GO-01 |
+| deploy/ansible/roles/gaia/tasks/preflight.yml | 18 | `\| bool` vs template truthiness | WARNING | GO-02 |
+| deploy/ansible/roles/gaia/templates/*.j2 | line 2-3 | `ansible_date_time` | WARNING | WR-11 |
+| apps/gaia/cmd/clients.go, secrets.go | 32, 26 | help text promises missing subcommands | WARNING | Agent may try them |
 
-Debt-marker gate (TBD, FIXME, XXX) over `harness`, `deploy`, `apps/docs/{scripts,content,test,data}`, the skill, `apps/gaia/{cmd,daemon,e2e}` and the workflows: no hits.
+Debt-marker gate (TBD, FIXME, XXX) over `harness/core-value`, `deploy`, `apps/docs/{scripts,content,test,data}`, `apps/gaia/cmd` and the gap-plan files: no new hits. Review totals: 03-REVIEW-GAPS.md lists 0 critical, 11 warning, 13 info open after the gap plans; I reproduced GH-01, GH-05 and the WR-09 residual myself and read GO-01, GO-02 in source.
 
-The remaining review findings (61 total, all open per 03-REVIEW-DISPOSITION.md) are not repeated here. Those I weighed against must-haves are the five above; the other warnings (WR-02..08, 10, 12..19, 21..22, 25..27) and all 32 info items are quality or hardening items that do not contradict a stated truth, with two exceptions worth deciding on before tagging: WR-10 (a fresh Ubuntu reader cannot complete the Ansible guide) and WR-18/19 (client-name oracle and the client named `gaia` bypassing policy, which touch the security model).
+## Human Action Items, in order
 
-### Human Verification Required
+1. **Decide the pre-run hardening, then have it done (this is the only step with a deadline: before the first real run).** Choose: (a) the run.sh-only fixes (GH-01 via `LC_ALL=C` in the scrub env, GH-02, GH-03, GH-09, GH-10, GH-15, GH-16) and README corrections, which need no unfreeze; (b) one more `--unfreeze-with-user-approval` for postcheck.sh (GH-04, GH-05, GH-06, known items a and b), or accept them as documented limits; (c) whether `baked-admin-cert` stays an accepted escape. Then re-run `selftest.sh` (about 26 minutes) if any harness file changed and confirm `run.sh claude --verify-freeze`. Suggested route: `/gsd-plan-phase 03 --gaps`.
+2. **Fix the small product, docs and Ansible defects that ship in the release** (GO-01, GO-02, GO-04, the CLI help text, WR-10, WR-11), because the tag should be cut from the final product. A fix after the tag costs another rc number and a docs pin change.
+3. **Release:** `gh variable set DOCS_HOST --body https://<docs-origin>`, `git push origin main`, `git tag v0.0.1-rc.17 && git push origin v0.0.1-rc.17`, `gh run watch`, `gh release view v0.0.1-rc.17 --json assets` (four archives and `checksums.txt`). Plan 03-14 Task 2.
+4. **Prove the real download and the guides** (plan 03-14 Task 3): `make guide-binary`, `GOOS=linux GOARCH=arm64 make guide-binary`, then `run-guide.mjs quickstart --no-substitute`, `deployment-docker-compose --no-substitute`, and `deployment-systemd`, `deployment-ansible`, `deployment-ansible-rerun`, `skill` with the two binaries; each ends `PASS <spec>`; confirm the CI "Guide ..." matrix is green after the push.
+5. **The two real agent runs (D-13, D-15, D-17)**, in two terminals, one credential each: `run.sh claude --binary bin/gaia` and `run.sh codex --binary bin/gaia`. No container named `gaia-docs`, port 18080 free. Write each stall into 03-DEFECTS.md before fixing it; fix docs, skill or product only; re-run both after the last fix; commit the two evidence folders.
+6. **Read both transcripts** for reads of the Gaia checkout, source or planning files, and for every stall.
+7. **Concepts-page comprehension check** with someone who has never seen Gaia.
+8. **Re-run `/gsd-verify-work 03`**, then update DOCS-02, INTEG-01 and INTEG-02 in REQUIREMENTS.md and tick plan 03-14 in the ROADMAP.
 
-#### 1. Cut the release and set the docs host (user only)
+## Gaps Summary
 
-**Test:** Decide whether to fix the gaps first (recommended: CR-02, WR-09, CR-01, WR-20, WR-23/24/25, see Gaps Summary). Then:
-```
-gh variable set DOCS_HOST --body https://<docs-origin>
-git push origin main
-git tag v0.0.1-rc.17 && git push origin v0.0.1-rc.17
-gh run watch
-gh release view v0.0.1-rc.17 --json assets --jq '.assets[].name'
-```
-**Expected:** Release workflow green; assets `gaia_0.0.1-rc.17_{Linux,Darwin}_{x86_64,arm64}.tar.gz` and `checksums.txt`.
-**Why human:** Pushing, tagging and repository variables are the user's actions (plan 03-14 Task 2).
+The goal is not yet achieved, and the remaining distance is mostly outside the codebase: a release and two real runs. Inside the codebase there are two things to do before spending a run. The first is settling the harness residuals while the checker may still change without being a waiver; the run.sh-only items are cheap, and GH-05 and GH-06 are the ones most likely to matter in practice (a false FAIL on the first real run or a missed banner). The second is the four small defects the gap plans themselves introduced (GO-01 to GO-04) plus two older ones the gap plans did not address (WR-10, WR-11). None of these contradicts a roadmap truth on its own, so none is a blocker by itself. The blocker is truth 6.
 
-#### 2. Prove the real download path and the deployment guides
-
-**Test:** from the repository root, after item 1:
-```
-make guide-binary
-GOOS=linux GOARCH=arm64 make guide-binary        # or amd64 to match the Docker host
-node apps/docs/scripts/run-guide.mjs quickstart --no-substitute
-node apps/docs/scripts/run-guide.mjs deployment-docker-compose --no-substitute
-node apps/docs/scripts/run-guide.mjs deployment-systemd --binary bin/guide/gaia-darwin-arm64 --linux-binary bin/guide/gaia-linux-arm64
-node apps/docs/scripts/run-guide.mjs deployment-ansible --binary bin/guide/gaia-darwin-arm64 --linux-binary bin/guide/gaia-linux-arm64
-node apps/docs/scripts/run-guide.mjs skill --binary bin/guide/gaia-darwin-arm64 --linux-binary bin/guide/gaia-linux-arm64
-```
-**Expected:** each last line is `PASS <spec>`; then push and confirm the CI "Guide ..." matrix is green.
-**Why human:** Needs the published tag; the Compose run retags the existing local image `gaia-hero:local`.
-
-#### 3. The two real agent runs (D-13, D-15, D-17)
-
-**Test:** in two separate terminals (one agent credential per terminal; never both):
-```
-cd /Users/miroslavmitrovic/workspace/gaia
-make build
-export CLAUDE_CODE_OAUTH_TOKEN=<token from `claude setup-token`>
-harness/core-value/run.sh claude --binary bin/gaia
-
-cd /Users/miroslavmitrovic/workspace/gaia
-export GAIA_HARNESS_CODEX_AUTH=chatgpt
-harness/core-value/run.sh codex --binary bin/gaia
-```
-**Expected:** `HARNESS PASS claude` and `HARNESS PASS codex`, each with a committed evidence folder, no credential in either. Before fixing anything an agent stalled on, write the row in `03-DEFECTS.md`; fix only docs, skill or product; re-run both after the last fix.
-**Why human:** Costs tokens and uses the user's own credentials. Requires no container named `gaia-docs` and port 18080 free (per 03-15-SUMMARY). Run the checker fixes below first.
-
-#### 4. Concepts-page comprehension (SC2)
-
-**Test:** Give `/concepts` to someone who has never seen Gaia and ask what `GetSecret` returns against a freshly started daemon and what `client/namespace/record` means.
-**Expected:** "Locked, `FAILED_PRECONDITION`"; the three-level path.
-**Why human:** Reader judgment.
-
-### Gaps Summary
-
-The phase delivers working parts but not yet its proof. Four items block calling the goal achieved.
-
-1. **The core-value test has not been run (SC5, INTEG-02).** This is the phase goal. It is gated on the release (tag and `DOCS_HOST`) and on the user's two hand-triggered runs, so it is not a code gap, but it is an open must-have, and it is recorded as failed, not waived. Do not close the phase on the harness's stub runs.
-2. **The harness could pass without proving the value, and could leak a credential into evidence (CR-01, WR-20, WR-23, WR-24, WR-25).** I reproduced CR-01 myself. The ordering matters: D-16 freezes `check.sh` from the first real run on, so strengthening it afterwards is a waiver. The checker can still be changed now, using `run.sh --unfreeze-with-user-approval "<reason>"`. CR-01, WR-20 and WR-21 need no unfreeze (run.sh only).
-3. **The Ansible guide's re-run safety claim is false for the documented path (CR-02).** The guard and the `force: false` change are small. The same page also fails on a stock Ubuntu host (WR-10) and the role restarts the daemon on every run (WR-11).
-4. **Shipped pages name commands that do not exist (WR-09).** `clients list` and `secrets list` appear in the Compose guide (line 417) and `deploy/docker/README.md`. This is the failure the milestone exists to prevent.
-
-Deferred items: none matched. Phase 4 covers per-integration failure states and Phase 5 covers troubleshooting prose and README reductions; neither names the Compose guide, the deploy README, the Ansible role or the harness, so nothing above was moved to `deferred`. The root `README.md` lines 949 and 1059-1060 may fall under Phase 5's "README reductions" and were not counted as a Phase 3 gap.
-
-One process note: a UI safety gate was waived by the user for the default meta description in `apps/docs/app/layout.jsx`; that is recorded here as informational and was not re-examined.
+Deferred: the root README's fake commands (Phase 5 success criterion 4). Phase 4 names per-integration failure states and Phase 5 troubleshooting prose; neither covers the Ansible guide, the harness or the CLI help text, so those stay gaps.
 
 ---
 
-_Verified: 2026-12-18T23:10:28Z_
+_Verified: 2026-12-19T14:10:00Z_
 _Verifier: Claude (gsd-verifier)_
