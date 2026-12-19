@@ -214,6 +214,81 @@ else
   pass P5
 fi
 
+# ---------------------------------------------------------------- P6-P8 ----
+
+# expect_no_usable_passphrase CASE: the play must have failed early with the
+# message that names the passphrase file and gaia_passphrase, and the output
+# must carry no passphrase.
+expect_no_usable_passphrase() {
+  local case_id=$1
+  if [ "$RC" -eq 0 ]; then
+    fail "$case_id" "the play passed although the database has no usable passphrase file"
+  elif ! grep -qF "$DIR/passphrase" <<<"$OUT"; then
+    fail "$case_id" "the failure message does not name the passphrase file"
+  elif ! grep -qF 'gaia_passphrase' <<<"$OUT"; then
+    fail "$case_id" "the failure message does not mention gaia_passphrase"
+  elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+    fail "$case_id" "the output carries a passphrase"
+  elif [ -f "$DIR/restart-marker" ]; then
+    fail "$case_id" "a restart was queued"
+  else
+    return 0
+  fi
+  return 1
+}
+
+# P6 database exists, no passphrase file, gaia_passphrase unset: the play stops
+# early and creates nothing (GO-04).
+new_dir p6
+: >"$DIR/gaia.db"
+write_vars
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+if ! expect_no_usable_passphrase P6; then
+  :
+elif [ -e "$DIR/passphrase" ]; then
+  fail P6 "a passphrase file was created"
+else
+  pass P6
+fi
+
+# P7 database exists, zero-length passphrase file, gaia_passphrase supplied: the
+# empty file cannot unlock anything, so it is rewritten (GO-04).
+new_dir p7
+: >"$DIR/gaia.db"
+: >"$DIR/passphrase"
+chmod 0644 "$DIR/passphrase"
+write_vars "$pf_a"
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+if [ "$RC" -ne 0 ]; then
+  fail P7 "playbook exited $RC"
+elif [ "$(sha256_of "$DIR/passphrase")" != "$sha_a" ]; then
+  fail P7 "the empty passphrase file was not rewritten from gaia_passphrase"
+elif [ "$(mode_of "$DIR/passphrase")" != 600 ]; then
+  fail P7 "rewritten file mode is $(mode_of "$DIR/passphrase"), want 600"
+elif [ ! -f "$DIR/restart-marker" ]; then
+  fail P7 "no restart was queued for the rewritten file"
+elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
+  fail P7 "the output carries a passphrase"
+else
+  pass P7
+fi
+
+# P8 database exists, zero-length passphrase file, gaia_passphrase unset: the
+# play stops early and leaves the file as it was (GO-04).
+new_dir p8
+: >"$DIR/gaia.db"
+: >"$DIR/passphrase"
+chmod 0600 "$DIR/passphrase"
+write_vars
+run_playbook "$passphrase_playbook" "$DIR/vars.yml"
+if ! expect_no_usable_passphrase P8; then
+  :
+elif [ -s "$DIR/passphrase" ]; then
+  fail P8 "the empty passphrase file was changed"
+else
+  pass P8
+fi
+
 # ---------------------------------------------------------------- S1-S2 ----
 
 # plant_victim: DIR/victim (mode 0644, content from a fresh secret) and a
