@@ -786,6 +786,8 @@ grep -q ' sh -c ' "$FS/argv.log" && ! grep -q '^exec .* sh -c' "$FS/argv.log" &&
 # The whole-script cases (a golden-shaped table plus one more kind of process, the engine's list beside it).
 runtime_case unreadable    FAIL 'the executable of process 9 could not be read' "GH-06: a live process with no readable executable fails daemon-runtime in every sample"
 runtime_case unreadablesig FAIL 'the executable of process 9 could not be read' "GH-06: a live process whose signature read failed is reported as unreadable, not as a parse error"
+runtime_case healthpid     ok   ''                                                   "GH-06: health-check processes with different pids in two samples pass"
+runtime_case samepid       FAIL 'process 9 runs /usr/bin/tool (sha256 cccc'          "GH-06: a non-gaia process with the same pid in two samples still fails"
 runtime_case defunct       ok   ''                                                   "GH-06: a zombie that docker top lists as defunct does not make the two lists disagree"
 runtime_case defunctlive   FAIL 'disagree'                                           "GH-06: a live process whose arguments look like a defunct entry is not hidden by that"
 # The helper itself (PROC_TABLE_SH), run on the host with sh against a fake proc tree. PROC_ROOT points
