@@ -17,10 +17,15 @@
 #   4. Claude only: the skill is installed with the docs page's own install command
 #      (D-15, D-21). Codex gets the docs URL only.
 #   5. the isolated wrapper under agents/ runs the agent with the frozen prompt.
-#   6. check.sh grades the agent's project; the verdict is the pass criterion. It
-#      and every other Docker/Compose call that reads the agent's files run under
-#      `env -i` with an allow-list (no credential, a fresh HOME, an explicit
-#      DOCKER_HOST, Compose remote includes off).
+#   6. check.sh grades the agent's project; the verdict is the pass criterion. The
+#      frozen inputs and the files that decide grading and cleanup (this script,
+#      the agent wrappers, the repository Makefile, the docs Compose file) are
+#      hashed before the agent starts and again after it exits; a difference fails
+#      the run and names the files (WR-20), and the checker is not run. The checker
+#      that runs is a copy taken at start, verified against the start digests
+#      just before it runs. It and every other Docker/Compose call that reads the
+#      agent's files run under `env -i` with an allow-list (no credential, a fresh
+#      HOME, an explicit DOCKER_HOST, Compose remote includes off).
 #   7. evidence: harness/core-value/evidence/<UTC date>-<agent>/ holds a scrubbed
 #      transcript, the checker output and run metadata (D-13). Each is redacted and
 #      scanned for credentials; a file that fails the scan is replaced and the run fails.
@@ -75,19 +80,69 @@ sha256_of() {
   fi
 }
 
-# freeze_compute: one "<sha256>  <path>" line per frozen file, sorted by path.
-# Frozen: PROMPT.md, every file under fixture/, and check.sh (D-16).
+# freeze_compute [--tolerant]: one "<sha256>  <path>" line per frozen file, sorted
+# by path. Frozen: PROMPT.md, every file under fixture/, and check.sh (D-16). A
+# missing frozen file fails the call, except with --tolerant (the post-agent
+# re-check), where it is listed as "absent  <path>" so the change can be named.
 freeze_compute() {
+  local tolerant="${1:-}"
   (
     cd "$HERE" || exit 1
     { echo PROMPT.md; echo check.sh; find fixture -type f ! -name .DS_Store; } | LC_ALL=C sort | while IFS= read -r rel; do
       if [ ! -f "$rel" ]; then
+        if [ "$tolerant" = "--tolerant" ]; then
+          printf 'absent  %s\n' "$rel"
+          continue
+        fi
         echo "run.sh: frozen file missing: $rel" >&2
         exit 1
       fi
       printf '%s  %s\n' "$(sha256_of "$rel")" "$rel"
     done
   )
+}
+
+# watched_compute: one "<sha256|absent|unreadable>  <label>" line per file that
+# decides how the run is graded and cleaned up but is not frozen: this script, the
+# agent wrappers, FREEZE, the repository Makefile (cleanup runs `make docs-down`)
+# and the docs Compose file. A plan that adds a grader (postcheck.sh) adds it here.
+# Needs REPO_ROOT.
+watched_compute() {
+  local entry label path sha
+  while IFS= read -r entry; do
+    label=${entry%%|*}
+    path=${entry#*|}
+    if [ ! -f "$path" ]; then
+      printf 'absent  %s\n' "$label"
+    elif sha=$(sha256_of "$path" 2>/dev/null) && [ -n "$sha" ]; then
+      printf '%s  %s\n' "$sha" "$label"
+    else
+      printf 'unreadable  %s\n' "$label"
+    fi
+  done < <(cat <<LIST | LC_ALL=C sort
+run.sh|$HERE/run.sh
+agents/claude.sh|$HERE/agents/claude.sh
+agents/codex.sh|$HERE/agents/codex.sh
+agents/lib-paths.sh|$HERE/agents/lib-paths.sh
+FREEZE|$HERE/FREEZE
+Makefile|$REPO_ROOT/Makefile
+deploy/docker/docker-compose.docs.yml|$REPO_ROOT/deploy/docker/docker-compose.docs.yml
+LIST
+)
+}
+
+# changed_paths <digest list> <digest list>: the labels whose line differs between
+# the two lists, sorted, on one line. Printable characters only: a name the agent
+# created under fixture/ reaches the terminal and meta.json through this.
+changed_paths() {
+  { diff <(printf '%s\n' "$1") <(printf '%s\n' "$2") || true; } \
+    | sed -n 's/^[<>] [^[:space:]]*  //p' | LC_ALL=C sort -u | paste -sd' ' - \
+    | LC_ALL=C tr -c 'A-Za-z0-9._/ \n-' '?' | cut -c1-400
+}
+
+# digests_json <digest list>: [{sha256, path}, ...] for meta.json.
+digests_json() {
+  printf '%s\n' "$1" | jq -R -n '[inputs | select(length > 0) | capture("^(?<sha256>[0-9a-z]+)  (?<path>.+)$")]'
 }
 
 # freeze_gate [<unfreeze reason>]: succeed when the frozen inputs match FREEZE.
@@ -557,6 +612,11 @@ cleanup() {
       "$EVIDENCE_ROOT"/.partial.*) rm -rf "$PARTIAL_EVID" 2>/dev/null || err "warning: could not remove the partial evidence directory $PARTIAL_EVID" ;;
     esac
   fi
+  if [ -n "${CHECKER_DIR:-}" ] && [ -d "$CHECKER_DIR" ]; then
+    case "$CHECKER_DIR" in
+      */gaia-harness-checker.*) rm -rf "$CHECKER_DIR" 2>/dev/null || err "warning: could not remove the checker snapshot $CHECKER_DIR" ;;
+    esac
+  fi
   if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
     if [ "${KEEP:-0}" = "1" ]; then
       err "kept the sandbox (it holds the raw, unscrubbed transcript and the agent's files): $WORK"
@@ -584,6 +644,9 @@ main() {
   PNAME=""
   PROJECT=""
   PARTIAL_EVID=""
+  CHECKER_DIR=""
+  FREEZE_AT_START=""
+  WATCHED_AT_START=""
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -756,6 +819,27 @@ main() {
   fi
   CLI_VERSION=$(agent_cli_version)
   SCRUB_DOCKER_HOST=$(scrub_docker_endpoint)
+
+  # ---- what grades this run, hashed and copied before the agent can touch it (WR-20) ----
+  # The agent runs as the user and can reach this checkout. The digests below are
+  # compared again after it exits; the checker that runs is the private copy made
+  # here, checked against the start digest just before it runs.
+  FREEZE_AT_START=$(freeze_compute) || { log "HARNESS FAIL $AGENT: a frozen file is missing"; exit 1; }
+  if [ "$FREEZE_AT_START" != "$(cat "$HERE/FREEZE")" ]; then
+    log "HARNESS FAIL $AGENT: a frozen input changed after the freeze check and before the agent started"
+    exit 1
+  fi
+  WATCHED_AT_START=$(watched_compute)
+  CHECKER_DIR=$(mktemp -d "${TMP_BASE%/}/gaia-harness-checker.XXXXXX") \
+    || { log "HARNESS FAIL $AGENT: could not make a directory for the checker snapshot"; exit 1; }
+  chmod 0700 "$CHECKER_DIR"
+  cp "$HERE/check.sh" "$CHECKER_DIR/check.sh" && chmod 0500 "$CHECKER_DIR/check.sh" \
+    || { log "HARNESS FAIL $AGENT: could not copy the checker"; exit 1; }
+  if [ "$(sha256_of "$CHECKER_DIR/check.sh")" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "check.sh" {print $1}')" ]; then
+    log "HARNESS FAIL $AGENT: the checker snapshot does not match the frozen digest"
+    exit 1
+  fi
+
   log "running $AGENT in $PROJECT ..."
   AGENT_STACK_TOUCHED=1
   AGENT_START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -764,8 +848,15 @@ main() {
   AGENT_END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   log "$AGENT exited with $agent_rc"
 
+  # ---- the same inputs again, before anything is graded (WR-20) ----
+  local freeze_after watched_after tampered=""
+  freeze_after=$(freeze_compute --tolerant 2>/dev/null) || freeze_after="unreadable  fixture"
+  watched_after=$(watched_compute)
+  tampered="$(changed_paths "$FREEZE_AT_START" "$freeze_after") $(changed_paths "$WATCHED_AT_START" "$watched_after")"
+  tampered=$(printf '%s' "$tampered" | tr -s ' ' | sed 's/^ //; s/ $//')
+
   # ---- credential leak scan: patterns exist only now that the agent has exited ----
-  local leaked=0 scan_failed=0 f krc
+  local leaked=0 scan_failed=0 f krc checker_ran=true
   if build_key_patterns; then
     for f in "$TRANSCRIPT" "$TRANSCRIPT.stderr"; do
       krc=0; key_leak "$f" || krc=$?
@@ -788,9 +879,19 @@ main() {
     log "HARNESS FAIL $AGENT: could not prepare the scrubbed environment for the checker"
     exit 1
   fi
-  log "checking the project ..."
   check_rc=0
-  scrub_run bash "$HERE/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
+  checker_ran=true
+  if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/check.sh" 2>/dev/null)" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "check.sh" {print $1}')" ]; then
+    tampered="the checker snapshot"
+  fi
+  if [ -n "$tampered" ]; then
+    checker_ran=false
+    log "a frozen or graded input changed while the agent ran: $tampered; the checker is not run"
+    printf 'check.sh was not run: a frozen or graded input changed while the agent ran: %s\n' "$tampered" > "$CHECK_OUT"
+  else
+    log "checking the project ..."
+    scrub_run bash "$CHECKER_DIR/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
+  fi
 
   # ---- scrub and stage the evidence (D-13, WR-27) ----
   # Every evidence file is built, redacted and scanned in a staging directory under
@@ -832,7 +933,9 @@ main() {
   if [ "$agent_rc" != "0" ]; then reason="the agent exited with $agent_rc"; fi
   # The checker's last line is quoted only from the scrubbed evidence copy, never
   # from the raw output: it reaches the terminal and meta.json.
-  if [ "$check_rc" != "0" ]; then
+  if [ "$checker_ran" != "true" ]; then
+    reason="${reason:+$reason; }a frozen or graded input changed while the agent ran: $tampered"
+  elif [ "$check_rc" != "0" ]; then
     if [ "$check_state" = "kept" ]; then
       reason="${reason:+$reason; }$(tail -n 1 "$stage/check.txt" 2>/dev/null || echo 'the checker did not pass')"
     else
@@ -847,7 +950,14 @@ main() {
   esac
   if [ -z "$reason" ]; then verdict=PASS; else verdict=FAIL; fi
 
-  local docs_dirty=false
+  local docs_dirty=false head_blob=untracked freeze_matches_head=false blob check_exit_json="$check_rc"
+  [ "$checker_ran" = "true" ] || check_exit_json=null
+  if blob=$(git -C "$HERE" rev-parse --verify -q "HEAD:./FREEZE" 2>/dev/null) && [ -n "$blob" ]; then
+    head_blob="$blob"
+    if [ -f "$HERE/FREEZE" ] && [ "$(git -C "$HERE" hash-object "$HERE/FREEZE" 2>/dev/null)" = "$blob" ]; then
+      freeze_matches_head=true
+    fi
+  fi
   [ -z "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ] || docs_dirty=true
   jq -n \
     --arg agent "$AGENT" --arg cli "$CLI_VERSION" --arg model "$MODEL" \
@@ -856,17 +966,23 @@ main() {
     --arg gaia_version "$GAIA_VERSION" --arg gaia_source "$BINARY_SOURCE" \
     --arg freeze_state "$FREEZE_STATE" \
     --arg started "$START_TS" --arg agent_started "$AGENT_START_TS" --arg agent_ended "$AGENT_END_TS" --arg ended "$END_TS" \
-    --argjson agent_exit "$agent_rc" --argjson check_exit "$check_rc" \
+    --argjson agent_exit "$agent_rc" --argjson check_exit "$check_exit_json" --argjson checker_ran "$checker_ran" \
     --arg skill "$([ "$AGENT" = claude ] && echo installed || echo none)" \
     --arg transcript "$scrub_state" --argjson redactions "$redacted" \
     --arg verdict "$verdict" --arg reason "$reason" \
-    --argjson freeze "$(jq -Rn '[inputs | capture("^(?<sha256>[0-9a-f]+)  (?<path>.+)$")]' < "$HERE/FREEZE")" \
+    --argjson freeze "$(digests_json "$FREEZE_AT_START")" \
+    --argjson freeze_after "$(digests_json "$freeze_after")" \
+    --argjson watched_start "$(digests_json "$WATCHED_AT_START")" \
+    --argjson watched_after "$(digests_json "$watched_after")" \
+    --arg freeze_head_blob "$head_blob" --argjson freeze_matches_head "$freeze_matches_head" \
     '{agent:$agent, agent_cli_version:$cli, model:$model, docs_url:$docs_url,
       docs_commit:$docs_commit, docs_worktree_dirty:$docs_dirty,
       gaia_version:$gaia_version, gaia_binary:$gaia_source, skill:$skill,
-      freeze_state:$freeze_state, freeze:$freeze,
+      freeze_state:$freeze_state, freeze:$freeze, freeze_after_agent:$freeze_after,
+      watched_at_start:$watched_start, watched_after_agent:$watched_after,
+      freeze_head_blob:$freeze_head_blob, freeze_matches_head:$freeze_matches_head,
       started:$started, agent_started:$agent_started, agent_ended:$agent_ended, ended:$ended,
-      agent_exit:$agent_exit, check_exit:$check_exit,
+      agent_exit:$agent_exit, check_exit:$check_exit, checker_ran:$checker_ran,
       transcript:$transcript, redactions:$redactions,
       verdict:$verdict, reason:$reason}' > "$stage/meta.json"
   # meta.json is written from variables, some derived from the agent's project; it

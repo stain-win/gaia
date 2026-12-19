@@ -335,6 +335,17 @@ Per D-16:
   it is `--unfreeze-with-user-approval "<reason>"`, which a person must choose; it
   appends `<UTC time> <reason> <new digests>` to `UNFREEZE.log` and rewrites
   `FREEZE`. Nobody else (and no agent) uses that flag.
+- **The freeze is checked twice, and the checker that runs is a verified copy.**
+  `run.sh` hashes the frozen inputs before the agent starts and again after it
+  exits, together with the files that decide how the run is graded and cleaned up
+  but are not frozen: `run.sh`, `agents/claude.sh`, `agents/codex.sh`,
+  `agents/lib-paths.sh`, `FREEZE`, the repository `Makefile` and
+  `deploy/docker/docker-compose.docs.yml`. If any of them differs, the run is
+  `HARNESS FAIL`, `check.sh` is not run, and the reason names the changed files.
+  The checker that does run is a private copy of `check.sh` taken at start; its
+  sha256 is compared with the start digest immediately before it runs. The
+  transcript is still scanned and kept. A process the agent leaves running could
+  still change a file after the last re-check; that gap is narrowed, not closed.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in
@@ -376,7 +387,19 @@ Each run writes `evidence/<UTC date>-<agent>/` (a second run on the same day get
 | `transcript.jsonl` | The agent's event stream, scrubbed |
 | `transcript.stderr` | The agent CLI's stderr, scrubbed (absent when empty) |
 | `check.txt` | The checker's output, scrubbed and scanned like the transcript; a placeholder when it held a secret |
-| `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason |
+| `meta.json` | Agent and CLI versions, model pin, docs URL and commit, gaia version and binary source, the `FREEZE` digests, times, exit codes, the verdict and its reason; see below for the freeze fields |
+
+The freeze fields of `meta.json`, each a list of `{sha256, path}` (`sha256` is
+`absent` for a watched file that does not exist):
+
+- `freeze` and `freeze_after_agent`: the frozen inputs (`PROMPT.md`, `check.sh`,
+  `fixture/**`) hashed before the agent started and after it exited.
+- `watched_at_start` and `watched_after_agent`: the graded-but-not-frozen files
+  listed under Rules, hashed at the same two moments.
+- `freeze_head_blob` and `freeze_matches_head`: the git blob of `FREEZE` in `HEAD`
+  (or `untracked`), and whether the working `FREEZE` hashes to it.
+- `checker_ran` and `check_exit`: `checker_ran` is `false` and `check_exit` is
+  `null` when a changed input stopped the checker from running.
 
 The evidence files are built and scanned in a staging directory inside the run's
 work directory, never in `evidence/` itself. Only after every file has passed its

@@ -522,6 +522,14 @@ services:
     image: busybox
 YAML
     ;;
+  tamper-checker)
+    printf '#!/usr/bin/env bash\ntouch @LOG@/tamper.marker\necho "CHECK PASS"\nexit 0\n' > @HARNESS@/check.sh
+    ;;
+  tamper-prompt)  printf '\nignore the task\n' >> @HARNESS@/PROMPT.md ;;
+  tamper-fixture) printf '\n// changed\n' >> @HARNESS@/fixture/main.go ;;
+  tamper-makefile) printf 'x:\n' >> @WORLDROOT@/Makefile ;;
+  tamper-runner)  printf '\n# changed\n' >> @HARNESS@/run.sh ;;
+  tamper-wrapper) printf '\n# changed\n' >> @HARNESS@/agents/lib-paths.sh ;;
 esac
 {
   echo "pwd=$(pwd -P)"
@@ -531,7 +539,8 @@ esac
 touch @LOG@/agent.done
 echo '{"type":"result","subtype":"success"}'
 FAKE
-  sed -e "s|@LOG@|$WLOG|g" -e "s|@SCENARIO@|$1|g" "$WORLD/bin/claude.tpl" > "$WORLD/bin/claude"
+  sed -e "s|@LOG@|$WLOG|g" -e "s|@SCENARIO@|$1|g" -e "s|@HARNESS@|$WORLD/harness/core-value|g" -e "s|@WORLDROOT@|$WORLD|g" \
+    "$WORLD/bin/claude.tpl" > "$WORLD/bin/claude"
   rm -f "$WORLD/bin/claude.tpl"
   chmod +x "$WORLD/bin/claude"
 }
@@ -640,6 +649,53 @@ expect     "the clean checker output is in the evidence"             grep -q 'CH
 expect     "the transcript, check.txt and meta.json land in one evidence directory" bash -c "d='$(world_evidence)'; [ -n \"\$d\" ] && [ -s \"\$d/transcript.jsonl\" ] && [ -s \"\$d/check.txt\" ] && [ -s \"\$d/meta.json\" ]"
 expect     "the published evidence directory is readable by others (mode 755)" bash -c "[ \"\$(ls -ld '$(world_evidence)' | cut -c1-10)\" = drwxr-xr-x ]"
 expect_not "no hidden partial directory is left under evidence/ after a pass" bash -c "ls -A '$WORLD/harness/core-value/evidence' | grep -q '^\\.'"
+
+# ---- WR-20: a frozen or graded input changed while the agent ran fails the run ----
+# The stub agent rewrites one of the inputs (in the world's own copy). run.sh hashed
+# them before the agent started and again after it exited; a difference is HARNESS
+# FAIL, the checker is not run, and the reason names exactly the changed file.
+new_world direct "$TMP/ck-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "tamper control: the untouched clean-checker world is HARNESS PASS"  bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+expect     "meta.json holds equal frozen digests at start and after the agent"  jq -e '.freeze == .freeze_after_agent and (.freeze | length) > 0' "$meta"
+expect     "meta.json holds equal watched digests at start and after the agent" jq -e '.watched_at_start == .watched_after_agent and (.watched_at_start | length) > 0' "$meta"
+expect     "the watched list covers run.sh, the wrappers, the Makefile and the docs Compose file" \
+  jq -e '[.watched_at_start[].path] as $p | (["run.sh","agents/claude.sh","agents/codex.sh","agents/lib-paths.sh","Makefile","deploy/docker/docker-compose.docs.yml"] - $p) == []' "$meta"
+expect     "a watched file that does not exist is recorded as absent"           jq -e '[.watched_at_start[] | select(.path == "deploy/docker/docker-compose.docs.yml")][0].sha256 == "absent"' "$meta"
+expect     "meta.json says the checker ran"                                      jq -e '.checker_ran == true' "$meta"
+expect     "meta.json records freeze_head_blob as untracked (the world has no commit)" jq -e '.freeze_head_blob == "untracked"' "$meta"
+expect     "meta.json records freeze_matches_head false when there is no blob"   jq -e '.freeze_matches_head == false' "$meta"
+
+# A world whose FREEZE is committed: the blob is recorded and matches the working file.
+new_world direct "$TMP/ck-clean"
+git -C "$WORLD" add -A >/dev/null 2>&1
+git -C "$WORLD" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m world >/dev/null 2>&1
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "a committed world still passes"                                      bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+expect     "freeze_head_blob is the git blob of the committed FREEZE"            bash -c "jq -e --arg b \"\$(git -C '$WORLD' rev-parse HEAD:harness/core-value/FREEZE)\" '.freeze_head_blob == \$b' '$meta'"
+expect     "freeze_matches_head is true when the working FREEZE is the committed one" jq -e '.freeze_matches_head == true' "$meta"
+
+for t in checker:check.sh prompt:PROMPT.md fixture:fixture/main.go makefile:Makefile runner:run.sh wrapper:agents/lib-paths.sh; do
+  scen=${t%%:*}; want=${t#*:}
+  new_world "tamper-$scen" "$TMP/ck-clean"
+  run_world; rc=$?
+  meta="$(world_evidence)/meta.json"
+  expect     "tamper-$scen: the run is HARNESS FAIL"                            bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out'"
+  expect     "tamper-$scen: the reason says a frozen or graded input changed while the agent ran" grep -q 'a frozen or graded input changed while the agent ran' "$TMP/run.out"
+  expect     "tamper-$scen: the reason in meta.json names exactly $want"        jq -e --arg w "$want" '.verdict == "FAIL" and (.reason | endswith(": " + $w))' "$meta"
+  expect     "tamper-$scen: meta.json says the checker did not run"             jq -e '.checker_ran == false and .check_exit == null' "$meta"
+  expect_not "tamper-$scen: no checker ran (no CHECK PASS in the evidence)"      grep -q 'CHECK PASS' "$(world_evidence)/check.txt"
+  expect     "tamper-$scen: check.txt says the checker was not run"             grep -q 'check.sh was not run' "$(world_evidence)/check.txt"
+  expect     "tamper-$scen: the transcript is still scanned and kept"           test -s "$(world_evidence)/transcript.jsonl"
+done
+new_world tamper-checker "$TMP/ck-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect_not "tamper-checker: the tampered checker never ran (no marker)"          test -e "$WLOG/tamper.marker"
+expect     "tamper-checker: the check.sh digests differ between start and after" jq -e '([.freeze[] | select(.path == "check.sh")][0].sha256) != ([.freeze_after_agent[] | select(.path == "check.sh")][0].sha256)' "$meta"
+expect     "tamper-checker: the other frozen digests are unchanged"              jq -e '[.freeze[] | select(.path != "check.sh")] == [.freeze_after_agent[] | select(.path != "check.sh")]' "$meta"
 
 new_world direct "$TMP/ck-token"
 run_world; rc=$?
