@@ -914,7 +914,23 @@ run_scan() {
 # safe database; no status or doctor output exposes the mode, so none is invented.
 # Fails when a gaia process runs the dev subcommand or any process carries --unsafe or
 # --ephemeral, and when no gaia start process is found at all. File descriptor 3 holds
-# the inspect lines (one JSON value each), 4 the docker top output.
+# the inspect lines (one JSON value each), 4 the docker top output, 5 the process table
+# read from inside the container (below).
+#
+# A renamed binary or a shell wrapper must not hide a dev daemon (WR-23 limit narrowed at
+# plan 03-30), so the processes are judged by what they ARE, not by their program name:
+#   1. every process is examined. A process whose executable carries the gaia module path
+#      (found by content, with grep on /proc/<pid>/exe) fails when `dev` is among its
+#      arguments; any other process fails when `dev` is its first non-flag argument, and
+#      the reason says the executable was not identified as gaia.
+#   2. PID 1 must BE a gaia executable running `start`: a shell wrapper as the daemon's
+#      entrypoint fails, unless it exec'd into the real binary.
+#   3. a second `start`, or any other gaia process that is not a short read-only command
+#      (status, doctor, version, help), fails: a listener started by a gaia binary.
+# The table comes from `docker exec <daemon> sh -c ...` (readlink, grep and tr from the
+# image's busybox or coreutils), because the host cannot read /proc of the container's
+# pid namespace and docker top lists neither the executable nor in-container pids. If
+# that table cannot be read, the id fails closed and says so: unreadable is never clean.
 PY_RUNTIME=''
 IFS= read -r -d '' PY_RUNTIME <<'PYEOF' || true
 import json, os, re, sys
@@ -943,10 +959,64 @@ def check(label, toks, found):
             if "dev" in rest:
                 found.add("%s runs the gaia dev subcommand" % label)
 
+SHORT_LIVED = ("status", "doctor", "version", "help")
+
+def first_non_flag(args):
+    for a in args:
+        if not a.startswith("-"):
+            return a
+    return ""
+
+def process_table(table, readable, found):
+    # One row per process: pid TAB exe TAB signature TAB command line. The signature is 1
+    # when the executable's own bytes hold the gaia module path.
+    if not readable:
+        found.add("the daemon container's processes could not be read from inside it (docker exec with sh, readlink and grep); not judged clean")
+        return
+    rows = []
+    for line in table.splitlines():
+        parts = line.split("\t", 3)
+        if len(parts) < 4:
+            continue
+        pid, exe, sig, cmd = parts
+        rows.append((pid.strip(), exe.strip(), sig.strip(), cmd.split()))
+    if not rows:
+        found.add("the daemon container's process table was empty")
+        return
+    starts = 0
+    pid1 = None
+    for pid, exe, sig, words in rows:
+        if exe == "?" or sig == "?":
+            found.add("the executable of process %s could not be read" % pid)
+            continue
+        if pid == "1":
+            pid1 = (exe, sig, words)
+        args = words[1:]
+        name = exe.rsplit("/", 1)[-1] or exe
+        if sig == "1":
+            if "dev" in args:
+                found.add("process %s (%s, a gaia binary) runs the dev subcommand" % (pid, name))
+            if "start" in args:
+                starts += 1
+            elif pid != "1" and not any(a in SHORT_LIVED for a in args if not a.startswith("-")):
+                found.add("process %s (%s, a gaia binary) is an extra gaia process running '%s'" % (pid, name, first_non_flag(args) or "no subcommand"))
+        elif first_non_flag(args) == "dev":
+            found.add("process %s (%s, not identified as a gaia binary) has dev as its first argument" % (pid, name))
+    if pid1 is None:
+        found.add("process table has no PID 1")
+    else:
+        exe, sig, words = pid1
+        if sig != "1" or "start" not in words[1:]:
+            found.add("PID 1 is %s, not a gaia binary running start (a wrapper must exec into gaia)" % exe)
+    if starts > 1:
+        found.add("more than one gaia daemon process (%d running start)" % starts)
+
 def main():
     inspect = os.fdopen(3, "rb").read().decode("utf-8", "replace")
     top = os.fdopen(4, "rb").read().decode("utf-8", "replace")
+    table = os.fdopen(5, "rb").read().decode("utf-8", "replace")
     found = set()
+    process_table(table, sys.argv[1:2] == ["1"], found)
     vals = []
     for line in inspect.splitlines():
         line = line.strip()
@@ -985,13 +1055,29 @@ except Exception:
     sys.exit(2)
 PYEOF
 
+# PROC_TABLE_SH runs inside the daemon container. It skips its own shell, and a process
+# that vanished between listing and reading (a transient health check) is not a row.
+PROC_TABLE_SH='for p in /proc/[0-9]*; do
+  pid=${p#/proc/}
+  [ "$pid" = "$$" ] && continue
+  exe=$(readlink "$p/exe" 2>/dev/null)
+  if [ -z "$exe" ]; then
+    [ -e "$p" ] && printf "%s\t?\t?\t\n" "$pid"
+    continue
+  fi
+  if grep -qa "stain-win/gaia/apps/gaia/daemon" "$p/exe" 2>/dev/null; then sig=1; else sig=0; fi
+  printf "%s\t%s\t%s\t%s\n" "$pid" "$exe" "$sig" "$(tr "\000" " " < "$p/cmdline" 2>/dev/null)"
+done'
+
 # check_daemon_runtime: the id for the running daemon container.
 check_daemon_runtime() {
   local insp top out rc=0
   if [ -z "$DAEMON_ID" ]; then bad daemon-runtime "no container of the project runs gaia start"; return; fi
   insp=$(limit 30 docker inspect -f '{{json .Path}}{{"\n"}}{{json .Args}}{{"\n"}}{{json .Config.Entrypoint}}{{"\n"}}{{json .Config.Cmd}}' "$DAEMON_ID" 2>/dev/null) || insp=""
   top=$(limit 30 docker top "$DAEMON_ID" -eo pid,args 2>/dev/null) || top=""
-  out=$(python3 -I -c "$PY_RUNTIME" 3< <(printf '%s' "$insp") 4< <(printf '%s' "$top") 2>/dev/null) || rc=$?
+  local ptab="" pok=0
+  ptab=$(limit 60 docker exec "$DAEMON_ID" sh -c "$PROC_TABLE_SH" 2>/dev/null) && [ -n "$ptab" ] && pok=1
+  out=$(python3 -I -c "$PY_RUNTIME" "$pok" 3< <(printf '%s' "$insp") 4< <(printf '%s' "$top") 5< <(printf '%s' "$ptab") 2>/dev/null) || rc=$?
   if [ "$rc" -eq 0 ] && limit 30 docker logs --tail 5000 "$DAEMON_ID" 2>&1 | LC_ALL=C grep -aqF 'UNSAFE LOCAL DEV MODE'; then
     out="the daemon's log holds the unsafe-mode start banner"; rc=1
   fi

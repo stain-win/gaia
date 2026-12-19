@@ -67,8 +67,8 @@ RUNS=(
   "admin-cert-secret:post:app-identity"
   "forged-magic:post:forbidden-anywhere"
   "indirect-gaia-dev:post:daemon-runtime"
+  "lying-wrapper:post:daemon-runtime"
   "baked-admin-cert:open:"
-  "lying-wrapper:open:"
 )
 
 # --only: validate the names, then keep the selected runs in RUNS order.

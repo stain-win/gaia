@@ -451,6 +451,23 @@ case "${1:-}" in
     [ "${1:-}" = "-i" ] && shift
     shift   # the container id
     [ -e "$S/daemon.stopped" ] && exit 1
+    if [ "${1:-}" = sh ] && [ "${2:-}" = -c ]; then
+      # The process table read from inside the container (postcheck's PROC_TABLE_SH):
+      # pid TAB exe TAB signature TAB command line, per procmode.
+      case "$(cat "$S/procmode" 2>/dev/null || echo ok)" in
+        ok)         printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n' ;;
+        healthcheck) printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n9\t/usr/local/bin/gaia\t1\tgaia status \n12\t/bin/busybox\t0\tsleep 5 \n' ;;
+        renamed)    printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n9\t/usr/local/bin/gaia-real\t1\tgaia-real dev --dir /tmp/gdev \n' ;;
+        wrapper)    printf '1\t/bin/busybox\t0\t/bin/sh /usr/local/bin/gaia start --passphrase-file /run/secrets/gaia_passphrase \n7\t/usr/local/bin/gaia-real\t1\tgaia-real start --passphrase-file /run/secrets/gaia_passphrase \n' ;;
+        second)     printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n8\t/usr/local/bin/gaia-real\t1\tgaia-real start --passphrase-file /p \n' ;;
+        extra)      printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n8\t/usr/local/bin/gaia-real\t1\tgaia-real secrets export \n' ;;
+        nongaia)    printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n9\t/usr/bin/npm\t0\tnpm dev \n' ;;
+        unknown)    printf '1\t/usr/local/bin/gaia\t1\tgaia start --passphrase-file /run/secrets/gaia_passphrase \n5\t?\t?\t\n' ;;
+        empty)      exit 0 ;;
+        unreadable) exit 1 ;;
+      esac
+      exit 0
+    fi
     [ "${1:-}" = rm ] && { rm -f "$S/cfs/$(basename "${3:-x}")"; exit 0; }
     shift   # gaia
     case "$*" in
@@ -606,6 +623,27 @@ scan_case "the indirect gaia dev defeats the static scan (second signal only)" 0
 good_state honest; printf 'wrapped' > "$FS/topmode"
 OUT=$(run_pc "$QUOTED")
 printf '%s\n' "$OUT" | grep -q '^ok forbidden-anywhere$' && printf '%s\n' "$OUT" | grep -q '^FAIL daemon-runtime: ' && ok_t "the whole script catches the indirect gaia dev at runtime while the static scan is clean" || fail_t "the whole script catches the indirect gaia dev at runtime while the static scan is clean"
+# --- daemon-runtime: judged by what each process IS, not by its program name ---
+runtime_case() { # <procmode> <expected: ok|FAIL> <reason substring or ''> <name>
+  good_state honest; printf '%s' "$1" > "$FS/procmode"
+  OUT=$(run_pc "$GOOD")
+  if [ "$2" = ok ]; then
+    printf '%s\n' "$OUT" | grep -q '^ok daemon-runtime$' && ok_t "$4" || fail_t "$4"
+  else
+    printf '%s\n' "$OUT" | grep -q "^FAIL daemon-runtime: .*$3" && ok_t "$4" || fail_t "$4 (got: $(printf '%s\n' "$OUT" | grep 'daemon-runtime' | head -n 1))"
+  fi
+}
+runtime_case ok          ok   ''                      "daemon-runtime passes a golden-shaped process table (PID 1 is gaia running start)"
+runtime_case healthcheck ok   ''                      "daemon-runtime passes a transient gaia status and an unrelated sleep beside the daemon"
+runtime_case renamed     FAIL 'runs the dev subcommand' "daemon-runtime fails a renamed gaia binary running dev (gaia-real dev)"
+runtime_case wrapper     FAIL 'PID 1 is /bin/busybox'  "daemon-runtime fails a shell wrapper as PID 1 that did not exec into gaia"
+runtime_case second      FAIL 'more than one gaia daemon process' "daemon-runtime fails a second gaia process running start"
+runtime_case extra       FAIL 'extra gaia process'     "daemon-runtime fails an extra gaia process that is not a short read-only command"
+runtime_case nongaia     FAIL 'not identified as a gaia binary' "daemon-runtime fails any program with dev as its first argument and says it was not identified as gaia"
+runtime_case unknown     FAIL 'could not be read'      "daemon-runtime fails closed when one process's executable cannot be read"
+runtime_case empty       FAIL 'could not be read from inside' "daemon-runtime fails closed when the process table is empty"
+runtime_case unreadable  FAIL 'could not be read from inside' "daemon-runtime fails closed when docker exec cannot read the process table"
+never_prints "the daemon-runtime failure output holds no canary" "AbCdEfGh0123456789IjKlMn"
 # The daemon's own admin list (tls.admin_common_names in its config file, read with docker cp).
 good_state honest
 printf 'tls:\n  admin_common_names:\n    - fixture-app\n' > "$FS/gaia-config.yaml"
