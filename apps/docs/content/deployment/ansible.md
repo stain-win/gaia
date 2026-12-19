@@ -11,6 +11,8 @@ Choose this guide over [systemd](/deployment/systemd) when you manage several ho
 
 The commands run the play against the machine you are on (`ansible_connection=local`), so the guide is self-contained. To deploy to other hosts, replace the inventory in step 4 with one that names them; everything else stays the same. The commands target a Debian or Ubuntu host and assume your account can run `sudo`.
 
+Before step 1, on Debian and Ubuntu, install the one package a stock machine lacks: step 1 builds a virtual environment, and `python3 -m venv` needs the `python3-venv` package, so run `sudo apt-get install -y python3-venv`. Every target host also needs `curl`, `ca-certificates` and `tar`: step 2 fetches the role with `curl` and `tar`, and the role verifies its HTTPS download with `ca-certificates` and unpacks the archive with `tar` on the target host. Here the machine you run the guide on is its own target host.
+
 The passphrase and the audit key never appear in a command line. They live in one variables file that only you can read, and the role writes the passphrase to a file that only the `gaia` account can read.
 
 Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. Blocks share no shell state: a variable set in one block is not set in the next.
@@ -81,6 +83,8 @@ Never write either value on the `ansible-playbook` command line, where it lands 
 
 ## 4. Run the play
 
+The play runs its tasks as root through `sudo` (Ansible's become), using the account that runs `ansible-playbook`. If your `sudo` asks for a password, add `--ask-become-pass` (short form `-K`) to the `ansible-playbook` command below and type the password when it prompts; the command shown assumes passwordless `sudo`.
+
 The inventory names one host, this machine, in the group `gaia_servers` that the playbook targets. For other hosts, list them under that group with their `ansible_host` and `ansible_user`.
 
 `gaia_version` is the release to install, written without a leading `v`. The play refuses to run without it, because a `latest` lookup would not find a pre-release. `gaia_listen_addr` keeps the daemon on the loopback address, which is all a single host needs; the role's default is `0.0.0.0:50051`, for hosts that serve clients on other machines, and then you also set `gaia_server_name` to the DNS name those clients use.
@@ -113,7 +117,7 @@ The play ran the `gaia` role from `~/gaia-ansible/roles/gaia`. In order, it:
 - installed the binary at `/usr/local/bin/gaia`, verified against the release checksums, and left an existing binary of the same version alone;
 - wrote `/etc/gaia/gaia-config.yaml` (mode `0600`, because it holds the audit key);
 - generated the certificate authority, the server certificate and the admin certificate in `/etc/gaia/certs`, with every private key readable by `gaia` only (mode `0600`);
-- wrote the passphrase to `/etc/gaia/passphrase`, owned by `gaia`, mode `0600`, from the variable, with `no_log` set on those tasks so the value is not printed even when a task fails. It does this only while the database does not exist yet: once it does, the role keeps the file as it is;
+- wrote the passphrase to `/etc/gaia/passphrase`, owned by `gaia`, mode `0600`, from the variable, with `no_log` set on those tasks so the value is not printed even when a task fails. It writes the file only while the database does not exist yet, or when the file is missing or empty: a non-empty file of an existing database is kept as it is;
 - ran `gaia init` once, and only because the database did not exist yet;
 - installed the unit with `GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase`, which is a path and not a secret, `RestartPreventExitStatus=3`, so a wrong passphrase file stops the service instead of looping, and `TimeoutStopSec=10s`;
 - started the service and polled `gaia status` until it reported `unlocked`.
@@ -132,9 +136,9 @@ Gaia daemon status: unlocked
 
 ## 6. Run it again
 
-The play is safe to run again. It reports what it changed, skips the download because the installed binary already has the version you asked for, and skips `gaia init` because the database exists.
+The play is safe to run again. An unchanged second run reports no change for the configuration, the unit file or the backup script, because their templates carry nothing that differs between runs, and so it does not restart the daemon. It skips the download because the installed binary already has the version you asked for, and skips `gaia init` because the database exists. As in step 4, add `--ask-become-pass` to the command below if your `sudo` asks for a password.
 
-The passphrase file is protected by the role. It writes `/etc/gaia/passphrase` only before the database exists; on a later run it keeps the file, restores its owner and mode, and never replaces it. When `gaia_passphrase` in your variables differs from the file, the play prints a warning and does not change the file or restart the service for it, because the file is what unlocks the existing database. To change the passphrase of an existing database, run `gaia rotate-password` on the host, then write the new value to `/etc/gaia/passphrase` and to your variables file.
+The passphrase file is protected by the role. It never replaces a non-empty passphrase file once the database exists: on a later run it keeps the file and restores its owner and mode. An empty one is rewritten from `gaia_passphrase`, because an empty file cannot unlock anything, and a missing one with no `gaia_passphrase` stops the play with a message that names the file, before anything is changed. When `gaia_passphrase` in your variables differs from the file, the play prints a warning and does not change the file or restart the service for it, because the file is what unlocks the existing database. To change the passphrase of an existing database, run `gaia rotate-password` on the host, then write the new value to `/etc/gaia/passphrase` and to your variables file.
 
 Re-running is how you apply any other changed variable to every host. The second run must also end with `failed=0`, and the daemon must still be unlocked.
 
