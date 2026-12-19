@@ -1,0 +1,33 @@
+---
+# The database check, the first-run assert and the master passphrase file.
+# Imported by service.yml; split out so deploy/ansible/tests/passphrase.yml can
+# run exactly these tasks on a host without systemd.
+
+- name: Check if database is initialized
+  ansible.builtin.stat:
+    path: "{{ gaia_db_file }}"
+  register: gaia_db_stat
+
+- name: Require gaia_passphrase (Ansible Vault or -e @file) on first run, when the database does not exist yet
+  ansible.builtin.assert:
+    that:
+      - gaia_passphrase is defined
+      - gaia_passphrase | length > 0
+    fail_msg: >-
+      gaia_passphrase is required on the first run. Supply it from Ansible Vault
+      or an extra-vars file (-e @/secure/path/gaia-secrets.yml); never commit it.
+  when: not gaia_db_stat.stat.exists
+  no_log: true
+
+- name: Write the master passphrase file (owner-only)
+  ansible.builtin.copy:
+    content: "{{ gaia_passphrase }}"
+    dest: "{{ gaia_passphrase_file }}"
+    owner: "{{ gaia_user }}"
+    group: "{{ gaia_group }}"
+    mode: "0600"
+  when:
+    - gaia_passphrase is defined
+    - gaia_passphrase | length > 0
+  no_log: true
+  notify: restart gaia
