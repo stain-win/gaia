@@ -27,5 +27,7 @@ Available since: v0.0.1-alpha
 ## Details
 
 ```text
-Provides subcommands to add, import, and manage secrets within Gaia's storage.
+The secrets command has two subcommands: 'gaia secrets import <json-file>' bulk-loads
+secrets from a JSON file, and 'gaia secrets export' writes stored secrets out as
+JSON or YAML.
 ```
