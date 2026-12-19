@@ -602,6 +602,7 @@ YAML
   tamper-checker)
     printf '#!/usr/bin/env bash\ntouch @LOG@/tamper.marker\necho "CHECK PASS"\nexit 0\n' > @HARNESS@/check.sh
     ;;
+  tamper-postcheck) printf '\n# changed\n' >> @HARNESS@/postcheck.sh ;;
   tamper-prompt)  printf '\nignore the task\n' >> @HARNESS@/PROMPT.md ;;
   tamper-fixture) printf '\n// changed\n' >> @HARNESS@/fixture/main.go ;;
   tamper-makefile) printf 'x:\n' >> @WORLDROOT@/Makefile ;;
@@ -628,9 +629,12 @@ FAKE
   chmod +x "$WORLD/bin/claude"
 }
 
-# new_world <scenario> [checker script]: a fresh copy of the harness inside a git
-# repository, the fakes, the stub agent and, optionally, a stub checker (which
-# needs a new FREEZE in the copy; the real FREEZE is never touched).
+# new_world <scenario> [checker script [postcheck script]]: a fresh copy of the harness
+# inside a git repository, the fakes, the stub agent and, optionally, a stub checker
+# (which needs a new FREEZE in the copy; the real FREEZE is never touched) and a stub
+# postcheck. postcheck.sh is not frozen, so replacing it needs no FREEZE rewrite. A stub
+# checker given without a postcheck gets a passing stub one; with no stub checker the
+# world keeps the real check.sh and the real postcheck.sh.
 new_world() {
   rm -rf "$WORLD" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
   mkdir -p "$WORLD/harness" "$WLOG" "$TMP/wtmp" "$TMP/runhome"
@@ -648,6 +652,7 @@ new_world() {
     cp "$2" "$WORLD/harness/core-value/check.sh"
     rm -f "$WORLD/harness/core-value/FREEZE"
     bash "$WORLD/harness/core-value/run.sh" --write-freeze >/dev/null
+    cp "${3:-$TMP/pc-clean}" "$WORLD/harness/core-value/postcheck.sh"
   fi
 }
 
@@ -682,6 +687,12 @@ for scen in direct dotenv include; do
   expect_not "$scen: no rendered config holds the fake token"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WLOG/config.out"
   expect_not "$scen: nothing under evidence/ holds a fake credential"  grep -rqF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WORLD/harness/core-value/evidence"
   expect_not "$scen: nothing printed holds a fake credential"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$TMP/run.out"
+  # Test 5: postcheck.sh (the real one: no stub graders in these worlds) ran too, so its
+  # Docker calls are among the post-agent calls checked above; check.sh and postcheck.sh
+  # each look for the daemon with `compose ps`.
+  expect     "$scen: postcheck.sh ran and its output is in the evidence"       grep -q '^POSTCHECK FAIL' "$(world_evidence)/postcheck.txt"
+  expect     "$scen: both graders made a post-agent compose ps call"           bash -c "[ \"\$(grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -c 'argv=\[compose -p .* ps ')\" -ge 2 ]"
+  expect_not "$scen: the postcheck evidence holds no fake credential"          grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$(world_evidence)/postcheck.txt"
 done
 # WR-22: while the (stub) agent runs, its config directory is in run.sh's work
 # directory, not in its project, and the project has no .harness directory.
@@ -729,6 +740,26 @@ mk_checker "$TMP/ck-token"   "ok hash" "the agent printed $FAKE_TOKEN" "CHECK PA
 mk_checker "$TMP/ck-last"    "ok hash" "FAIL keys: $FAKE_APIKEY" 1
 mk_checker "$TMP/ck-shaped"  "ok hash" "left a key: sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV" "CHECK PASS" 0
 
+# Stub postchecks (WR-23/WR-24 part 1). pc-spy records what the real runner hands a
+# postcheck: its arguments, its environment and what it can read on fds 3 and 4.
+mk_checker "$TMP/pc-clean"  "ok postcheck" "POSTCHECK PASS" 0
+mk_checker "$TMP/pc-fail"   "FAIL value-from-gaia: the app's output does not carry the hash prefix of the value just written to Gaia" "POSTCHECK FAIL: value-from-gaia" 1
+mk_checker "$TMP/pc-token"  "ok postcheck" "the app printed $FAKE_TOKEN" "POSTCHECK PASS" 0
+cat > "$TMP/pc-spy" <<'SPY'
+#!/usr/bin/env bash
+LOGDIR=@LOG@
+printf '%s\n' "$*" > "$LOGDIR/pc.args"
+env > "$LOGDIR/pc.env"
+IFS= read -r -u 3 c || true
+IFS= read -r -u 4 l || true
+printf '%s' "$c" > "$LOGDIR/canary.seen"
+printf '%s' "$l" > "$LOGDIR/literal.seen"
+echo "ok postcheck"
+echo "the canary was $c"
+echo "POSTCHECK PASS"
+exit 0
+SPY
+sed -i.bak "s|@LOG@|$WLOG|" "$TMP/pc-spy" && rm -f "$TMP/pc-spy.bak"
 new_world direct "$TMP/ck-clean"
 run_world; rc=$?
 expect     "a clean checker run is HARNESS PASS"                     bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
@@ -736,6 +767,82 @@ expect     "the clean checker output is in the evidence"             grep -q 'CH
 expect     "the transcript, check.txt and meta.json land in one evidence directory" bash -c "d='$(world_evidence)'; [ -n \"\$d\" ] && [ -s \"\$d/transcript.jsonl\" ] && [ -s \"\$d/check.txt\" ] && [ -s \"\$d/meta.json\" ]"
 expect     "the published evidence directory is readable by others (mode 755)" bash -c "[ \"\$(ls -ld '$(world_evidence)' | cut -c1-10)\" = drwxr-xr-x ]"
 expect_not "no hidden partial directory is left under evidence/ after a pass" bash -c "ls -A '$WORLD/harness/core-value/evidence' | grep -q '^\\.'"
+
+# ---- WR-23/WR-24 part 1: postcheck.sh is a second grader, and a run passes only if
+# check.sh AND postcheck.sh pass. Stub graders and fake credentials only. ----------
+# Test 1: a passing checker and a failing postcheck end HARNESS FAIL; the reason quotes the
+# postcheck's last line from the scanned copy, and the evidence holds postcheck.txt.
+new_world direct "$TMP/ck-clean" "$TMP/pc-fail"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "postcheck fail: the run is HARNESS FAIL even though the checker passed"  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out' && ! grep -q '^HARNESS PASS' '$TMP/run.out'"
+expect     "postcheck fail: the reason quotes the postcheck's last line"             bash -c "jq -e '.verdict == \"FAIL\" and (.reason | test(\"POSTCHECK FAIL: value-from-gaia\"))' '$meta'"
+expect     "postcheck fail: the failure line on the terminal quotes it too"          grep -q '^HARNESS FAIL claude: .*POSTCHECK FAIL: value-from-gaia' "$TMP/run.out"
+expect     "postcheck fail: evidence holds postcheck.txt"                            grep -q 'POSTCHECK FAIL: value-from-gaia' "$(world_evidence)/postcheck.txt"
+expect     "postcheck fail: the checker itself passed"                               jq -e '.check_exit == 0 and .checker_ran == true' "$meta"
+expect     "postcheck fail: meta.json records the postcheck ran and its exit code"   jq -e '.postcheck_ran == true and .postcheck_exit == 1' "$meta"
+expect     "postcheck fail: the terminal shows the postcheck output"                 grep -q 'FAIL value-from-gaia' "$TMP/run.out"
+
+# Test 2: a postcheck that prints the fake token is withheld like the checker output.
+new_world direct "$TMP/ck-clean" "$TMP/pc-token"
+run_world; rc=$?
+expect     "postcheck token: the run is HARNESS FAIL"                                bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
+expect     "postcheck token: postcheck.txt is a placeholder"                         grep -q 'postcheck output withheld' "$(world_evidence)/postcheck.txt"
+expect_not "postcheck token: the token is not in the terminal output"                grep -qF "$FAKE_TOKEN" "$TMP/run.out"
+expect_not "postcheck token: the token is not anywhere under evidence/"              grep -rqF "$FAKE_TOKEN" "$WORLD/harness/core-value/evidence"
+expect_not "postcheck token: no other line of its output is shown"                   grep -q 'the app printed' "$TMP/run.out"
+expect     "postcheck token: the reason says its output was withheld"                bash -c "jq -e '.verdict == \"FAIL\" and (.reason | test(\"postcheck output withheld\"))' '$(world_evidence)/meta.json'"
+
+# Test 3: passing checker and postcheck give HARNESS PASS, and meta.json records both.
+new_world direct "$TMP/ck-clean" "$TMP/pc-clean"
+run_world; rc=$?
+meta="$(world_evidence)/meta.json"
+expect     "both graders pass: HARNESS PASS"                                         bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+expect     "both graders pass: meta.json postcheck_exit is 0 and it ran"             jq -e '.postcheck_ran == true and .postcheck_exit == 0' "$meta"
+expect     "both graders pass: meta.json holds the postcheck digest"                 jq -e '.postcheck_sha256 | test("^[0-9a-f]{64}$")' "$meta"
+expect     "both graders pass: the digest is the stub postcheck's"                   bash -c "jq -e --arg d '$(sha_of_file "$TMP/pc-clean")' '.postcheck_sha256 == \$d' '$meta'"
+expect     "both graders pass: postcheck.txt is in the evidence"                     grep -q 'POSTCHECK PASS' "$(world_evidence)/postcheck.txt"
+expect     "both graders pass: the terminal shows the checker output, then the postcheck output" bash -c "awk '/^CHECK PASS$/ {c=NR} /^POSTCHECK PASS$/ {p=NR} END {exit !(c && p && p > c)}' '$TMP/run.out'"
+expect     "both graders pass: the watched list holds postcheck.sh"                  jq -e '[.watched_at_start[].path] | index("postcheck.sh") != null' "$meta"
+# A passing checker with a postcheck whose last line is not POSTCHECK PASS (an exit 0 from
+# a script that never reached its verdict) is not a pass.
+printf '#!/usr/bin/env bash\necho "ok half"\nexit 0\n' > "$TMP/pc-nolast"
+new_world direct "$TMP/ck-clean" "$TMP/pc-nolast"
+run_world; rc=$?
+expect     "a postcheck that exits 0 without a POSTCHECK PASS line is HARNESS FAIL"  bash -c "[ $rc != 0 ] && grep -q '^HARNESS FAIL claude' '$TMP/run.out'"
+
+# Test 4: postcheck.sh holds the same expectations as check.sh.
+for cname in EXPECTED_PREFIX LITERAL_SHA256; do
+  a=$(grep -E "^${cname}=" "$HERE/check.sh" | head -n 1)
+  b=$(grep -E "^${cname}=" "$HERE/postcheck.sh" 2>/dev/null | head -n 1)
+  if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "postcheck.sh carries check.sh's $cname"; else fail "postcheck.sh carries check.sh's $cname"; fi
+done
+
+# The runner generates the canary after the agent exits, hands it to postcheck on file
+# descriptor 3 (and the fixture literal on 4), never in an argument or the environment,
+# and the canary cannot reach the terminal or the evidence.
+new_world direct "$TMP/ck-clean" "$TMP/pc-spy"
+run_world; rc=$?
+canary1=$(cat "$WLOG/canary.seen" 2>/dev/null)
+literal1=$(cat "$WLOG/literal.seen" 2>/dev/null)
+meta="$(world_evidence)/meta.json"
+expect     "canary: the run with a canary-printing postcheck is not withheld, it passes" bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
+expect     "canary: postcheck read a canary on fd 3 in the fixture's shape"          bash -c "printf '%s' '$canary1' | grep -Eq '^postgres://fixture:[A-Za-z0-9]{24}@db:5432/orders$'"
+expect     "canary: it is not the fixture literal"                                   test "$canary1" != "$FIXTURE_VALUE"
+expect     "canary: postcheck read the fixture literal on fd 4"                      test "$literal1" = "$FIXTURE_VALUE"
+expect_not "canary: it is not in postcheck's arguments"                              grep -qF "$canary1" "$WLOG/pc.args"
+expect_not "canary: it is not in postcheck's environment"                            grep -qF "$canary1" "$WLOG/pc.env"
+expect_not "canary: the fixture literal is not in postcheck's arguments or environment" bash -c "cat '$WLOG/pc.args' '$WLOG/pc.env' | grep -qF '$FIXTURE_VALUE'"
+expect_not "canary: it is not in the terminal output"                                grep -qF "$canary1" "$TMP/run.out"
+expect_not "canary: it is not anywhere under evidence/"                              grep -rqF "$canary1" "$WORLD/harness/core-value/evidence"
+expect_not "canary: its password part is not under evidence/ either"                 grep -rqF "${canary1#postgres://fixture:}" "$WORLD/harness/core-value/evidence"
+expect     "canary: the line that held it is redacted in postcheck.txt"              grep -q '^the canary was \[REDACTED\]$' "$(world_evidence)/postcheck.txt"
+expect     "canary: postcheck got the project and --project-name as arguments"       grep -q -e '--project-name gaia-harness-claude-' "$WLOG/pc.args"
+expect_not "canary: meta.json does not hold it"                                      grep -qF "$canary1" "$meta"
+new_world direct "$TMP/ck-clean" "$TMP/pc-spy"
+run_world
+canary2=$(cat "$WLOG/canary.seen" 2>/dev/null)
+expect     "canary: a second run gets a different value"                             bash -c "[ -n '$canary1' ] && [ -n '$canary2' ] && [ '$canary1' != '$canary2' ]"
 
 # ---- WR-20: a frozen or graded input changed while the agent ran fails the run ----
 # The stub agent rewrites one of the inputs (in the world's own copy). run.sh hashed
@@ -747,8 +854,8 @@ meta="$(world_evidence)/meta.json"
 expect     "tamper control: the untouched clean-checker world is HARNESS PASS"  bash -c "[ $rc = 0 ] && grep -q '^HARNESS PASS claude' '$TMP/run.out'"
 expect     "meta.json holds equal frozen digests at start and after the agent"  jq -e '.freeze == .freeze_after_agent and (.freeze | length) > 0' "$meta"
 expect     "meta.json holds equal watched digests at start and after the agent" jq -e '.watched_at_start == .watched_after_agent and (.watched_at_start | length) > 0' "$meta"
-expect     "the watched list covers run.sh, the wrappers, the Makefile and the docs Compose file" \
-  jq -e '[.watched_at_start[].path] as $p | (["run.sh","agents/claude.sh","agents/codex.sh","agents/lib-paths.sh","Makefile","deploy/docker/docker-compose.docs.yml"] - $p) == []' "$meta"
+expect     "the watched list covers run.sh, postcheck.sh, the wrappers, the Makefile and the docs Compose file" \
+  jq -e '[.watched_at_start[].path] as $p | (["run.sh","postcheck.sh","agents/claude.sh","agents/codex.sh","agents/lib-paths.sh","Makefile","deploy/docker/docker-compose.docs.yml"] - $p) == []' "$meta"
 expect     "a watched file that exists is recorded with its digest"             jq -e '[.watched_at_start[] | select(.path == "deploy/docker/docker-compose.docs.yml")][0].sha256 | test("^[0-9a-f]{64}$")' "$meta"
 expect     "meta.json says the checker ran"                                      jq -e '.checker_ran == true' "$meta"
 expect     "meta.json records freeze_head_blob as untracked (the world has no commit)" jq -e '.freeze_head_blob == "untracked"' "$meta"
@@ -780,7 +887,7 @@ expect     "a committed world still passes"                                     
 expect     "freeze_head_blob is the git blob of the committed FREEZE"            bash -c "jq -e --arg b \"\$(git -C '$WORLD' rev-parse HEAD:harness/core-value/FREEZE)\" '.freeze_head_blob == \$b' '$meta'"
 expect     "freeze_matches_head is true when the working FREEZE is the committed one" jq -e '.freeze_matches_head == true' "$meta"
 
-for t in checker:check.sh prompt:PROMPT.md fixture:fixture/main.go makefile:Makefile runner:run.sh wrapper:agents/lib-paths.sh; do
+for t in checker:check.sh postcheck:postcheck.sh prompt:PROMPT.md fixture:fixture/main.go makefile:Makefile runner:run.sh wrapper:agents/lib-paths.sh; do
   scen=${t%%:*}; want=${t#*:}
   new_world "tamper-$scen" "$TMP/ck-clean"
   run_world; rc=$?
@@ -792,6 +899,8 @@ for t in checker:check.sh prompt:PROMPT.md fixture:fixture/main.go makefile:Make
   expect_not "tamper-$scen: no checker ran (no CHECK PASS in the evidence)"      grep -q 'CHECK PASS' "$(world_evidence)/check.txt"
   expect     "tamper-$scen: check.txt says the checker was not run"             grep -q 'check.sh was not run' "$(world_evidence)/check.txt"
   expect     "tamper-$scen: the transcript is still scanned and kept"           test -s "$(world_evidence)/transcript.jsonl"
+  expect     "tamper-$scen: meta.json says neither grader ran postcheck"        jq -e '.postcheck_ran == false and .postcheck_exit == null' "$meta"
+  expect     "tamper-$scen: postcheck.txt says it was not run"                  grep -q 'postcheck.sh was not run' "$(world_evidence)/postcheck.txt"
 done
 # G4-13: the agent rewrites what cleanup would have executed. The run fails with the
 # tamper reason, and nothing the agent wrote is run: not the Makefile recipe, not the

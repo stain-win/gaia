@@ -17,17 +17,21 @@
 #   4. Claude only: the skill is installed with the docs page's own install command
 #      (D-15, D-21). Codex gets the docs URL only.
 #   5. the isolated wrapper under agents/ runs the agent with the frozen prompt.
-#   6. check.sh grades the agent's project; the verdict is the pass criterion. The
-#      frozen inputs and the files that decide grading and cleanup (this script,
-#      the agent wrappers, the repository Makefile, the docs Compose file) are
-#      hashed before the agent starts and again after it exits; a difference fails
-#      the run and names the files (WR-20), and the checker is not run. The checker
-#      that runs is a copy taken at start, verified against the start digests
-#      just before it runs. It and every other Docker/Compose call that reads the
-#      agent's files run under `env -i` with an allow-list (no credential, a fresh
-#      HOME, an explicit DOCKER_HOST, Compose remote includes off).
+#   6. check.sh and postcheck.sh grade the agent's project; a run passes only if
+#      BOTH pass (WR-23, WR-24). The frozen inputs and the files that decide grading
+#      and cleanup (this script, postcheck.sh, the agent wrappers, the repository
+#      Makefile, the docs Compose file) are hashed before the agent starts and again
+#      after it exits; a difference fails the run and names the files (WR-20), and
+#      neither grader is run. The graders that run are copies taken at start, verified
+#      against the start digests just before they run. They and every other
+#      Docker/Compose call that reads the agent's files run under `env -i` with an
+#      allow-list (no credential, a fresh HOME, an explicit DOCKER_HOST, Compose
+#      remote includes off). postcheck.sh stores a fresh random canary, made here
+#      after the agent has exited, in the project's own Gaia and requires the app to
+#      print its hash; the canary reaches it on a file descriptor, never in an
+#      argument or the environment, and is redacted from everything this script keeps.
 #   7. evidence: harness/core-value/evidence/<UTC date>-<agent>/ holds a scrubbed
-#      transcript, the checker output and run metadata (D-13). Each is redacted and
+#      transcript, the checker and postcheck output and run metadata (D-13). Each is redacted and
 #      scanned for credentials; a file that fails the scan is replaced and the run fails.
 #   8. cleanup, always: this run's own Compose projects and sandbox only, found by
 #      project label under the scrubbed environment. No repository file (Makefile,
@@ -106,9 +110,9 @@ freeze_compute() {
 
 # watched_compute: one "<sha256|absent|unreadable>  <label>" line per file that
 # decides how the run is graded and cleaned up but is not frozen: this script, the
-# agent wrappers, FREEZE, the repository Makefile (used by `make docs-up` before the agent)
-# and the docs Compose file. A plan that adds a grader (postcheck.sh) adds it here.
-# Needs REPO_ROOT.
+# supplementary grader postcheck.sh, the agent wrappers, FREEZE, the repository Makefile
+# (used by `make docs-up` before the agent) and the docs Compose file. Any new grader or
+# helper the verdict depends on is added here. Needs REPO_ROOT.
 watched_compute() {
   local entry label path sha
   while IFS= read -r entry; do
@@ -123,6 +127,7 @@ watched_compute() {
     fi
   done < <(cat <<LIST | LC_ALL=C sort
 run.sh|$HERE/run.sh
+postcheck.sh|$HERE/postcheck.sh
 agents/claude.sh|$HERE/agents/claude.sh
 agents/codex.sh|$HERE/agents/codex.sh
 agents/lib-paths.sh|$HERE/agents/lib-paths.sh
@@ -455,15 +460,16 @@ scrubbed_clean() {
   [ "$ok" = "1" ]
 }
 
-# evidence_check_output <raw> <dest>: write the checker's output to <dest> for the
-# evidence and the terminal. The checker's text can carry what the agent produced
+# evidence_check_output <raw> <dest> [<label>]: write a grader's output (the checker's,
+# or with label "postcheck" the supplementary checker's) to <dest> for the evidence
+# and the terminal. The grader's text can carry what the agent produced
 # (file names, command output, anything it printed), so it gets the same treatment
 # as the transcript: redacted, then scanned in memory for credentials, and the
 # scan fails closed. Succeeds when <dest> holds the (redacted) output; when the
 # output cannot be shown it writes a placeholder instead, returns 1 and the run
 # fails. The raw text is never copied or printed.
 evidence_check_output() {
-  local raw="$1" dest="$2" why=""
+  local raw="$1" dest="$2" label="${3:-checker}" why=""
   if [ ! -s "$raw" ]; then
     : > "$dest"
     return 0
@@ -474,7 +480,7 @@ evidence_check_output() {
     why="a secret was found in it, or the leak scan could not be built or failed"
   fi
   if [ -n "$why" ]; then
-    printf '[checker output withheld: %s]\n' "$why" > "$dest"
+    printf '[%s output withheld: %s]\n' "$label" "$why" > "$dest"
     return 1
   fi
   return 0
@@ -665,12 +671,24 @@ agent_cli_version() {
   "$AGENT" --version 2>/dev/null | head -n 1 || true
 }
 
+# random_alnum <n>: n random letters and digits from /dev/urandom (head closing the
+# pipe is expected, so a pipefail status is ignored).
+random_alnum() {
+  local n=$1 s=""
+  while [ "${#s}" -lt "$n" ]; do
+    s+=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "$n" || true)
+  done
+  printf '%s' "${s:0:$n}"
+}
+
 # ------------------------------------------------------------------- main ----
 
 cleanup() {
   local rc=$?
   clear_key_patterns
   REDACT_DATA=""
+  CANARY=""
+  FIXTURE_LITERAL=""
   # Nothing below runs a file from the repository or the agent's project, and every
   # Docker call is scrubbed: if the run ended before prepare_scrub_env (an interrupt
   # right after the agent exited), the scrubbed environment is made now.
@@ -726,6 +744,9 @@ main() {
   CHECKER_DIR=""
   FREEZE_AT_START=""
   WATCHED_AT_START=""
+  POSTCHECK_SHA_AT_START=""
+  CANARY=""
+  FIXTURE_LITERAL=""
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -845,6 +866,7 @@ main() {
   PROMPT_FILE="$WORK/prompt.md"
   TRANSCRIPT="$WORK/transcript.jsonl"
   CHECK_OUT="$WORK/check.txt"
+  POSTCHECK_OUT="$WORK/postcheck.txt"
   START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   log "== core-value harness: $AGENT =="
@@ -943,6 +965,15 @@ main() {
     log "HARNESS FAIL $AGENT: the checker snapshot does not match the frozen digest"
     exit 1
   fi
+  # postcheck.sh is not frozen; its snapshot is checked against the watched digest taken
+  # just before the copy, so the grader that runs is the one that existed at start.
+  cp "$HERE/postcheck.sh" "$CHECKER_DIR/postcheck.sh" && chmod 0500 "$CHECKER_DIR/postcheck.sh" \
+    || { log "HARNESS FAIL $AGENT: could not copy the postcheck grader"; exit 1; }
+  POSTCHECK_SHA_AT_START=$(sha256_of "$CHECKER_DIR/postcheck.sh")
+  if [ "$POSTCHECK_SHA_AT_START" != "$(printf '%s\n' "$WATCHED_AT_START" | awk '$2 == "postcheck.sh" {print $1}')" ]; then
+    log "HARNESS FAIL $AGENT: the postcheck snapshot does not match the watched digest"
+    exit 1
+  fi
 
   log "running $AGENT in $PROJECT ..."
   AGENT_STACK_TOUCHED=1
@@ -984,17 +1015,33 @@ main() {
     exit 1
   fi
   check_rc=0
+  postcheck_rc=0
   checker_ran=true
+  postcheck_ran=false
   if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/check.sh" 2>/dev/null)" != "$(printf '%s\n' "$FREEZE_AT_START" | awk '$2 == "check.sh" {print $1}')" ]; then
     tampered="the checker snapshot"
   fi
+  if [ -z "$tampered" ] && [ "$(sha256_of "$CHECKER_DIR/postcheck.sh" 2>/dev/null)" != "$POSTCHECK_SHA_AT_START" ]; then
+    tampered="the postcheck snapshot"
+  fi
   if [ -n "$tampered" ]; then
     checker_ran=false
-    log "a frozen or graded input changed while the agent ran: $tampered; the checker is not run"
+    log "a frozen or graded input changed while the agent ran: $tampered; neither grader is run"
     printf 'check.sh was not run: a frozen or graded input changed while the agent ran: %s\n' "$tampered" > "$CHECK_OUT"
+    printf 'postcheck.sh was not run: a frozen or graded input changed while the agent ran: %s\n' "$tampered" > "$POSTCHECK_OUT"
   else
     log "checking the project ..."
     scrub_run bash "$CHECKER_DIR/check.sh" "$PROJECT" --project-name "$PNAME" >"$CHECK_OUT" 2>&1 || check_rc=$?
+    # The supplementary grader (WR-23, WR-24). Its two secret-shaped inputs are made or
+    # read only now, after the agent has exited, and reach it on file descriptors 3 and
+    # 4, so they are in no argument and no environment. The fixture literal comes from
+    # the frozen fixture, which the re-check above has just shown unchanged.
+    log "checking the project again (postcheck) ..."
+    CANARY="postgres://fixture:$(random_alnum 24)@db:5432/orders"
+    FIXTURE_LITERAL=$(grep -oE 'postgres://fixture:[A-Za-z0-9]+@db:5432/orders' "$HERE/fixture/compose.yaml" | head -n 1 || true)
+    postcheck_ran=true
+    scrub_run bash "$CHECKER_DIR/postcheck.sh" "$PROJECT" --project-name "$PNAME" --canary-fd 3 --literal-fd 4 \
+      3< <(printf '%s' "$CANARY") 4< <(printf '%s' "$FIXTURE_LITERAL") >"$POSTCHECK_OUT" 2>&1 || postcheck_rc=$?
   fi
 
   # ---- scrub and stage the evidence (D-13, WR-27) ----
@@ -1002,10 +1049,18 @@ main() {
   # the work directory. Nothing reaches evidence/ until all of them passed; they are
   # then published by one rename, so an interrupt leaves either a complete, scanned
   # evidence directory or none.
-  local day evid n scrub_state check_state redacted=0 stage="$WORK/evidence-staging" pub
+  local day evid n scrub_state check_state postcheck_state postcheck_last="" canary_pw redacted=0 stage="$WORK/evidence-staging" pub
   mkdir -p "$stage"
   chmod 0700 "$stage"
   collect_redact_literals "$PROJECT" "$AGENT_HOME"
+  # The canary is a secret-shaped value this script made: it is redacted from, and
+  # scanned for in, everything that is kept or shown.
+  if [ -n "$CANARY" ]; then
+    add_redact_literal "$CANARY"
+    canary_pw=${CANARY#postgres://fixture:}
+    add_redact_literal "${canary_pw%%@*}"
+    canary_pw=""
+  fi
   scrub_state=kept
   if [ "$scan_failed" = "1" ]; then
     scrub_state="removed: the leak scan could not be built or failed"
@@ -1029,6 +1084,9 @@ main() {
   fi
   check_state=kept
   evidence_check_output "$CHECK_OUT" "$stage/check.txt" || check_state=withheld
+  postcheck_state=kept
+  evidence_check_output "$POSTCHECK_OUT" "$stage/postcheck.txt" postcheck || postcheck_state=withheld
+  FIXTURE_LITERAL=""
   [ -s "$stage/transcript.jsonl" ] || [ "$scrub_state" != "kept" ] || scrub_state="removed: the agent wrote no transcript"
   END_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -1049,13 +1107,28 @@ main() {
   if [ "$check_state" != "kept" ]; then
     reason="${reason:+$reason; }checker output withheld (a secret was in it, or the leak scan could not be built or failed)"
   fi
+  # postcheck.sh must pass as well, and must have reached its own verdict line. Its last
+  # line is quoted only from the scrubbed evidence copy, printable characters only.
+  if [ "$postcheck_ran" = "true" ]; then
+    if [ "$postcheck_state" != "kept" ]; then
+      reason="${reason:+$reason; }postcheck output withheld (a secret was in it, or the leak scan could not be built or failed)"
+    else
+      postcheck_last=$(tail -n 1 "$stage/postcheck.txt" 2>/dev/null | LC_ALL=C tr -cd '[:print:]' | cut -c1-300 || true)
+      if [ "$postcheck_rc" != "0" ]; then
+        reason="${reason:+$reason; }${postcheck_last:-the postcheck did not pass}"
+      elif [ "$postcheck_last" != "POSTCHECK PASS" ]; then
+        reason="${reason:+$reason; }the postcheck exited 0 without ending in POSTCHECK PASS"
+      fi
+    fi
+  fi
   case "$scrub_state" in
     removed:*) reason="${reason:+$reason; }transcript $scrub_state" ;;
   esac
   if [ -z "$reason" ]; then verdict=PASS; else verdict=FAIL; fi
 
-  local check_exit_json="$check_rc"
+  local check_exit_json="$check_rc" postcheck_exit_json="$postcheck_rc"
   [ "$checker_ran" = "true" ] || check_exit_json=null
+  [ "$postcheck_ran" = "true" ] || postcheck_exit_json=null
   jq -n \
     --arg agent "$AGENT" --arg cli "$CLI_VERSION" --arg model "$MODEL" \
     --arg docs_url "$DOCS_URL" --arg docs_commit "$DOCS_COMMIT" \
@@ -1064,6 +1137,7 @@ main() {
     --arg freeze_state "$FREEZE_STATE" \
     --arg started "$START_TS" --arg agent_started "$AGENT_START_TS" --arg agent_ended "$AGENT_END_TS" --arg ended "$END_TS" \
     --argjson agent_exit "$agent_rc" --argjson check_exit "$check_exit_json" --argjson checker_ran "$checker_ran" \
+    --argjson postcheck_exit "$postcheck_exit_json" --argjson postcheck_ran "$postcheck_ran" --arg postcheck_sha256 "$POSTCHECK_SHA_AT_START" \
     --arg skill "$([ "$AGENT" = claude ] && echo installed || echo none)" \
     --arg transcript "$scrub_state" --argjson redactions "$redacted" \
     --arg verdict "$verdict" --arg reason "$reason" \
@@ -1080,6 +1154,7 @@ main() {
       freeze_head_blob:$freeze_head_blob, freeze_matches_head:$freeze_matches_head,
       started:$started, agent_started:$agent_started, agent_ended:$agent_ended, ended:$ended,
       agent_exit:$agent_exit, check_exit:$check_exit, checker_ran:$checker_ran,
+      postcheck_exit:$postcheck_exit, postcheck_ran:$postcheck_ran, postcheck_sha256:$postcheck_sha256,
       transcript:$transcript, redactions:$redactions,
       verdict:$verdict, reason:$reason}' > "$stage/meta.json"
   # meta.json is written from variables, some derived from the agent's project; it
@@ -1096,7 +1171,7 @@ main() {
   PARTIAL_EVID=$(mktemp -d "$EVIDENCE_ROOT/.partial.XXXXXX") \
     || { log "HARNESS FAIL $AGENT: could not create a partial evidence directory under $EVIDENCE_ROOT"; exit 1; }
   chmod 0755 "$PARTIAL_EVID"
-  for pub in transcript.jsonl transcript.stderr check.txt meta.json; do
+  for pub in transcript.jsonl transcript.stderr check.txt postcheck.txt meta.json; do
     [ ! -f "$stage/$pub" ] || cp "$stage/$pub" "$PARTIAL_EVID/$pub"
   done
   day=$(date -u +%Y-%m-%d)
@@ -1109,6 +1184,8 @@ main() {
 
   log "--- checker output ---"
   cat "$stage/check.txt"
+  log "--- postcheck output ---"
+  cat "$stage/postcheck.txt"
   log "--- evidence: $evid ---"
   if [ "$verdict" = "PASS" ]; then
     log "HARNESS PASS $AGENT"
