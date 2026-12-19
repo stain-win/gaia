@@ -29,7 +29,7 @@ Step-by-step guide: `/deployment/ansible` on the Gaia docs site.
    `0600` on every run. It recreates a missing file, and rewrites an empty one
    (which cannot unlock anything), from `gaia_passphrase`; if the file is
    missing or empty and `gaia_passphrase` is not supplied, the play stops at
-   once and names the file. When `gaia_passphrase` differs from a non-empty file
+   this step and names the file; steps 1 to 5 have already run by then. When `gaia_passphrase` differs from a non-empty file
    (other than by a trailing newline, which the daemon ignores), the play prints
    a warning (no value in it) and leaves the file and the service alone. It
    refuses to run when the path is a symlink or not a regular file. To change
@@ -326,7 +326,8 @@ openssl rand -hex 32
 
 Either the database does not exist yet, so the first run needs the passphrase,
 or the database exists and `/etc/gaia/passphrase` is missing or empty, so the
-play needs `gaia_passphrase` to recreate it (the message names the file and the
-play changes nothing before it stops). Pass the Vault file with
+play needs `gaia_passphrase` to recreate it (the message names the file; the
+play stops at the passphrase step, after the install, configuration and
+certificate steps have already run, so a re-run starts from that state). Pass the Vault file with
 `--ask-vault-pass` or `-e @/secure/path/gaia-secrets.yml`, or restore the file
 from your backup.

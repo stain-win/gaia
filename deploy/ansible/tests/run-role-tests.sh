@@ -266,6 +266,8 @@ expect_no_usable_passphrase() {
     fail "$case_id" "the failure message does not name the passphrase file"
   elif ! grep -qF 'gaia_passphrase' <<<"$OUT"; then
     fail "$case_id" "the failure message does not mention gaia_passphrase"
+  elif grep -qiF -e 'nothing was changed' -e 'before anything is changed' <<<"$OUT"; then
+    fail "$case_id" "the message says nothing was changed, which is false in a real play (install, configuration and certificates have run)"
   elif grep -qF -e "$pf_a" -e "$pf_b" <<<"$OUT"; then
     fail "$case_id" "the output carries a passphrase"
   elif [ -f "$DIR/restart-marker" ]; then
@@ -277,7 +279,8 @@ expect_no_usable_passphrase() {
 }
 
 # P6 database exists, no passphrase file, gaia_passphrase unset: the play stops
-# early and creates nothing (GO-04).
+# at the passphrase tasks and creates nothing (GO-04). Earlier steps of a real play
+# have run by then (RO-04); these tests run only passphrase.yml.
 new_dir p6
 : >"$DIR/gaia.db"
 write_vars
@@ -313,7 +316,7 @@ else
 fi
 
 # P8 database exists, zero-length passphrase file, gaia_passphrase unset: the
-# play stops early and leaves the file as it was (GO-04).
+# play stops at the passphrase tasks and leaves the file as it was (GO-04).
 new_dir p8
 : >"$DIR/gaia.db"
 : >"$DIR/passphrase"

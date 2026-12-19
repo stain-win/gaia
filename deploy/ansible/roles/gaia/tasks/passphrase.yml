@@ -9,8 +9,10 @@
 #   - no database yet:  the file is written from gaia_passphrase;
 #   - database exists, file missing or zero-length:  the file is recreated from
 #     gaia_passphrase (a zero-length file cannot unlock anything); without
-#     gaia_passphrase the play stops here, naming the file, instead of timing
-#     out later in the service poll;
+#     gaia_passphrase the play stops at this task, naming the file, instead of
+#     timing out later in the service poll. This file is imported by service.yml,
+#     so the install, configuration and certificate steps have already run by
+#     then, and the host is left in that state;
 #   - database exists, file non-empty:  the file is kept; owner and mode are
 #     enforced; a different gaia_passphrase only produces a warning.
 # Changing the passphrase of an existing database is `gaia rotate-password`,
@@ -75,7 +77,8 @@
       not supplied. The daemon cannot unlock the existing database without that
       file. Restore the file from your backup, or supply gaia_passphrase (from
       Ansible Vault or -e @/secure/path/gaia-secrets.yml) so the play can
-      recreate it, then run the play again. Nothing was changed.
+      recreate it, then run the play again. The play stops at this step: the
+      earlier steps (install, configuration and certificates) have already run.
   when:
     - gaia_db_stat.stat.exists
     - (not gaia_passphrase_stat.stat.exists) or ((gaia_passphrase_stat.stat.size | default(0)) == 0)
