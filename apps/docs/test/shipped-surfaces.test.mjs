@@ -5,8 +5,10 @@
 // Surfaces: the runnable blocks of every guide spec source (found through
 // loadSpecs and runnableBlocks, never a second list of pages), the committed
 // skill, the reference Compose file, the systemd unit and the Ansible unit
-// template. The shell-level mirror of this check for the CLI's own hints is
-// apps/gaia/cmd/hints_test.go.
+// template. The command-existence check also reads every page under
+// apps/docs/content (fenced blocks and inline code spans), the deploy READMEs and
+// the three client-library READMEs (WR-09). The shell-level mirror of this check
+// for the CLI's own hints is apps/gaia/cmd/hints_test.go.
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -28,6 +30,9 @@ const BINARY = String.raw`(?:\./gaia|/usr/local/bin/gaia|gaia|\{\{\s*gaia_binary
 const INVOCATION = new RegExp(String.raw`(?<![A-Za-z0-9_./-])${BINARY}(?=[ \t])`, 'g')
 const ADMIN_INVOCATION = /(?<![A-Za-z0-9_./-])docker compose run(?:[ \t]+-{1,2}[A-Za-z][\w-]*(?:=\S+)?)*[ \t]+admin(?=[ \t])/g
 const WORD = /^[a-z][a-z0-9-]*$/
+// Floors for the real-tree check, a little below the measured values.
+const FLOOR_FILES = 55
+const FLOOR_COMMANDS = 250
 
 /**
  * The command words after each invocation of `gaia` in `text`: for
@@ -88,7 +93,8 @@ export function unresolved(words, known) {
 // hintAllowlist in apps/gaia/cmd/hints_test.go.
 const PROSE = new Map([
   ['gaia binary at', 'the Compose file and guide say where "the Linux gaia binary at bin/gaia" goes'],
-  ['gaia binary and nothing else', 'a guide comment that says the build context holds "the gaia binary and nothing else"']
+  ['gaia binary and nothing else', 'a guide comment that says the build context holds "the gaia binary and nothing else"'],
+  ['gaia subcommand fits your situation', 'the generated root help says "Which gaia subcommand fits your situation"; the reference index page carries it (mirrors hintAllowlist in apps/gaia/cmd/hints_test.go)']
 ])
 
 const FORBIDDEN = [
@@ -139,6 +145,54 @@ test('unresolved accepts real commands and rejects stale ones, including an unkn
   }
 })
 
+// --- fenced blocks and inline spans ----------------------------------------------
+
+/**
+ * Splits markdown into the text of its fenced code blocks and the text of its
+ * inline code spans (one per span). A fence opens with three or more backticks
+ * or tildes and closes with the same character at least as long.
+ *
+ * @param {string} markdown
+ * @returns {{ fenced: string, spans: string[] }}
+ */
+export function splitCode(markdown) {
+  const fenced = []
+  const prose = []
+  let open = null
+  for (const line of markdown.split('\n')) {
+    if (open) {
+      const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
+      if (close && close[1][0] === open.char && close[1].length >= open.len) open = null
+      else fenced.push(line)
+      continue
+    }
+    const start = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+    if (start) {
+      open = { char: start[1][0], len: start[1].length }
+      continue
+    }
+    prose.push(line)
+  }
+  const spans = [...prose.join('\n').matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)].map((m) => m[1])
+  return { fenced: fenced.join('\n'), spans }
+}
+
+/**
+ * The command words a span names. Besides the invocations gaiaCommands finds in
+ * it, a span whose first word is a top-level command (`policy list`, the WR-09
+ * prose shape: the product name is left out) is read as if `gaia` preceded it.
+ *
+ * @param {string} span
+ * @param {Set<string>} known
+ * @returns {string[][]}
+ */
+export function spanCommands(span, known) {
+  const found = gaiaCommands(span)
+  const first = span.trim().split(/\s+/)[0]
+  if (first && !first.includes(' ') && WORD.test(first) && known.has(first)) found.push(...gaiaCommands(`gaia ${span.trim()}`))
+  return found
+}
+
 // --- the shipped surfaces ------------------------------------------------------
 
 async function cliCommands() {
@@ -172,6 +226,77 @@ async function surfaces() {
   return out
 }
 
+async function walk(dir, keep) {
+  const out = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...(await walk(full, keep)))
+    else if (keep(entry.name)) out.push(full)
+  }
+  return out.sort()
+}
+
+// The surfaces of the command-existence check only: every docs page, the deploy
+// READMEs and the library READMEs. Separate from surfaces() on purpose: the
+// generated reference documents --unsafe and `gaia dev`, so this set must not
+// feed the forbidden-pattern test. The repository root README.md is out of scope
+// (its reduction is Phase 5 work).
+async function commandSurfaces() {
+  const files = [
+    ...(await walk(path.join(appDir, 'content'), (n) => n.endsWith('.md') || n.endsWith('.mdx'))),
+    ...(await walk(path.join(repoRoot, 'deploy'), (n) => n === 'README.md')),
+    ...['go', 'js', 'rust'].map((lib) => path.join(repoRoot, 'libs', lib, 'README.md'))
+  ]
+  const out = []
+  for (const file of files) {
+    out.push({ name: path.relative(repoRoot, file), ...splitCode(await readFile(file, 'utf8')) })
+  }
+  return out
+}
+
+/** Problems found in `docs` (commandSurfaces() output) against `known`; `seen` counts the commands resolved. */
+export function checkCommands(docs, known) {
+  const problems = []
+  let seen = 0
+  const check = (name, words, where) => {
+    if (PROSE.has(`gaia ${words.join(' ')}`)) return
+    seen++
+    const why = unresolved(words, known)
+    if (why) problems.push(`${name}: \`gaia ${words.join(' ')}\` is not a command (${why}) in ${where}`)
+  }
+  for (const { name, fenced, spans } of docs) {
+    for (const words of gaiaCommands(fenced)) check(name, words, 'a fenced block')
+    for (const span of spans) for (const words of spanCommands(span, known)) check(name, words, 'an inline code span')
+  }
+  return { problems, seen }
+}
+
+test('the old README admin block yields two problems and one resolved command', async () => {
+  const known = await cliCommands()
+  const old = 'docker compose run --rm admin status\ndocker compose run --rm admin clients list\ndocker compose run --rm admin secrets list\n'
+  const { problems, seen } = checkCommands([{ name: 'fixture.md', ...splitCode('```sh\n' + old + '```\n') }], known)
+  assert.equal(seen, 3)
+  assert.equal(problems.length, 2, problems.join('\n'))
+  assert.match(problems[0], /fixture\.md.*clients list.*unknown subcommand "list"/)
+  assert.match(problems[1], /fixture\.md.*secrets list.*unknown subcommand "list"/)
+})
+
+test('an inline span that names a group and an unknown subcommand is reported, real ones are not', async () => {
+  const known = await cliCommands()
+  const doc = (md) => checkCommands([{ name: 'fixture.md', ...splitCode(md) }], known)
+  assert.equal(doc('Run `clients list` to see them.').problems.length, 1)
+  assert.equal(doc('Run `gaia secrets list` to see them.').problems.length, 1)
+  assert.equal(doc('for example `status`, `policy list` or `clients register`.').problems.length, 0)
+  assert.equal(doc('edit `config.yaml`, then `secrets` and `/etc/gaia`').problems.length, 0)
+  // a span that is only a real top-level word is accepted and counted
+  assert.deepEqual(doc('`status`'), { problems: [], seen: 1 })
+})
+
+test('splitCode separates fenced blocks from inline spans', () => {
+  const md = 'Use `a b` here.\n\n```sh\ngaia status\n```\n\n~~~\nraw `x`\n~~~\nAnd `c`.\n'
+  assert.deepEqual(splitCode(md), { fenced: 'gaia status\nraw `x`', spans: ['a b', 'c'] })
+})
+
 test('every gaia command a shipped surface names is a page of the generated CLI reference', async () => {
   const known = await cliCommands()
   assert.ok(known.has('clients register') && known.has('doctor'), `the CLI reference has its pages: ${[...known].join(', ')}`)
@@ -194,6 +319,18 @@ test('every gaia command a shipped surface names is a page of the generated CLI 
     const surface = all.find((s) => s.name.endsWith(name))
     assert.ok(surface && gaiaCommands(surface.text).length > 0, `${name} names a command`)
   }
+})
+
+test('every command in every docs page, deploy README and library README is a page of the generated CLI reference', async () => {
+  const known = await cliCommands()
+  const docs = await commandSurfaces()
+  assert.ok(docs.length >= FLOOR_FILES, `read only ${docs.length} files: the walk is broken`)
+  for (const must of ['deploy/docker/README.md', 'deploy/ansible/README.md', 'libs/go/README.md', 'libs/js/README.md', 'libs/rust/README.md', 'apps/docs/content/deployment/docker-compose.md']) {
+    assert.ok(docs.some((d) => d.name === must), `${must} is read`)
+  }
+  const { problems, seen } = checkCommands(docs, known)
+  assert.ok(seen >= FLOOR_COMMANDS, `only ${seen} commands found: the scan is not reading the pages`)
+  assert.deepEqual(problems, [])
 })
 
 test('no shipped surface shows --unsafe, gaia dev or an inline passphrase', async () => {
