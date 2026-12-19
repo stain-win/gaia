@@ -19,6 +19,7 @@ Available since: v0.0.1-alpha
 | --- | --- | --- |
 | `--ca-name` | `Gaia Root CA` | The Common Name for the Root CA |
 | `--client-name` | `gaia_client` | The Common Name for the CLI client certificate |
+| `--force` | `false` | Replace an existing CA; every certificate issued from the old CA stops working |
 | `--server-name` | `localhost` | The Common Name for the server certificate |
 
 ## Inherited flags

@@ -18,6 +18,7 @@ Available since: v0.0.1-alpha
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--ca-name` | `Gaia Root CA` | The Common Name for the Root CA |
+| `--force` | `false` | Replace an existing CA; every certificate issued from the old CA stops working |
 
 ## Inherited flags
 

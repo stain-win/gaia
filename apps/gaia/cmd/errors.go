@@ -18,6 +18,7 @@ const (
 	ErrCodeCertNotFound    = "CERT_NOT_FOUND"
 	ErrCodeCertGenerate    = "CERT_GENERATE"
 	ErrCodeCertExpired     = "CERT_EXPIRED"
+	ErrCodeCAExists        = "CA_EXISTS"
 	ErrCodeCertInvalid     = "CERT_INVALID"
 	ErrCodeDaemonConnect   = "DAEMON_CONNECT"
 	ErrCodeDaemonOffline   = "DAEMON_OFFLINE"
