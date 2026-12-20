@@ -154,7 +154,9 @@ guide-binary: export GAIA_BUILD_DATE := guide
 guide-binary:
 	@$(CHECK_BUILD_VERSION)
 	@mkdir -p $(GO_BIN_DIR)/guide
-	cd $(APP_DIR) && go build -ldflags="-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION'" -o ../../$(GO_BIN_DIR)/guide/$(GAIA_BIN_NAME)-$(GUIDE_GOOS)-$(GUIDE_GOARCH) ./main.go
+	@# CGO_ENABLED=0 as in .goreleaser.yaml: a native Linux build would otherwise link
+	@# against glibc and fail to start (exit 127) in the guides' Alpine image.
+	cd $(APP_DIR) && CGO_ENABLED=0 go build -ldflags="-X '$(VERSION_PKG).version=$$GAIA_BUILD_VERSION'" -o ../../$(GO_BIN_DIR)/guide/$(GAIA_BIN_NAME)-$(GUIDE_GOOS)-$(GUIDE_GOARCH) ./main.go
 
 # Build the JavaScript/TypeScript client library
 build-js-client: protoc-client-js
