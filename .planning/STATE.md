@@ -5,10 +5,10 @@ current_phase: 03
 current_phase_name: Hero Deployment & Core-Value Proof
 status: executing
 stopped_at: Phase 3 context gathered
-last_updated: "2026-12-19T19:32:28.461Z"
+last_updated: "2026-12-20T13:24:43.944Z"
 last_activity: 2026-12-18
 last_activity_desc: Phase 03 execution started
-state_head: d41766433282a7de869fdbcfc2f8a08622517293
+state_head: a05bccb8bbe6b54cce146a8c0147a267726450e7
 progress:
   total_phases: 8
   completed_phases: 2
@@ -80,6 +80,7 @@ Recent decisions affecting current work:
 - [Phase 03]: Plan 03-30 checkpoint (2026-12-19): user chose approve-full — strengthen the frozen check.sh and put postcheck.sh under FREEZE before the first real agent run; no reason text given; narrowing the lying-wrapper escape was not approved
 - [Phase 03]: 2026-12-19: user approved a second unfreeze of harness/core-value/postcheck.sh (verbatim: 'approve the second unfreeze') to fix the gap re-review findings located in the frozen files (GH-04, GH-05, GH-06, GH-08, GH-13, known items a and b), before any real agent run; no reason text given; baked-admin-cert rule not designed or approved
 - [Phase 03]: 2026-12-19: user approved a third unfreeze of harness/core-value/postcheck.sh (verbatim: '3rd unfreeze approved'), limited to making the admin-name check (app-identity, finding RH-01) fail on a daemon config style it cannot read, before any real agent run; no reason text given by the user
+- [Phase 03]: 2026-12-20: user approved a fourth unfreeze of harness/core-value/check.sh and postcheck.sh (verbatim: 'i approve a fourth unfreeze of check.sh and postcheck.sh'), limited to the two harness findings logged in 03-DEFECTS.md from the first real Codex run (named-volume certificates not inspected; ${HOME} in Compose resolved differently at grading). This is a grader change after a real agent run.
 
 ### Pending Todos
 
