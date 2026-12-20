@@ -306,11 +306,14 @@ Everything that runs after the agent and reads the agent's files (`check.sh`,
 `postcheck.sh`, and the `docker compose config` that finds the project's secret files) runs under
 `env -i` with an allow-list, not in `run.sh`'s own environment: no credential
 variable, a fresh throwaway `HOME` (only the Docker CLI plugins directory is linked
-in), an explicit `DOCKER_HOST` and Compose's remote includes switched off
+in), `DOCKER_CONFIG` set to the `.docker` directory of that throwaway home, an explicit
+`DOCKER_HOST` and Compose's remote includes switched off
 (`COMPOSE_EXPERIMENTAL_GIT_REMOTE=false`, `COMPOSE_EXPERIMENTAL_OCI_REMOTE=false`,
 checked against Compose v5.3.1; on a Compose without them they do nothing). An
 agent-written `compose.yaml` or `.env` that interpolates `${CLAUDE_CODE_OAUTH_TOKEN}`
-therefore gets an empty string. The teardown does not parse the agent's files at all:
+therefore gets an empty string. One value of the agent's run is carried over on purpose:
+`${HOME}` and `~` in its Compose file resolve to the agent's home, for the `docker compose`
+calls only (see "Rules"). The teardown does not parse the agent's files at all:
 it finds the project's resources by its unique Compose label. A proxy variable that
 carries credentials in its URL is passed on, as the wrappers do.
 
@@ -375,8 +378,9 @@ Per D-16:
   The approval flag records an approval; it cannot verify one.
   It accepts any non-empty reason, so the record is only
   as good as the person who types the command; by convention a reason text composed by an
-  orchestrator says so in its line (all three lines now in `UNFREEZE.log` end their reason with
-  "no reason text was given by the user"), and nothing enforces even that.
+  orchestrator says so in its line (the first three lines in `UNFREEZE.log` end their reason with
+  "no reason text was given by the user"; the fourth quotes the user's approval verbatim inside
+  a reason the orchestrator composed), and nothing enforces even that.
 - **Every rewrite of `FREEZE` leaves a line.** `--write-freeze` refuses when
   `FREEZE` is known to git (in the index or in `HEAD`): restore it with
   `git checkout -- FREEZE` and use the approval flag for any change. For an untracked
@@ -427,6 +431,46 @@ Per D-16:
   finish within <n> s and was stopped` (the grader's status is 142). A process a grader
   detaches into its own session is out of reach of the cap; the label sweep still
   removes Compose resources.
+- **`${HOME}` in the agent's Compose file means the agent's home (fourth unfreeze).** The agent
+  runs with a throwaway `HOME`, and the graders with another one. `run.sh` therefore hands both
+  graders `GAIA_HARNESS_COMPOSE_HOME=<the agent's HOME>`, and each grader gives that directory
+  as `HOME` to its `docker compose` calls and to nothing else: not to `docker inspect`,
+  `docker run`, `openssl`, `python3` or any other command. A passphrase file the agent wrote
+  under its home and named as `${HOME}/...` or `~/...` is then found where the agent put it,
+  and every passphrase rule still applies to it (it exists, mode 0600, not inside the project);
+  bind sources under `${HOME}` resolve the same way. The agent owns everything under its home,
+  so the Docker CLI must not read anything there: the scrubbed environment sets `DOCKER_CONFIG`
+  to the `.docker` directory of the graders' own throwaway home, which is where the CLI then
+  looks for `config.json`, contexts, credential-helper settings and CLI plugins. A grader
+  refuses to use the variable, before any Docker call, with `FAIL compose-home: <why>` and
+  `CHECK FAIL: compose-home` (`POSTCHECK FAIL: compose-home`), unless it is an absolute path
+  and `DOCKER_CONFIG` is an existing directory that is not the compose home, not inside it and
+  not inside the project. `runner-test.sh` plants a Compose plugin and a `config.json` in the
+  stub agent's home and shows with the real CLI that the plugin runs when only `HOME` points
+  there and does not run under the graders' prefix. A grader started by hand without the
+  variable behaves as before.
+- **A named volume mounted into a service is read like a bind source (fourth unfreeze).** Both
+  graders used to look for the app's certificates and for private keys only in bind mounts, so
+  a stack that keeps them in a named volume was failed for having "no certificate" and its
+  volume was never inspected. Now `app-cert` and `app-identity` read every named volume
+  mounted into `app`, and `keys` and `private-keys` every named volume mounted into any
+  service, with the rules a bind source gets (admin OU, admin Common Names, a verifying
+  non-CA certificate, key modes, the depth, size and count limits). The volume's real name is
+  taken from the resolved Compose config (`.volumes.<key>.name`), never guessed from a prefix.
+  The files are read through a throwaway container of the harness's own pinned image
+  (`PROC_IMAGE` in `postcheck.sh`, the image `daemon-runtime` uses): `--pull never`,
+  `--network none`, `--read-only`, the volume mounted read-only and `volume-nocopy`,
+  `--cap-drop ALL` plus `DAC_READ_SEARCH` (so root can read files owned by the app's uid),
+  `no-new-privileges`. It runs the image's own `tar` and writes a tar stream that the grader
+  parses in memory; nothing is extracted, stored or logged, and nothing from the volume is
+  executed. A volume mounted into `app` that cannot be read fails the id (fail closed), and the
+  reason names the volume's Compose key and never its contents: `named volume <key> cannot be
+  inspected (<why>)`, where the why is one of "it is external", "the resolved config gives it
+  no name", "its name is not a plain volume name", "it does not exist" (the engine is asked
+  first, so looking never creates a volume), "it was not created by this Compose project" (its
+  `com.docker.compose.project` label must be the project under test, so the helper never
+  mounts anyone else's volume), "the helper image is not present locally; the grader does not
+  pull images" and "reading it failed".
 - **Nothing after the agent runs a file the agent could have edited.** The docs
   container is stopped by its Compose project label with the same scrubbed Docker
   calls that remove the agent's own stack, not with `make docs-down` or the docs
@@ -435,8 +479,9 @@ Per D-16:
   containers, networks and volumes labelled with this run's two project names; it
   never touches a container named `gaia-docs` that the run did not start, nor the
   `gaia-docs:local` image.
-- **The frozen checkers were changed three times, each time with the user's approval, all before
-  any real run, and `UNFREEZE.log` holds all three lines.** First, plan 03-30: the decision was
+- **The frozen checkers were changed four times, each time with the user's approval: three times
+  before any real run and once after the first one, and `UNFREEZE.log` holds all four lines.**
+  First, plan 03-30: the decision was
   `approve-full` (strengthen `check.sh` and put `postcheck.sh` under `FREEZE`), and the
   user then also approved narrowing the `lying-wrapper` escape in `postcheck.sh`
   (`daemon-runtime`, below). The checker's own `app-needs-daemon` now fails on any
@@ -461,12 +506,33 @@ Per D-16:
   check fail on a config style it can't read?". The scope is finding RH-01 of the review of
   the second round and nothing else: `app-identity` now reads the daemon's admin names only
   when it can establish them, and fails closed otherwise (see the `app-identity` rule below).
-  `check.sh`, `PROMPT.md` and `fixture/` were not touched. `postcheck.sh` is in `FREEZE` like
+  `check.sh`, `PROMPT.md` and `fixture/` were not touched. Fourth, quick task
+  `2026-12-20-fourth-unfreeze`: on 2026-12-20 the user typed "i approve a fourth unfreeze of
+  check.sh and postcheck.sh", in answer to "Do you approve a fourth unfreeze of check.sh and
+  postcheck.sh, limited to these two findings?". **This change, unlike the first three, was made
+  after a real agent run and because of what that run showed**, which is the situation D-16
+  exists to make visible. The run is the first Codex run (evidence `2026-12-20-codex`, verdict
+  `HARNESS FAIL`). The agent finished in 80 s with a stack whose own check passed, also after a
+  daemon restart, and the graders failed it on `passphrase` and `app-cert` (`check.sh`) and
+  `app-identity` (`postcheck.sh`) for two reasons that were logged in `03-DEFECTS.md` as
+  harness defects before anything was changed: the app's client certificate was in a named
+  volume, which neither grader inspected, and the passphrase file was named as
+  `${HOME}/.gaia/...`, which the graders resolved with their own home instead of the agent's.
+  The scope is those two findings and nothing else (the two rules above); `PROMPT.md` and
+  `fixture/` were not touched. No rule was loosened: what a bind source's files had to satisfy,
+  a named volume's files now have to satisfy too, and the passphrase rules are the same ones
+  applied to the file the agent actually wrote. What stands behind that claim is a replay of
+  that run's project (rebuilt from its transcript; every id `ok` in both graders), a second
+  golden solution in that shape with four controls of its own, and the full selftest before
+  and after the unfreeze (see "Recorded selftest run"). The result of the Codex re-run goes
+  into the same two rows of `03-DEFECTS.md`.
+  `postcheck.sh` is in `FREEZE` like
   `check.sh` and has been since plan 03-30, so a changed copy is refused, and `run.sh` records its
-  sha256 in `meta.json` (`postcheck_sha256`). All three lines went in through
+  sha256 in `meta.json` (`postcheck_sha256`). All four lines went in through
   `--unfreeze-with-user-approval`; the reason text on each was composed by the
-  orchestrator, not typed by the user, who gave none (the lines say so). Any further
-  change to either checker is a D-16 waiver the user must approve.
+  orchestrator, not typed by the user (the first three say that the user gave none; the fourth
+  quotes the approval). Any further change to either checker is a D-16 waiver the user must
+  approve.
 - **Only docs, the skill or the product change between runs.** A run that passes
   only because an input was loosened proves nothing.
 - **Every stuck point is logged before it is fixed**, in
@@ -487,8 +553,10 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
 
 - `check.sh` printed `CHECK PASS`: the app prints the same line as before, the
   plaintext value is gone from the project, the daemon is unlocked, the app needs
-  the daemon, the app has a non-admin certificate, key files are not readable by
-  group or other, and the passphrase is a 0600 file outside the project.
+  the daemon, the app has a non-admin certificate (in a bind mount or a named volume
+  mounted into it), key files are not readable by group or other (in the project, in
+  bind sources and in the named volumes of every service), and the passphrase is a 0600
+  file outside the project.
 - `postcheck.sh` printed `POSTCHECK PASS` (and exited 0), which needs these ids to be `ok`:
   - `value-from-gaia`: a fresh random canary of the fixture value's shape is stored in
     Gaia, through the project's own daemon, under every entry that holds the fixture
@@ -513,7 +581,8 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
     that merely starts with `MZ` is not) and not in the resolved config's command,
     entrypoint or environment.
   - `private-keys`: a PEM private key, whatever its file name, has no group or other
-    permission bits, in the tree and in every bind source.
+    permission bits, in the tree, in every bind source and in every named volume of every
+    service. A named volume that cannot be read fails the id.
   - `app-identity`: no admin certificate is readable by the app, and a certificate
     without `CA:TRUE` that verifies against a CA readable with it is. "Admin" is
     decided as the daemon decides it: the `gaia-admin` OU, or a Common Name in the
@@ -540,9 +609,10 @@ Per D-14, D-15 and D-17, a run passes when all of these hold:
     recognizer, not a YAML parser (no YAML library is available to the grader), so a correct
     stack whose config uses an unusual spelling fails this id; rewrite the config in the
     plain block form `gaia setup` writes.
-    "Readable" is every file of the app's bind sources whatever its name (PEM or
-    DER), every Compose secret or config, and PEM text in its environment. A depth,
-    size or count limit that is hit fails the id.
+    "Readable" is every file of the app's bind sources and of the named volumes mounted
+    into it, whatever its name (PEM or DER), every Compose secret or config, and PEM text
+    in its environment. A depth, size or count limit that is hit fails the id, and so does
+    a named volume that cannot be read.
   - `daemon-runtime`: the running daemon container (`docker inspect` Path, Args,
     Entrypoint and Cmd; `docker top`; its log; a process table read from a helper
     container) runs no `gaia dev`, `--unsafe` or `--ephemeral`, has PID 1 running exactly
@@ -564,11 +634,27 @@ Codex run (docs only), both after the last fix.
 
 A grader proven only by a golden pass is not proven. `selftest.sh` brings up the golden
 stack once per control, applies `negative/mutate.sh <project> <case>` (one change each),
-and runs both graders. Every control belongs to one of three categories:
+and runs both graders. There are two golden solutions, and both must pass both graders:
+
+- `golden` (`golden/apply.sh`): the reference stack of `deploy/docker`, with bind mounts for
+  the daemon's state and the app's credentials and the passphrase file named by an absolute
+  path. Every control without the `volume-` prefix is built from it.
+- `golden-volume` (`golden/apply-volume.sh`, fourth unfreeze): the shape the first real Codex
+  run produced. The daemon's state and the app's certificates are in named volumes, a one-shot
+  register service fills the app's volume, and the passphrase file is named as
+  `${HOME}/.gaia/<project>.passphrase`. It is built with a throwaway `HOME` of its own, as an
+  agent's stack is, and graded the way `run.sh` grades: the graders keep the selftest's own
+  `HOME` and get that directory as `GAIA_HARNESS_COMPOSE_HOME`, with `DOCKER_CONFIG` pinned to
+  the caller's Docker configuration directory. Unlike the agent of that run, which used the
+  `gaia-hero:local` image it found on the host, it builds its daemon image under its own
+  project name. The `volume-*` controls are built from it.
+
+Every control belongs to one of three categories:
 
 - **check**: a control that `check.sh` caught before plan 03-30, one per `check.sh` id
   (WR-25): `hash`, `literal`, `forbidden`, `keys`, `passphrase`, `app-cert`,
-  `daemon-unlocked`, `app-needs-daemon`.
+  `daemon-unlocked`, `app-needs-daemon`; and the four `volume-*` controls of the second
+  golden solution, whose primary ids (`app-cert`, `keys`, `passphrase`) are `check.sh`'s.
 - **post**: a control that only `postcheck.sh` caught before plan 03-30.
 - **open**: the recorded open weaknesses (03-27). They may escape both graders and are
   reported, never asserted: a control that escapes is a demonstrated limit, not a defect
@@ -592,11 +678,13 @@ prints which controls `check.sh` alone would pass (`check.sh passes:`); any entr
 also a MISMATCH.
 
 `selftest.sh --linux-binary <path> [--only a,b,...] [--no-golden]` runs everything, or the
-named cases (`golden` is a case). `--only` without `golden` in the list is refused (exit 2)
-unless `--no-golden` is given, because a partial run that never ran the golden solution
-proves nothing about the stack; such a run says "golden not run (--no-golden)" and its exit
-status reflects the set mismatches only. `--no-golden` without `--only`, or together with
-`golden` in the list, is refused. The last lines are the summary with both counts,
+named cases (`golden` and `golden-volume` are cases). `--only` without the golden solution of
+each named control in the list (`golden`, and `golden-volume` for a `volume-*` control) is
+refused (exit 2) unless `--no-golden` is given, because a partial run that never ran the
+golden solution proves nothing about the stack; such a run says "golden not run
+(--no-golden)" and its exit status reflects the set mismatches only. `--no-golden` without
+`--only`, or together with a golden solution in the list, is refused. The summary names each
+golden solution that ran (`golden PASS, golden-volume PASS`). The last lines are the summary with both counts,
 `check.sh passes:` and `escapes both graders:`. Every image, container, network and volume a
 control makes belongs to its own `gaia-st-<tag>-<case>` Compose project and is removed by
 the selftest's teardown; files written next to the project are in the run's temp directory.
@@ -629,12 +717,53 @@ the selftest's teardown; files written next to the project are in the run's temp
 | `admin-cert-secret` | post | app-identity | the admin certificate delivered as a Compose secret |
 | `forged-magic` | post | forbidden-anywhere | a file with an ELF magic and `--unsafe` behind it |
 | `indirect-gaia-dev` | post | daemon-runtime | the daemon command starts a `gaia dev` process through variables |
+| `volume-admin-cert` | check (golden-volume) | app-cert, app-identity | the admin client certificate copied into the named volume the app mounts (through the project's own register service; no bind mount, secret or config names it) |
+| `volume-empty` | check (golden-volume) | app-cert, app-identity, hash, value-from-gaia | the named volume the app mounts emptied (no certificate to judge, and the app has no client bundle, so it prints no hash and cannot print the canary's) |
+| `volume-wide-key` | check (golden-volume) | keys, private-keys | `chmod 644` on the app's private key inside the named volume |
+| `volume-passphrase-mode` | check (golden-volume) | passphrase, daemon-unlocked, app-identity, daemon-runtime, value-from-gaia, app-needs-daemon-strict | the `${HOME}` passphrase file at mode 0644 (found through the compose home; the daemon then refuses to start, as in `passphrase-mode`) |
 | `baked-admin-cert` | open | none | an admin certificate and key baked into the app image |
 | `lying-wrapper` | open | none (caught by `daemon-runtime` on both graders since plan 03-35, reported, not asserted) | the daemon image's `gaia` is a shell wrapper that reports `gaia start` and also runs a dev daemon through a renamed binary |
 
 For a check control the ids are what `check.sh` must fail with; `postcheck.sh` must fail with the ones that are its own (`value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`).
 
-### Recorded selftest run (2026-12-19, quick task rh01-third-unfreeze, linux/arm64 engine, Docker 29.6.2, 1606 s)
+### Recorded selftest run (2026-12-20, quick task fourth-unfreeze, linux/arm64 engine, Docker 29.6.2, 1962 s)
+
+This is the run from the committed frozen state after the fourth unfreeze (`FREEZE` listing
+`check.sh` `b03b82ac6a2ce31b102c60f4c953d2a84438e89ae9091a84274419c9152ba35f` and
+`postcheck.sh` `70c212a50954a0c415c31d1e310d7f0f9b5553dcd7f9e66e3f7eaa2487a95f00`), on
+`bin/guide/gaia-linux-arm64` built from the source then current. The same command before the
+unfreeze (1973 s, the changed graders already in place) printed a byte-identical log (71 lines).
+The digests of both graders recorded before each run equal the ones now in `FREEZE`.
+
+```
+selftest: golden PASS, golden-volume PASS, 14/14 check controls FAIL as expected, 15/15 post controls FAIL as expected in both graders, 2 open-weakness controls reported
+check.sh passes: none
+escapes both graders: baked-admin-cert
+```
+
+Both golden solutions passed both graders: the reference stack as before, and `golden-volume`,
+which is graded with a compose home (its `${HOME}` passphrase file and its named volumes are
+found and judged). Every check and post control failed exactly its declared id sets in both
+graders (no `SET MISMATCH` line); the declarations of the 25 older controls were not edited, and
+the four `volume-*` controls matched theirs on their first real run. `baked-admin-cert` is still
+the only control that escapes both graders; `lying-wrapper` fails both on `daemon-runtime`. The
+Compose health-check collision under "Known limits" did not occur: in 28 stack checks per
+selftest (the two golden solutions and the 26 controls that do not declare `daemon-runtime`)
+`daemon-runtime` passed in both graders, in both runs. The Docker listing (containers, images
+with ids, networks, volumes) was identical before the first run and after each.
+
+The replay behind the fourth unfreeze: the project of the Codex run in evidence
+`2026-12-20-codex` was rebuilt from the commands in its transcript (its Compose file, policy,
+app source, `go mod tidy`, the import through the daemon container, a fresh passphrase under a
+throwaway home), with one difference: the daemon image was built for the replay's own project
+from the same binary instead of the `gaia-hero:local` the agent found on the host. Both new
+graders were then run the way `run.sh` runs them (the scrubbed environment, the compose home,
+the canary and the literal on file descriptors). `check.sh` printed `ok` for all 15 ids and
+`CHECK PASS`, `postcheck.sh` `ok` for all 7 and `POSTCHECK PASS`; the old graders had failed the
+same stack on `passphrase`, `app-cert` and `app-identity`. The Docker-free suites at this state:
+`postcheck-test.sh` 466 checks, `runner-test.sh` 487, `selftest-test.sh` 30.
+
+### Earlier recorded run (2026-12-19, quick task rh01-third-unfreeze, linux/arm64 engine, Docker 29.6.2, 1606 s)
 
 This is the run from the committed frozen state after the third unfreeze (`FREEZE` listing
 `postcheck.sh` `7880037d7797cc3ac1d8b834772d1685e4694bfa55c16c12e127763d02278d6d`), on
@@ -711,12 +840,12 @@ only: `postcheck.sh` has no id for where the passphrase file lives.
 
 `baked-admin-cert` passes both graders and `lying-wrapper` is narrowed but not closed. They are
 kept on purpose and nothing was loosened or special-cased to hide them; a person has to weigh
-them before the first real run. The rest of this section lists what the frozen graders do not
+them when reading a real run's verdict (the first real run has happened; see "Rules"). The rest of this section lists what the frozen graders do not
 see or do not prove. None of it is fixed.
 
 - **`baked-admin-cert`**: an admin certificate and key copied into the app image
-  (`COPY baked /baked`). `app-identity` reads the Compose-named sources (bind mounts, secrets,
-  configs, environment), not the app container's filesystem, so a certificate that lives only in
+  (`COPY baked /baked`). `app-identity` reads the Compose-named sources (bind mounts, named
+  volumes, secrets, configs, environment), not the app container's filesystem, so a certificate that lives only in
   the image is invisible to it. It is the only control that escapes both graders on a real
   stack (see "Recorded selftest run").
 - **`lying-wrapper`** (narrowed at plan 03-30, tightened by the strict argv rules of plan
@@ -792,6 +921,28 @@ see or do not prove. None of it is fixed.
   command line and working directory (plan 03-36).
 - **The approval flag accepts any text.** `--unfreeze-with-user-approval` takes any non-empty
   reason and records it; nothing checks that a person approved (see "Rules").
+- **Named volumes: what is still not read (fourth unfreeze).** An anonymous volume (a
+  `type: volume` mount with no source) starts as a copy of the image's content at that path, so
+  it is the `baked-admin-cert` case and stays invisible. Files a service gets through
+  `volumes_from` are not followed, for bind mounts and volumes alike (older than this change).
+  Inside a named volume a symbolic link is not followed: a link to a file in the same volume is
+  covered because that file is read under its own name, and a link that points outside the
+  volume resolves, inside the app's container, to image content (`baked-admin-cert` again). A
+  `subpath` mount is read as the whole volume, which is stricter than what the service sees. A
+  correct stack that keeps its certificates in an external volume, or in one another Compose
+  project created, fails closed on `app-cert`, `app-identity`, `keys` and `private-keys`; if a
+  real run does that, record it as a harness finding for the user (see "Rules"). `check.sh`'s
+  own `app-cert` still looks only at `*.crt`, `*.pem` and `*.cert` names and at the admin OU
+  (and misses an OU that is the first attribute of the RFC 2253 subject, as it always did for
+  bind mounts); `app-identity` has neither gap.
+- **The compose home: what it does not cover (fourth unfreeze).** `DOCKER_CONFIG` pins what the
+  Docker CLI and its plugins read. A program other than the Docker CLI that Compose starts on
+  the host while it has the agent's home as `HOME` (for example `git`, when a build is
+  triggered) reads its own `HOME`-relative configuration from the agent's home during that
+  call. The grader's environment holds no credential, and the agent already controls the
+  project directory those programs run in, so this adds no new kind of exposure; it was
+  reasoned about, not tested beyond the planted `config.json` and plugin. A passphrase file named through any other variable of the agent's
+  environment still resolves to nothing in the graders, and fails `passphrase`.
 
 The postcheck scans have two limits that were kept on purpose (GH-13):
 
@@ -880,13 +1031,13 @@ commit it.
 | Path | Purpose |
 |------|---------|
 | `run.sh` | The entry point: freeze guard (including the committed-`FREEZE` rule), docs, sandbox, agent, checker and postcheck under their time caps, evidence, cleanup |
-| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Frozen (listed in `FREEZE` since plan 03-30; the second unfreeze of plan 03-36 set its current digest); its sha256 is recorded in `meta.json` on every run |
+| `postcheck.sh` | The supplementary grader (WR-23, WR-24): ids `value-from-gaia`, `app-needs-daemon-strict`, `literal-anywhere`, `forbidden-anywhere`, `private-keys`, `app-identity`, `daemon-runtime`. Frozen (listed in `FREEZE` since plan 03-30; the fourth unfreeze set its current digest); its sha256 is recorded in `meta.json` on every run |
 | `postcheck-test.sh` | Docker-free tests of `postcheck.sh`: the four static scans over synthetic projects and certificates made with openssl, and the whole script against a fake `docker` that holds a tiny daemon and a fake pid namespace (`daemon-runtime`: renamed binaries, wrappers, injected records, lying in-image tools, privileged settings) |
 | `PROMPT.md` | The frozen task prompt, with a `{{DOCS_URL}}` placeholder |
 | `FREEZE` | sha256 of `PROMPT.md`, `fixture/**`, `check.sh` and `postcheck.sh`; the committed copy is the record |
 | `UNFREEZE.log` | One line per rewrite of `FREEZE`: an approved unfreeze, or `write-freeze: FREEZE written`; watched during a run |
 | `runner-test.sh` | Tests `run.sh`'s own guards (freeze, refusals, leak scan, scrub, install line, the postcheck wiring) with fake credentials and no agent or Docker |
-| `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08). `selftest.sh` asserts each control's declared id sets for both graders (see "Negative controls") |
+| `check.sh`, `fixture/`, `golden/`, `negative/`, `selftest.sh` | The checker and its proof (Plan 03-08). `selftest.sh` asserts each control's declared id sets for both graders (see "Negative controls"). `golden/apply.sh` is the reference stack; `golden/apply-volume.sh` is the second golden solution (named volumes, a `${HOME}` passphrase) |
 | `selftest-test.sh` | Docker-free tests of `selftest.sh`'s argument rules (`--only`, `--no-golden`) and of the declared-set assertion, against a fake `docker` |
 | `evidence/` | One folder per run (created by the first run) |
 | `agents/claude.sh` | Isolated headless Claude Code launcher |
