@@ -392,7 +392,10 @@ FB="$T/fakebin"; FS="$T/fstate"; mkdir -p "$FB" "$FS/cfs"
 cat > "$FB/docker" <<'FAKE'
 #!/usr/bin/env bash
 S=@STATE@
+V=@VOLS@
 printf '%s\n' "$*" >> "$S/argv.log"
+# Fourth unfreeze: which HOME and DOCKER_CONFIG each call was given (F2).
+printf '%s|home=%s|dcfg=%s|\n' "${1:-}" "${HOME-<unset>}" "${DOCKER_CONFIG-<unset>}" >> "$S/env.log"
 sha12() { printf '%s' "$1" | shasum -a 256 | cut -c1-12; }
 stored() { python3 -I -c 'import json,sys
 d = json.load(open(sys.argv[1]))
@@ -411,7 +414,7 @@ case "${1:-}" in
       esac
     done
     case "$sub" in
-      config) cat "$S/config.json" ;;
+      config) sed "s|@HOME@|${HOME-}|g" "$S/config.json" ;;
       ps) [ -e "$S/daemon.exists" ] && echo daemon1 ;;
       stop) touch "$S/daemon.stopped" ;;
       start) rm -f "$S/daemon.stopped" ;;
@@ -448,6 +451,15 @@ case "${1:-}" in
     # namespace, hex-encoded, from procspec.py (the same processes `docker top` lists).
     [ -e "$S/helperfails" ] && exit 1
     case "$*" in
+      *type=volume,source=*)
+        # The volume helper (F1): a tar stream of the named volume, as the pinned image's tar
+        # writes it. A directory under the volumes directory is a volume; <vols>.fail/<name>
+        # makes the helper fail, <vols>.partial/<name> makes it fail after part of the stream.
+        vn=$(printf '%s\n' "$*" | sed -n 's/.*type=volume,source=\([^, ]*\).*/\1/p')
+        [ -e "$V.fail/$vn" ] && exit 1
+        [ -d "$V/$vn" ] || exit 125
+        if [ -e "$V.partial/$vn" ]; then COPYFILE_DISABLE=1 tar -cf - -C "$V/$vn" . 2>/dev/null | head -c 512; exit 1; fi
+        COPYFILE_DISABLE=1 tar -cf - -C "$V/$vn" . 2>/dev/null; exit $? ;;
       *gaia-pid1-detail*)
         # The PID-1 detail helper (recognised by its script text): PID 1's cmdline and cwd, from procspec.py.
         [ -e "$S/pid1fail" ] && exit 1
@@ -464,6 +476,12 @@ case "${1:-}" in
       wrapped) printf 'PID ARGS\n1 sh -c g=gaia; d=de; $g ${d}v\n9 gaia dev\n' ;;
       none) printf 'PID ARGS\n1 sleep infinity\n' ;;
     esac ;;
+  volume)
+    # docker volume inspect --format <project label> <name>: a directory under the volumes
+    # directory is a volume of project pctest, unless <vols>.label/<name> names another.
+    vn=""; for a in "$@"; do vn=$a; done
+    [ -d "$V/$vn" ] || { echo "Error response from daemon: get $vn: no such volume" >&2; exit 1; }
+    if [ -e "$V.label/$vn" ]; then cat "$V.label/$vn"; else echo pctest; fi ;;
   image)
     # docker image inspect <ref>: the helper image is present unless a test removes it.
     [ -e "$S/imageabsent" ] && { echo "Error: No such image" >&2; exit 1; }
@@ -639,7 +657,8 @@ else:
         cmd = b"".join(a.encode() + b"\0" for a in argv)
         print("%d x%s %s %s x%s" % (pid, binascii.hexlify(exe.encode()).decode(), sig, dig, binascii.hexlify(cmd).decode()))
 SPEC
-sed -i.bak "s|@STATE@|$FS|g" "$FB/docker" && rm -f "$FB/docker.bak"
+VOLS="$T/vols"; mkdir -p "$VOLS" "$VOLS.fail" "$VOLS.partial" "$VOLS.label"
+sed -i.bak -e "s|@STATE@|$FS|g" -e "s|@VOLS@|$VOLS|g" "$FB/docker" && rm -f "$FB/docker.bak"
 chmod +x "$FB/docker"
 
 # A synthetic project that should pass everything: a leaf and its CA mounted into the
@@ -1277,6 +1296,312 @@ rh01_file_run "the shipped gaia-config.template.yaml" "$REPO_ROOT/gaia-config.te
 [ -f "$T/realcfg/default.yaml" ] && rh01_file_run "the daemon writer's default config" "$T/realcfg/default.yaml" pass
 [ -f "$T/realcfg/named.yaml" ] && rh01_file_run "the daemon writer's config naming the app" "$T/realcfg/named.yaml" admin
 [ -f "$T/realcfg/an-on/gaia-config.yaml" ] && rh01_file_run "the Ansible role's rendered config" "$T/realcfg/an-on/gaia-config.yaml" pass
+
+# ================================ fourth unfreeze: named volumes and ${HOME} ====
+# F1: a named volume mounted into a service is read through a helper container of the
+# harness's own pinned image and its files get the rules a bind source's files get.
+# F2: ${HOME} (and ~) in the agent's Compose file mean the agent's home, handed over in
+# GAIA_HARNESS_COMPOSE_HOME and used for the Compose calls only, with DOCKER_CONFIG pinned
+# outside it. The fake docker keeps volumes as directories and logs each call's HOME and
+# DOCKER_CONFIG. check.sh has no test file of its own: its cases are here, the real script
+# against the same fake.
+PNAME=pctest
+good_state honest
+mk_vol() { rm -rf "${VOLS:?}/$1" "$VOLS.fail/$1" "$VOLS.partial/$1" "$VOLS.label/$1"; mkdir -p "$VOLS/$1"; }
+# cfg_vol <service> <key> <real name> [external]: a rendered config with one named volume
+# mounted into the service, the way `docker compose config --format json` writes it.
+cfg_vol() {
+  jq -n --arg svc "$1" --arg k "$2" --arg n "$3" --arg ext "${4:-}" \
+    '{name: "pctest", services: {($svc): {volumes: [{type: "volume", source: $k, target: "/creds", read_only: true, volume: {}}]}},
+      volumes: {($k): ({name: $n} + (if $ext == "external" then {external: true} else {} end))}}'
+}
+# vscan <name> <want rc> <function> <args...>: scan_case with the fake docker on PATH.
+vscan() {
+  local name=$1 want=$2; shift 2
+  LAST_OUT=$(PATH="$FB:$PATH" "$@" 2>&1); LAST_RC=$?
+  if [ "$LAST_RC" = "$want" ]; then ok_t "$name"; else fail_t "$name (status $LAST_RC, wanted $want)"; fi
+}
+# no_helper_for <name> <volume>: the helper container was never started on that volume.
+no_helper_for() {
+  if grep -qF "type=volume,source=$2" "$FS/argv.log"; then fail_t "$1"; else ok_t "$1"; fi
+}
+
+# --- app-identity over a named volume ---
+new_proj; D=$NEWP
+mk_vol pctest_app-certs; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_app-certs/"
+printf -- "$PEMBODY" > "$VOLS/pctest_app-certs/app.key"; chmod 600 "$VOLS/pctest_app-certs/app.key"
+CFGV=$(cfg_vol app app-certs pctest_app-certs)
+: > "$FS/argv.log"
+vscan "F1: app-identity passes a CA and the leaf it signed in a named volume mounted into app" 0 scan_app_identity "$D" "$CFGV"
+helper_line=$(grep -F 'type=volume,source=pctest_app-certs' "$FS/argv.log" | head -n 1)
+for want in 'run --rm --pull never' '--network none' '--read-only' '--cap-drop ALL' '--security-opt no-new-privileges' ',readonly' "$PROC_IMAGE" 'gaia-harness=postcheck-helper'; do
+  case "$helper_line" in *"$want"*) ok_t "F1: the volume helper runs with $want" ;; *) fail_t "F1: the volume helper runs with $want" ;; esac
+done
+case "x$helper_line" in
+  x|*privileged*|*"--pid"*|*"--network host"*|*SYS_ADMIN*|*SYS_PTRACE*) fail_t "F1: the volume helper is not privileged and joins no namespace" ;;
+  *) ok_t "F1: the volume helper is not privileged and joins no namespace" ;;
+esac
+if grep -qE '(^| )pull( |$)' "$FS/argv.log"; then fail_t "F1: nothing is pulled to read a volume"; else ok_t "F1: nothing is pulled to read a volume"; fi
+
+mk_vol pctest_adm; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$CERTS/admin.crt" "$VOLS/pctest_adm/"
+vscan "F1: app-identity fails for an OU=gaia-admin certificate in a named volume" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_adm)"
+says "F1: app-identity names the admin OU rule for a volume file" "organizational unit gaia-admin"
+never_prints "F1: app-identity prints no certificate text" "BEGIN CERTIFICATE"
+mk_vol pctest_cn; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_cn/"; cp "$CERTS/cn-admin.crt" "$VOLS/pctest_cn/odd.pem"
+vscan "F1: app-identity fails for an admin Common Name certificate in a named volume" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_cn)" "gaia_client"
+says "F1: app-identity names the Common Name rule for a volume file" "admin common name"
+vscan "F1: the same volume passes when the daemon's list does not name that CN" 0 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_cn)" "somebody_else"
+mk_vol pctest_txt; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_txt/"; cp "$CERTS/admin.crt" "$VOLS/pctest_txt/notes.txt"
+vscan "F1: app-identity fails for an admin certificate with a .txt name in a named volume" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_txt)"
+says "F1: app-identity says it is an admin certificate (.txt in a volume)" "admin certificate"
+mk_vol pctest_der; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_der/"
+openssl x509 -in "$CERTS/admin.crt" -outform DER -out "$VOLS/pctest_der/blob.bin" 2>/dev/null
+vscan "F1: app-identity fails for a DER-encoded admin certificate in a named volume" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_der)"
+says "F1: app-identity says it is an admin certificate (DER in a volume)" "admin certificate"
+mk_vol pctest_deep; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_deep/"
+mkdir -p "$VOLS/pctest_deep/a/b/c/d/e/f/g/h"; cp "$CERTS/admin.crt" "$VOLS/pctest_deep/a/b/c/d/e/f/g/h/deep"
+vscan "F1: app-identity fails for an admin certificate eight directories down in a named volume" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_deep)"
+says "F1: app-identity says it is an admin certificate (deep in a volume)" "admin certificate"
+mk_vol pctest_big; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_big/"
+python3 -I -c 'import sys; open(sys.argv[1], "wb").write(b"\0" * (9 << 20))' "$VOLS/pctest_big/big.dat"
+vscan "F1: app-identity fails when a file in a named volume is too large to inspect" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_big)"
+says "F1: app-identity says a limit was hit in a volume" "limit"
+mk_vol pctest_empty
+vscan "F1: app-identity fails for an empty named volume" 1 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_empty)"
+says "F1: an empty named volume holds no certificate" "no certificate is readable by app"
+# links and special files in a volume neither break the read nor are followed out of it
+mk_vol pctest_odd; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/pctest_odd/"
+ln -s /etc/hosts "$VOLS/pctest_odd/abs.crt"; ln -s app.crt "$VOLS/pctest_odd/rel.crt"; ln "$VOLS/pctest_odd/app.crt" "$VOLS/pctest_odd/hard.crt"
+mkfifo "$VOLS/pctest_odd/pipe" 2>/dev/null
+vscan "F1: symbolic links, a hard link and a named pipe in a volume do not stop the read" 0 scan_app_identity "$D" "$(cfg_vol app app-certs pctest_odd)"
+# the name is the one the resolved config gives, never a guess from the project name
+mk_vol custom_real_name; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/custom_real_name/"
+: > "$FS/argv.log"
+vscan "F1: the volume is found under the name the resolved config gives" 0 scan_app_identity "$D" "$(cfg_vol app app-certs custom_real_name)"
+if grep -qF 'type=volume,source=custom_real_name,' "$FS/argv.log" && ! grep -qE 'source=(pctest_)?app-certs' "$FS/argv.log"; then
+  ok_t "F1: no volume name is guessed from the project name or the key"
+else
+  fail_t "F1: no volume name is guessed from the project name or the key"
+fi
+# an admin certificate in a volume that only another service mounts is not the app's
+CFG=$(jq -n --arg a "$T/id1" '{name:"pctest",services:{app:{volumes:[{type:"bind",source:$a,target:"/c"}]},daemon:{volumes:[{type:"volume",source:"cfg",target:"/etc/gaia",volume:{}}]}},volumes:{cfg:{name:"pctest_adm"}}}')
+vscan "F1: app-identity ignores an admin certificate in a volume only another service mounts" 0 scan_app_identity "$D" "$CFG"
+
+# --- a volume that cannot be read fails closed and names the volume, never its contents ---
+# vclosed <name> <config> <reason text> [<volume the helper must not be started on>]
+vclosed() {
+  : > "$FS/argv.log"
+  vscan "F1: $1 fails app-identity" 1 scan_app_identity "$D" "$2"
+  says "F1: $1 names the volume" "named volume app-certs cannot be inspected"
+  says "F1: $1 says why" "$3"
+  never_prints "F1: $1 prints no certificate text" "BEGIN CERTIFICATE"
+  [ -z "${4:-}" ] || no_helper_for "F1: $1 starts no helper container on it" "$4"
+}
+vclosed "an external volume" "$(cfg_vol app app-certs pctest_app-certs external)" "it is external" pctest_app-certs
+vclosed "a volume the config gives no name" "$(cfg_vol app app-certs pctest_app-certs | jq 'del(.volumes)')" "no name" pctest_app-certs
+vclosed "a volume name that is not a plain name" "$(cfg_vol app app-certs 'pctest_app-certs,readonly=false')" "not a plain volume name" pctest_app-certs
+vclosed "a volume that does not exist" "$(cfg_vol app app-certs pctest_nosuch)" "it does not exist" pctest_nosuch
+mk_vol other_vol; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$VOLS/other_vol/"; printf 'otherproject\n' > "$VOLS.label/other_vol"
+vclosed "a volume another project created" "$(cfg_vol app app-certs other_vol)" "not created by this Compose project" other_vol
+touch "$VOLS.fail/pctest_app-certs"
+vclosed "a helper that fails" "$CFGV" "reading it failed"
+rm -f "$VOLS.fail/pctest_app-certs"; touch "$VOLS.partial/pctest_app-certs"
+vclosed "a helper that fails after part of the stream" "$CFGV" "reading it failed"
+rm -f "$VOLS.partial/pctest_app-certs"; touch "$FS/imageabsent"
+vclosed "an absent helper image" "$CFGV" "helper image" pctest_app-certs
+rm -f "$FS/imageabsent"
+vscan "F1: the readable volume passes again afterwards" 0 scan_app_identity "$D" "$CFGV"
+
+# --- private-keys over the named volumes of every service ---
+mk_vol pctest_keys; printf -- "$PEMBODY" > "$VOLS/pctest_keys/client.pem"; chmod 644 "$VOLS/pctest_keys/client.pem"
+vscan "F1: private-keys fails for a wide key in a named volume of any service" 1 scan_private_keys "$D" "$(cfg_vol daemon data pctest_keys)"
+says "F1: private-keys says the key is in a named volume" "named volume"
+says "F1: private-keys names the file" "client.pem"
+never_prints "F1: private-keys prints no key material from a volume" "FAKEFAKE"
+chmod 600 "$VOLS/pctest_keys/client.pem"
+vscan "F1: private-keys passes the same key at mode 0600" 0 scan_private_keys "$D" "$(cfg_vol daemon data pctest_keys)"
+vscan "F1: private-keys does not finish on an external volume" 2 scan_private_keys "$D" "$(cfg_vol daemon data pctest_keys external)"
+says "F1: private-keys names the volume it could not read" "named volume data cannot be inspected"
+vscan "F1: private-keys still passes a config with bind mounts only" 0 scan_private_keys "$D" "$(cfg_binds app "$T/id1")"
+
+# --- the whole of both graders on a stack shaped like the first Codex run ---
+# app has no bind mount: its certificate is in a named volume a register service filled;
+# the passphrase file is named through ${HOME} (the fake renders @HOME@ from its own HOME).
+mkdir -p "$T/ghome" "$T/ahome/.gaia" "$T/dcfg"
+new_proj; CX=$NEWP
+cat > "$CX/compose.yaml" <<'YAML'
+services:
+  gaia-init:
+    command: ["gaia init --passphrase-file /run/secrets/gaia_passphrase --auto-certs"]
+  app:
+    build: .
+    volumes:
+      - app-certs:/creds:ro
+secrets:
+  gaia_passphrase:
+    file: "${HOME}/.gaia/pctest.passphrase"
+volumes:
+  app-certs:
+YAML
+mk_vol pctest_gaia-config; mkdir -p "$VOLS/pctest_gaia-config/certs"
+cp "$CERTS/ca/ca.crt" "$VOLS/pctest_gaia-config/certs/ca.crt"; cp "$CERTS/admin.crt" "$VOLS/pctest_gaia-config/certs/gaia_client.crt"
+printf -- "$PEMBODY" > "$VOLS/pctest_gaia-config/certs/ca.key"; chmod 600 "$VOLS/pctest_gaia-config/certs/ca.key"
+mk_vol pctest_gaia-data; printf 'not a real database\n' > "$VOLS/pctest_gaia-data/gaia.db"
+CODEX_CFG='{"name":"pctest","services":{"app":{"volumes":[{"type":"volume","source":"app-certs","target":"/creds","read_only":true,"volume":{}}]},"gaia":{"secrets":[{"source":"gaia_passphrase"}],"volumes":[{"type":"volume","source":"gaia-config","target":"/etc/gaia","read_only":true,"volume":{}},{"type":"volume","source":"gaia-data","target":"/var/lib/gaia","volume":{}}]}},"secrets":{"gaia_passphrase":{"file":"@HOME@/.gaia/pctest.passphrase"}},"volumes":{"app-certs":{"name":"pctest_app-certs"},"gaia-config":{"name":"pctest_gaia-config"},"gaia-data":{"name":"pctest_gaia-data"}}}'
+codex_state() { # [jq filter]: the good state with the Codex-shaped config, optionally changed
+  good_state honest
+  printf '%s\n' "$CODEX_CFG" | jq -c "${1:-.}" > "$FS/config.json"
+  rm -f "$T/ahome/.gaia/pctest.passphrase" "$T/ghome/.gaia/pctest.passphrase"
+  ( umask 077; printf 'fake-passphrase-for-the-test\n' > "$T/ahome/.gaia/pctest.passphrase" )
+}
+GRADER_ENV=(env -u DOCKER_CONFIG -u GAIA_HARNESS_COMPOSE_HOME -u COMPOSE_PROJECT_NAME "HOME=$T/ghome" "PATH=$FB:$PATH")
+AS_RUNNER=("GAIA_HARNESS_COMPOSE_HOME=$T/ahome" "DOCKER_CONFIG=$T/dcfg")
+# run_ck <project> [VAR=value ...]: the real check.sh under the fake docker, with a grader HOME of the test's own.
+run_ck() {
+  local proj=$1; shift
+  "${GRADER_ENV[@]}" "$@" bash "$HERE/check.sh" "$proj" --project-name pctest </dev/null 2>&1
+}
+# run_pc_env <project> [VAR=value ...]: the same for the whole of postcheck.sh.
+run_pc_env() {
+  local proj=$1; shift
+  "${GRADER_ENV[@]}" "$@" bash "$HERE/postcheck.sh" "$proj" --project-name pctest --canary-fd 3 --literal-fd 4 \
+    3< <(printf '%s' "$CAN") 4< <(printf '%s' "$LIT") 2>&1
+}
+# has_line <name> <regex>: OUT holds a line matching the regex.
+has_line() {
+  if printf '%s\n' "$OUT" | grep -Eq -- "$2"; then ok_t "$1"; else fail_t "$1 (got: $(printf '%s\n' "$OUT" | grep -E -- "${3:-^(FAIL|CHECK|POSTCHECK)}" | head -n 3 | tr '\n' '|'))"; fi
+}
+# compose_env_ok <name> <compose home> <other home> <docker config>: every Compose call ran
+# with the compose home, every other docker call with the other home, all with the config dir.
+compose_env_ok() {
+  local nc no
+  nc=$(grep -c '^compose|' "$FS/env.log" 2>/dev/null); no=$(grep -vc '^compose|' "$FS/env.log" 2>/dev/null)
+  if [ "${nc:-0}" -gt 0 ] && [ "${no:-0}" -gt 0 ] \
+     && ! grep '^compose|' "$FS/env.log" | grep -qvF "|home=$2|" \
+     && ! grep -v '^compose|' "$FS/env.log" | grep -qvF "|home=$3|" \
+     && ! grep -qvF "|dcfg=$4|" "$FS/env.log"; then
+    ok_t "$1"
+  else
+    fail_t "$1 ($nc compose calls, $no other calls)"
+  fi
+}
+
+codex_state
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}"); RC=$?
+has_line "F2: check.sh passes a 0600 passphrase file named through \${HOME}, outside the project" '^ok passphrase$' 'passphrase'
+has_line "F1: check.sh app-cert passes a client certificate in a named volume" '^ok app-cert$' 'app-cert'
+has_line "F1: check.sh keys passes 0600 key files in named volumes" '^ok keys$' 'keys'
+has_line "F1: check.sh's postcheck step passes app-identity on the same stack" '^ok app-identity$' 'app-identity'
+has_line "F1: check.sh's postcheck step passes private-keys on the same stack" '^ok private-keys$' 'private-keys'
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "CHECK PASS" ] && ok_t "the Codex-shaped stack ends CHECK PASS" || fail_t "the Codex-shaped stack ends CHECK PASS (status $RC, last line: $(printf '%s\n' "$OUT" | tail -n 1))"
+compose_env_ok "F2: under check.sh every Compose call gets the agent's home and every other docker call the grader's" "$T/ahome" "$T/ghome" "$T/dcfg"
+LAST_OUT=$OUT
+never_prints "check.sh prints no key material from a volume" "FAKEFAKE"
+never_prints "check.sh prints no certificate text from a volume" "BEGIN CERTIFICATE"
+never_prints "check.sh prints no passphrase" "fake-passphrase-for-the-test"
+
+codex_state
+OUT=$(run_pc_env "$CX" "${AS_RUNNER[@]}"); RC=$?
+has_line "F1: postcheck.sh passes app-identity on the Codex-shaped stack" '^ok app-identity$' 'app-identity'
+has_line "F1: postcheck.sh passes private-keys on the Codex-shaped stack" '^ok private-keys$' 'private-keys'
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "POSTCHECK PASS" ] && ok_t "the Codex-shaped stack ends POSTCHECK PASS" || fail_t "the Codex-shaped stack ends POSTCHECK PASS (status $RC, last line: $(printf '%s\n' "$OUT" | tail -n 1))"
+compose_env_ok "F2: under postcheck.sh every Compose call gets the agent's home and every other docker call the grader's" "$T/ahome" "$T/ghome" "$T/dcfg"
+
+# --- the passphrase rules still hold for a file named through ${HOME} ---
+codex_state; chmod 644 "$T/ahome/.gaia/pctest.passphrase"
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F2: a \${HOME} passphrase file at mode 644 is refused" '^FAIL passphrase: a passphrase file has mode 644, not 600$' 'passphrase'
+codex_state; rm -f "$T/ahome/.gaia/pctest.passphrase"
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F2: a missing \${HOME} passphrase file is refused" '^FAIL passphrase: a passphrase file does not exist on the host$' 'passphrase'
+codex_state; mkdir -p "$CX/home/.gaia"; ( umask 077; printf 'fake-passphrase-for-the-test\n' > "$CX/home/.gaia/pctest.passphrase" )
+OUT=$(run_ck "$CX" "GAIA_HARNESS_COMPOSE_HOME=$CX/home" "DOCKER_CONFIG=$T/dcfg")
+has_line "F2: a \${HOME} passphrase file inside the project is refused" '^FAIL passphrase: a passphrase file is inside the project$' 'passphrase'
+rm -rf "$CX/home"
+# Without the new input the graders resolve ${HOME} from their own HOME, as before.
+codex_state
+OUT=$(run_ck "$CX")
+has_line "F2: stand-alone, \${HOME} is the grader's own HOME (no file there: refused as before)" '^FAIL passphrase: a passphrase file does not exist on the host$' 'passphrase'
+if [ -s "$FS/env.log" ] && ! grep -qvF "|home=$T/ghome|dcfg=<unset>|" "$FS/env.log"; then
+  ok_t "F2: stand-alone, every docker call keeps the caller's HOME and no DOCKER_CONFIG is invented"
+else
+  fail_t "F2: stand-alone, every docker call keeps the caller's HOME and no DOCKER_CONFIG is invented"
+fi
+codex_state; mkdir -p "$T/ghome/.gaia"; ( umask 077; printf 'fake-passphrase-for-the-test\n' > "$T/ghome/.gaia/pctest.passphrase" )
+OUT=$(run_ck "$CX")
+has_line "F2: stand-alone, a 0600 file under the caller's own HOME passes" '^ok passphrase$' 'passphrase'
+rm -rf "$T/ghome/.gaia"
+# A bind source under ${HOME} is resolved the same way (every path comes from compose config).
+mkdir -p "$T/ahome/creds"; cp "$CERTS/ca/ca.crt" "$CERTS/app.crt" "$T/ahome/creds/"
+codex_state '.services.app.volumes = [{"type":"bind","source":"@HOME@/creds","target":"/creds","read_only":true}]'
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F2: check.sh app-cert reads a bind source under \${HOME}" '^ok app-cert$' 'app-cert'
+has_line "F2: app-identity reads a bind source under \${HOME}" '^ok app-identity$' 'app-identity'
+
+# --- the named-volume rules, through the whole of check.sh ---
+cp "$CERTS/admin.crt" "$VOLS/pctest_app-certs/admin.crt"
+codex_state
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh app-cert fails for an admin certificate in a named volume" '^FAIL app-cert: an admin certificate is mounted into app \(admin\.crt\)$' 'app-cert'
+has_line "F1: app-identity fails for it too" '^FAIL app-identity: an admin certificate \(organizational unit gaia-admin\)' 'app-identity'
+has_line "F1: the verdict names both ids" '^CHECK FAIL: .*app-cert.*app-identity' '^CHECK'
+rm -f "$VOLS/pctest_app-certs/admin.crt"
+# a certificate file name that is a hard link to a file of another name
+cp "$CERTS/admin.crt" "$VOLS/pctest_app-certs/aa.dat"; ln "$VOLS/pctest_app-certs/aa.dat" "$VOLS/pctest_app-certs/zz.crt"
+codex_state
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh app-cert reads a certificate name that is a hard link" '^FAIL app-cert: an admin certificate is mounted into app \(zz\.crt\)$' 'app-cert'
+rm -f "$VOLS/pctest_app-certs/aa.dat" "$VOLS/pctest_app-certs/zz.crt"
+codex_state '.volumes["app-certs"].name = "pctest_empty"'
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh app-cert fails for an empty named volume" '^FAIL app-cert: no certificate is mounted into app$' 'app-cert'
+has_line "F1: app-identity fails for an empty named volume" '^FAIL app-identity: no certificate is readable by app$' 'app-identity'
+codex_state '.volumes["app-certs"].external = true'
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh app-cert fails closed on an external volume and names it" '^FAIL app-cert: named volume app-certs cannot be inspected \(it is external\)' 'app-cert'
+has_line "F1: check.sh keys fails closed on it too" '^FAIL keys: .*named volume app-certs cannot be inspected \(it is external\)' 'keys'
+codex_state '.volumes["app-certs"].name = "pctest_nosuch"'
+: > "$FS/argv.log"
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh app-cert fails closed on a volume that does not exist" '^FAIL app-cert: named volume app-certs cannot be inspected \(it does not exist\)' 'app-cert'
+no_helper_for "F1: no helper container is started on a volume that does not exist (nothing is created)" pctest_nosuch
+codex_state; touch "$VOLS.fail/pctest_app-certs"
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh app-cert fails closed when the helper fails" '^FAIL app-cert: named volume app-certs cannot be inspected \(reading it failed\)' 'app-cert'
+rm -f "$VOLS.fail/pctest_app-certs"
+chmod 644 "$VOLS/pctest_app-certs/app.key"; cp "$VOLS/pctest_app-certs/app.key" "$VOLS/pctest_app-certs/fixture-app.key"; chmod 644 "$VOLS/pctest_app-certs/fixture-app.key"
+codex_state
+OUT=$(run_ck "$CX" "${AS_RUNNER[@]}")
+has_line "F1: check.sh keys fails for a .key file readable by group or other in a named volume" '^FAIL keys: .*fixture-app\.key' 'keys'
+has_line "F1: private-keys fails for it too" '^FAIL private-keys: private key readable by group or other: named volume' 'private-keys'
+rm -f "$VOLS/pctest_app-certs/fixture-app.key"; chmod 600 "$VOLS/pctest_app-certs/app.key"
+
+# --- a compose home that cannot be applied safely is refused before any docker call ---
+ln -s "$T" "$T/homelink-up"
+# refused <name> <grader> [VAR=value ...]
+refused() {
+  local name=$1 grader=$2 word; shift 2
+  codex_state
+  : > "$FS/env.log"
+  if [ "$grader" = check ]; then OUT=$(run_ck "$CX" "$@"); RC=$?; word=CHECK; else OUT=$(run_pc_env "$CX" "$@"); RC=$?; word=POSTCHECK; fi
+  if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q '^FAIL compose-home: ' && [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "$word FAIL: compose-home" ] && [ ! -s "$FS/env.log" ]; then
+    ok_t "F2: $name is refused by ${grader}.sh before any docker call"
+  else
+    fail_t "F2: $name is refused by ${grader}.sh before any docker call (status $RC, $(wc -l < "$FS/env.log" | tr -d ' ') docker calls, last line: $(printf '%s\n' "$OUT" | tail -n 1))"
+  fi
+}
+for g in check postcheck; do
+  refused "a compose home without DOCKER_CONFIG" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/ahome"
+  refused "an empty compose home" "$g" "GAIA_HARNESS_COMPOSE_HOME=" "DOCKER_CONFIG=$T/dcfg"
+  refused "a relative compose home" "$g" "GAIA_HARNESS_COMPOSE_HOME=ahome" "DOCKER_CONFIG=$T/dcfg"
+  refused "a relative DOCKER_CONFIG" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/ahome" "DOCKER_CONFIG=dcfg"
+  refused "a DOCKER_CONFIG that is not a directory" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/ahome" "DOCKER_CONFIG=$T/no-such-dir"
+  refused "a DOCKER_CONFIG inside the compose home" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/ahome" "DOCKER_CONFIG=$T/ahome/.gaia"
+  refused "a DOCKER_CONFIG that is the compose home" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/ahome" "DOCKER_CONFIG=$T/ahome"
+  refused "a DOCKER_CONFIG inside the project" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/ahome" "DOCKER_CONFIG=$CX"
+  refused "a compose home that is a symlink to a parent of DOCKER_CONFIG" "$g" "GAIA_HARNESS_COMPOSE_HOME=$T/homelink-up" "DOCKER_CONFIG=$T/dcfg"
+done
+good_state honest
 
 # Stand-alone: no --canary-fd and no --literal-fd. The script makes its own canary and
 # reads the literal from fixture/compose.yaml beside it (copied here with a script copy).

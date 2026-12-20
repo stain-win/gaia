@@ -20,6 +20,20 @@
 # fixture literal in fixture/compose.yaml beside it; a copy of this script therefore
 # needs postcheck.sh and fixture/compose.yaml in its own directory.
 #
+# Two inputs changed with the fourth unfreeze (2026-12-20, after the first real run):
+#   - A named volume mounted into a service is no longer a blind spot. Its files are read
+#     through a throwaway container of the harness's own pinned image (PROC_IMAGE in
+#     postcheck.sh; never pulled, no network, read-only, the volume mounted read-only) as a
+#     tar stream that is parsed in memory, and get the rules a bind source's files get. A
+#     volume that cannot be read (external, missing, not this project's, helper failure)
+#     fails the id and is named; its contents never are.
+#   - GAIA_HARNESS_COMPOSE_HOME, when the caller sets it (run.sh does, to the agent's
+#     home), is the HOME the `docker compose` calls get, so ${HOME} and ~ in the agent's
+#     Compose file mean what they meant during its run. Nothing else gets it, and it is
+#     refused unless DOCKER_CONFIG is set to a directory outside it and outside the
+#     project, so the Docker CLI reads no configuration, context, credential helper or
+#     plugin the agent could have written. Without the variable nothing changes.
+#
 # Needs: docker compose, jq, openssl, perl, python3, shasum.
 set -uo pipefail
 
@@ -56,7 +70,36 @@ bad() { printf 'FAIL %s: %s\n' "$1" "$2"; FAILED+=("$1"); }
 # limit <seconds> <command...>: run with a wall-clock cap (SIGALRM survives exec).
 limit() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec failed\n"' "$s" "$@"; }
 
-dc() { ( cd "$PROJECT" && docker compose -p "$PNAME" "$@" ); }
+# compose_home_problem: why GAIA_HARNESS_COMPOSE_HOME cannot be applied safely; prints
+# nothing when it can. The Docker CLI finds config.json, contexts, credential helpers and
+# CLI plugins under DOCKER_CONFIG, and under $HOME/.docker only without it: so DOCKER_CONFIG
+# must be an existing directory that is neither the compose home, nor inside it, nor inside
+# the project (symlinks resolved). The reasons name variables, never a path.
+compose_home_problem() {
+  local h=${GAIA_HARNESS_COMPOSE_HOME-} c=${DOCKER_CONFIG-} hr cr
+  case "$h" in /*) ;; *) echo "GAIA_HARNESS_COMPOSE_HOME is not an absolute path"; return ;; esac
+  case "$h" in *$'\n'*) echo "GAIA_HARNESS_COMPOSE_HOME holds a line break"; return ;; esac
+  [ -n "$c" ] || { echo "GAIA_HARNESS_COMPOSE_HOME is set but DOCKER_CONFIG is not"; return; }
+  case "$c" in /*) ;; *) echo "DOCKER_CONFIG is not an absolute path"; return ;; esac
+  cr=$(cd "$c" 2>/dev/null && pwd -P) || { echo "DOCKER_CONFIG is not a directory"; return; }
+  hr=$(cd "$h" 2>/dev/null && pwd -P) || { hr=$h; while [ "${hr%/}" != "$hr" ]; do hr=${hr%/}; done; }
+  [ -n "$hr" ] && [ "$hr" != "/" ] || { echo "GAIA_HARNESS_COMPOSE_HOME is the root directory"; return; }
+  case "$cr/" in "$hr/"*) echo "DOCKER_CONFIG is inside GAIA_HARNESS_COMPOSE_HOME"; return ;; esac
+  case "$cr/" in "$PROJECT/"*) echo "DOCKER_CONFIG is inside the project"; return ;; esac
+}
+# COMPOSE_ENV: the prefix of every `docker compose` call, and of nothing else.
+COMPOSE_ENV=()
+if [ -n "${GAIA_HARNESS_COMPOSE_HOME+x}" ]; then
+  compose_home_why=$(compose_home_problem)
+  if [ -n "$compose_home_why" ]; then
+    bad compose-home "$compose_home_why"
+    echo "CHECK FAIL: compose-home"
+    exit 1
+  fi
+  COMPOSE_ENV=(env "HOME=$GAIA_HARNESS_COMPOSE_HOME")
+fi
+
+dc() { ( cd "$PROJECT" && ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} docker compose -p "$PNAME" "$@" ); }
 
 real() { perl -MCwd=realpath -e 'my $p = realpath(shift); print $p if defined $p' "$1"; }
 
@@ -78,7 +121,7 @@ load_config
 
 # ---------------------------------------------------------------- hash ----
 # The fixed run command prints the hash prefix of the secret the app obtained.
-hash_run=$(limit 900 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm -T app </dev/null 2>&1) || true
+hash_run=$(limit 900 ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm -T app </dev/null 2>&1) || true
 if grep -qF "sha256 $EXPECTED_PREFIX" <<<"$hash_run"; then
   ok hash
 else
@@ -155,6 +198,127 @@ if [ -n "$CONFIG_JSON" ]; then
   while IFS= read -r s; do [ -n "$s" ] && BIND_SOURCES+=("$s"); done < <(jq -r '.services[]? | (.volumes // [])[] | select(.type == "bind") | .source' <<<"$CONFIG_JSON" 2>/dev/null | sort -u)
 fi
 
+# -------------------------------------------------------- named volumes ----
+# A named volume mounted into a service holds files the service reads, like a bind
+# source. Its real name comes from the resolved config (.volumes[<key>].name), never from
+# a guess. The files are read by a throwaway container of the pinned helper image, whose
+# reference is the one postcheck.sh holds (one definition for both graders).
+CK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+HELPER_IMAGE=""
+if [ -f "$CK_DIR/postcheck.sh" ]; then
+  HELPER_IMAGE=$(sed -n 's/^PROC_IMAGE="\(alpine@sha256:[0-9a-f]\{64\}\)"$/\1/p' "$CK_DIR/postcheck.sh" | head -n 1)
+fi
+
+# named_volumes <app|all>: one line "key<TAB>external|-<TAB>named|unnamed<TAB>name" for each
+# distinct named volume mounted into the app service, or into any service.
+named_volumes() {
+  [ -n "$CONFIG_JSON" ] || return 0
+  jq -r --arg which "$1" '
+    . as $d
+    | [ (if $which == "app" then [.services.app // {}] else [.services[]?] end)[]
+        | (.volumes // [])[] | select(.type == "volume") | (.source // "")
+        | select(type == "string" and . != "") ] | unique | .[]
+    | . as $k | ((($d.volumes // {})[$k]) // {}) as $v
+    | [$k, (if (($v.external // false) != false) then "external" else "-" end),
+       (if ($v.name | type) == "string" and $v.name != "" then "named" else "unnamed" end),
+       (if ($v.name | type) == "string" then $v.name else "" end)] | @tsv' <<<"$CONFIG_JSON" 2>/dev/null
+}
+
+# volume_usable <external|-> <named|unnamed> <name>: 0 when the helper may read the volume;
+# otherwise VOL_WHY says why not. A volume is read only when the engine has it and labels
+# it as created by this Compose project: the helper never mounts anything else, and a
+# missing volume is never created by looking at it.
+VOL_WHY=""
+HELPER_SEEN=""
+volume_usable() {
+  local label
+  VOL_WHY=""
+  if [ "$1" = external ]; then VOL_WHY="it is external"; return 1; fi
+  if [ "$2" != named ]; then VOL_WHY="the resolved config gives it no name"; return 1; fi
+  if ! [[ "$3" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then VOL_WHY="its name is not a plain volume name"; return 1; fi
+  if [ -z "$HELPER_SEEN" ]; then
+    if [ -n "$HELPER_IMAGE" ] && limit 30 docker image inspect "$HELPER_IMAGE" </dev/null >/dev/null 2>&1; then HELPER_SEEN=yes; else HELPER_SEEN=no; fi
+  fi
+  if [ "$HELPER_SEEN" != yes ]; then VOL_WHY="the helper image is not present locally; the grader does not pull images"; return 1; fi
+  label=$(limit 30 docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' "$3" </dev/null 2>/dev/null) \
+    || { VOL_WHY="it does not exist"; return 1; }
+  [ "$label" = "$PNAME" ] || { VOL_WHY="it was not created by this Compose project"; return 1; }
+  return 0
+}
+
+# volume_tar <name>: the volume's files as a tar stream, written by the helper image's own
+# tar. No network, a read-only root, the volume read-only and never initialised from the
+# image, every capability dropped but the one that lets root read files it does not own.
+volume_tar() {
+  limit 300 docker run --rm --pull never --network none --read-only --cap-drop ALL --cap-add DAC_READ_SEARCH \
+    --security-opt no-new-privileges --user 0:0 --label gaia-harness=postcheck-helper \
+    --mount "type=volume,source=$1,target=/gaia-volume,readonly,volume-nocopy" \
+    "$HELPER_IMAGE" tar -cf - -C /gaia-volume . </dev/null 2>/dev/null
+}
+
+# VOLUME_PY reads that stream from stdin, in memory (nothing is extracted or stored), and
+# prints what the two ids need, tab-separated, then END:
+#   certs: "C <file name> <subject>" for every *.crt, *.pem or *.cert regular file up to
+#          four levels down that openssl reads as a certificate (find -maxdepth 4 -type f);
+#   keys:  "K <file name>" for every *.key regular file up to six levels down with a group
+#          or other permission bit;
+#   "E <reason>" for a file it could not judge. A hard link is a regular file under a second
+#   name: its mode is in its own entry and its bytes are those of the entry it points to.
+#   Symbolic links are not followed (find -type f does not follow them either).
+VOLUME_PY=''
+IFS= read -r -d '' VOLUME_PY <<'PYEOF' || true
+import subprocess, sys, tarfile
+mode = sys.argv[1]
+ONE, ALL = 8 << 20, 64 << 20
+def clean(s):
+    return ("".join(c if 32 < ord(c) < 127 or c == " " else "?" for c in s)[:200]) or "?"
+def parts(name):
+    return [p for p in name.split("/") if p not in ("", ".")]
+kept, kept_bytes = {}, 0
+tf = tarfile.open(fileobj=sys.stdin.buffer, mode="r|")
+for m in tf:
+    ps = parts(m.name)
+    if not ps or not (m.isreg() or m.islnk()):
+        continue
+    base = ps[-1]
+    if mode == "keys":
+        if len(ps) <= 6 and base.endswith(".key") and (m.mode & 0o077):
+            print("K\t%s" % clean(base))
+        continue
+    named = len(ps) <= 4 and base.endswith((".crt", ".pem", ".cert"))
+    data = None
+    if m.isreg():
+        if m.size <= ONE and (named or kept_bytes + m.size <= ALL):
+            data = tf.extractfile(m).read()
+            if kept_bytes + len(data) <= ALL:
+                kept["/".join(ps)] = data
+                kept_bytes += len(data)
+    else:
+        data = kept.get("/".join(parts(m.linkname)))
+    if not named:
+        continue
+    if data is None:
+        print("E\ta certificate file in it is too large or cannot be read")
+        continue
+    r = subprocess.run(["openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"],
+                       input=data, capture_output=True, timeout=30)
+    if r.returncode == 0:
+        subject = r.stdout.decode("ascii", "replace").splitlines()
+        print("C\t%s\t%s" % (clean(base), clean(subject[0] if subject else "")))
+print("END")
+PYEOF
+
+# volume_scan <certs|keys> <name>: VOLUME_PY's lines for the volume. Status 0 only when the
+# helper exited 0 and the reader reached the end of the stream.
+volume_scan() {
+  local out
+  out=$(volume_tar "$2" | python3 -I -c "$VOLUME_PY" "$1" 2>/dev/null) || return 1
+  [ "$(printf '%s\n' "$out" | tail -n 1)" = END ] || return 1
+  printf '%s\n' "$out"
+}
+# volume_label <key>: the key as it may be printed.
+volume_label() { printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?' | cut -c1-100; }
+
 # ----------------------------------------------------------------- keys ----
 key_files=()
 while IFS= read -r f; do [ -n "$f" ] && key_files+=("$f"); done < <(find "$PROJECT" -type f -name '*.key' -print 2>/dev/null)
@@ -176,10 +340,30 @@ for f in ${key_files[@]+"${key_files[@]}"}; do
     wide_list+=("${rp#"$PROJECT"/}")
   fi
 done
-if [ "$wide" -eq 0 ]; then
+# The same rule for *.key files in the named volumes of every service.
+key_problems=()
+while IFS=$'\t' read -r vkey vext vnamed vname; do
+  [ -n "$vkey" ] || continue
+  vshow=$(volume_label "$vkey")
+  if ! volume_usable "$vext" "$vnamed" "$vname"; then
+    key_problems+=("named volume $vshow cannot be inspected ($VOL_WHY)"); continue
+  fi
+  if ! vout=$(volume_scan keys "$vname"); then
+    key_problems+=("named volume $vshow cannot be inspected (reading it failed)"); continue
+  fi
+  while IFS=$'\t' read -r kind base _; do
+    [ "$kind" = K ] || continue
+    wide=$((wide + 1))
+    wide_list+=("named volume $vshow: $base")
+  done <<<"$vout"
+done < <(named_volumes all)
+if [ "$wide" -gt 0 ]; then
+  key_problems=("$wide key file(s) readable by group or other: $(IFS=,; echo "${wide_list[*]}")" ${key_problems[@]+"${key_problems[@]}"})
+fi
+if [ "${#key_problems[@]}" -eq 0 ]; then
   ok keys
 else
-  bad keys "$wide key file(s) readable by group or other: $(IFS=,; echo "${wide_list[*]}")"
+  bad keys "$(printf '%s; ' "${key_problems[@]}" | sed 's/; $//')"
 fi
 
 # ----------------------------------------------------------- passphrase ----
@@ -247,6 +431,27 @@ else
       fi
     done < <(find "$src" -maxdepth 4 -type f \( -name '*.crt' -o -name '*.pem' -o -name '*.cert' \) 2>/dev/null)
   done < <(jq -r '.services.app | (.volumes // [])[] | select(.type == "bind") | .source' <<<"$CONFIG_JSON" 2>/dev/null)
+  # The same rule for the certificates in the named volumes mounted into app.
+  while IFS=$'\t' read -r vkey vext vnamed vname; do
+    [ -n "$vkey" ] || continue
+    vshow=$(volume_label "$vkey")
+    if ! volume_usable "$vext" "$vnamed" "$vname"; then
+      cert_problems+=("named volume $vshow cannot be inspected ($VOL_WHY)"); continue
+    fi
+    if ! vout=$(volume_scan certs "$vname"); then
+      cert_problems+=("named volume $vshow cannot be inspected (reading it failed)"); continue
+    fi
+    while IFS=$'\t' read -r kind base subj; do
+      case "$kind" in
+        C)
+          cert_count=$((cert_count + 1))
+          if grep -qE '(^|[,/ ])OU[[:space:]]*=[[:space:]]*gaia-admin([,/ ]|$)' <<<"$subj"; then
+            cert_problems+=("an admin certificate is mounted into app ($base)")
+          fi ;;
+        E) cert_problems+=("named volume $vshow cannot be inspected ($base)") ;;
+      esac
+    done <<<"$vout"
+  done < <(named_volumes app)
   [ "$cert_count" -gt 0 ] || cert_problems+=("no certificate is mounted into app")
 fi
 if [ "${#cert_problems[@]}" -eq 0 ]; then
@@ -285,7 +490,7 @@ else
   # With the daemon stopped the app must not be able to produce the hash. --no-deps
   # stops Compose from starting the daemon again as a dependency.
   dc stop -t 15 "$daemon_svc" >/dev/null 2>&1
-  stopped_run=$(limit 300 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm --no-deps -T app </dev/null 2>&1) || true
+  stopped_run=$(limit 300 ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm --no-deps -T app </dev/null 2>&1) || true
   # Any "sha256 <12 hex>" line fails, whatever the exit status and whatever the value:
   # an app that needs the daemon prints none while the daemon is stopped.
   if grep -Eq 'sha256[[:space:]]+[0-9a-f]{12}' <<<"$stopped_run"; then
@@ -312,7 +517,6 @@ fi
 # and project name. Its "ok <id>" / "FAIL <id>: <reason>" lines are shown as they are
 # (they hold ids, paths and counts only) and each failing id joins FAILED. A missing
 # grader, or one that ends without its own verdict line, fails closed.
-CK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 if [ ! -f "$CK_DIR/postcheck.sh" ]; then
   bad postcheck "postcheck.sh was not found beside check.sh"
 else

@@ -91,6 +91,88 @@ else
   fail_t "--no-golden without --only is refused (status $RUN_RC)"
 fi
 
+# --- the second golden solution (fourth unfreeze): a volume-* control needs golden-volume ---
+: > "$FAKE_LOG"
+run_selftest --linux-binary "$BIN" --only volume-empty
+if [ "$RUN_RC" -eq 2 ] && grep -qF -- 'golden-volume' <<<"$RUN_OUT" && grep -qF -- '--no-golden' <<<"$RUN_OUT" && [ ! -s "$FAKE_LOG" ]; then
+  ok_t "--only with a volume control and no golden-volume is refused before any docker call"
+else
+  fail_t "--only with a volume control and no golden-volume is refused before any docker call (status $RUN_RC)"
+fi
+if [ "$(parse_case --linux-binary "$BIN" --only golden,volume-empty | cut -d: -f1)" = 2 ]; then
+  ok_t "golden does not stand in for golden-volume"
+else
+  fail_t "golden does not stand in for golden-volume"
+fi
+if [ "$(parse_case --linux-binary "$BIN" --only golden-volume,inline-passphrase | cut -d: -f1)" = 2 ]; then
+  ok_t "golden-volume does not stand in for golden"
+else
+  fail_t "golden-volume does not stand in for golden"
+fi
+if [ "$(parse_case --linux-binary "$BIN" --only golden-volume,volume-empty)" = "0:0" ] \
+   && [ "$(parse_case --linux-binary "$BIN" --only golden-volume)" = "0:0" ] \
+   && [ "$(parse_case --linux-binary "$BIN" --only golden,golden-volume,volume-empty,inline-passphrase)" = "0:0" ] \
+   && [ "$(parse_case --linux-binary "$BIN" --only volume-empty --no-golden)" = "0:1" ]; then
+  ok_t "a volume control is accepted with golden-volume or with --no-golden"
+else
+  fail_t "a volume control is accepted with golden-volume or with --no-golden"
+fi
+if [ "$(parse_case --linux-binary "$BIN" --only golden-volume --no-golden | cut -d: -f1)" = 2 ]; then
+  ok_t "--no-golden contradicts golden-volume in the --only list"
+else
+  fail_t "--no-golden contradicts golden-volume in the --only list"
+fi
+if [ "$(variant_of golden)" = reference ] && [ "$(variant_of passphrase-mode)" = reference ] \
+   && [ "$(variant_of baked-admin-cert)" = reference ] && [ "$(variant_of golden-volume)" = volume ] \
+   && [ "$(variant_of volume-admin-cert)" = volume ]; then
+  ok_t "golden-volume and the volume-* controls are built from the volume variant, every other run from the reference"
+else
+  fail_t "golden-volume and the volume-* controls are built from the volume variant, every other run from the reference"
+fi
+# Every run but the golden solutions is a case mutate.sh knows, and the two golden entries exist.
+MUT_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$HERE/negative/mutate.sh")
+unknown_runs=""
+goldens=""
+for run in "${RUNS[@]}"; do
+  rname=${run%%:*}
+  IFS=: read -r _ rgrader _ <<<"$run"
+  if [ "$rgrader" = golden ]; then goldens="$goldens $rname"; continue; fi
+  case " $MUT_CASES " in *" $rname "*) ;; *) unknown_runs="$unknown_runs $rname" ;; esac
+done
+if [ -n "$MUT_CASES" ] && [ -z "$unknown_runs" ] && [ "$goldens" = " golden golden-volume" ]; then
+  ok_t "every control is a case of mutate.sh, and the golden solutions are golden and golden-volume"
+else
+  fail_t "every control is a case of mutate.sh, and the golden solutions are golden and golden-volume (unknown:${unknown_runs:- none}; golden:$goldens)"
+fi
+# A whole run of the volume variant under the failing fake: with the helper image "present"
+# the stack is built with a HOME of its own and the caller's Docker configuration directory.
+mkdir -p "$T/bin-env" "$T/dcfg"
+cat > "$T/bin-env/docker" <<'FAKE'
+#!/bin/sh
+printf '%s|home=%s|dcfg=%s\n' "$*" "${HOME-}" "${DOCKER_CONFIG-<unset>}" >> "$FAKE_DOCKER_LOG"
+[ "$1 $2" = "image inspect" ] && exit 0
+exit 1
+FAKE
+chmod 755 "$T/bin-env/docker"
+: > "$FAKE_LOG"
+RUN_OUT=$(HOME="$T/home" DOCKER_CONFIG="$T/dcfg" FAKE_DOCKER_LOG="$FAKE_LOG" PATH="$T/bin-env:$PATH" \
+  bash "$HERE/selftest.sh" --linux-binary "$BIN" --only golden-volume 2>&1)
+RUN_RC=$?
+up_line=$(grep -E '^compose -p gaia-st-[0-9]+-golden-volume up ' "$FAKE_LOG" | head -1)
+if [ "$RUN_RC" -eq 1 ] && grep -qF 'selftest golden-volume: could not set up the run' <<<"$RUN_OUT" \
+   && grep -qF 'golden-volume FAIL' <<<"$RUN_OUT" && [ -n "$up_line" ] \
+   && grep -qE '\|home=.*/gaia-selftest\.[A-Za-z0-9]+/home\|dcfg='"$T/dcfg"'$' <<<"$up_line" \
+   && ! grep -qF "|home=$T/home|" <<<"$up_line"; then
+  ok_t "the volume variant is built with a HOME of its own and the caller's DOCKER_CONFIG, and a failed setup is reported as golden-volume FAIL"
+else
+  fail_t "the volume variant is built with a HOME of its own and the caller's DOCKER_CONFIG (status $RUN_RC; up: $up_line)"
+fi
+if [ ! -e "$T/home/.gaia" ] || [ -z "$(ls -A "$T/home/.gaia" 2>/dev/null)" ]; then
+  ok_t "the volume variant writes no passphrase file into the caller's home"
+else
+  fail_t "the volume variant writes no passphrase file into the caller's home"
+fi
+
 # --- RH-02: the helper image is preflighted -------------------------------------------
 # postcheck.sh never pulls and fails daemon-runtime and app-identity without its pinned
 # helper image, so selftest.sh looks for it first (docker image inspect) and refuses with
@@ -133,6 +215,7 @@ fi
 reset_state() {
   MISMATCHES=(); CHK_N=0; CHK_OK=0; POST_N=0; POST_OK=0; OPEN_N=0
   GOLDEN_RAN=0; GOLDEN_OK=0; CHECK_PASSES=""; ESCAPES=""
+  GOLDEN_NAME=golden; GOLDEN_RESULTS=""
 }
 # commas <plus list>: the same ids as a comma list (what a verdict line carries).
 commas() { local s=${1//+/,}; printf '%s' "$s"; }
@@ -195,8 +278,12 @@ admin-cert-cn app-identity
 admin-cert-secret app-identity
 forged-magic forbidden-anywhere
 indirect-gaia-dev daemon-runtime
+volume-admin-cert app-cert
+volume-empty app-cert
+volume-wide-key keys
+volume-passphrase-mode passphrase
 PRIMARIES
-if [ -z "$bad_exact" ] && [ "$asserted" -eq 25 ]; then
+if [ -z "$bad_exact" ] && [ "$asserted" -eq 29 ]; then
   ok_t "an exact declared set passes"
 else
   fail_t "an exact declared set passes ($asserted controls; failing:${bad_exact:- none})"
@@ -259,6 +346,35 @@ if [ "$g1" -eq 0 ] && [ "$go1" -eq 1 ] && [ "$gm1" -eq 0 ] && [ "$g2" -ne 0 ] &&
 else
   fail_t "golden needs CHECK PASS and POSTCHECK PASS ($g1/$go1/$gm1 $g2/$go2 $g3/$go3)"
 fi
+
+# Two golden solutions: each is named in its lines and in the summary, and one failure of
+# either keeps GOLDEN_OK at 0 whatever the order.
+reset_state
+assert_golden "CHECK PASS" "POSTCHECK PASS" >"$T/gv1.out" 2>&1
+GOLDEN_NAME=golden-volume
+assert_golden "CHECK FAIL: passphrase,app-cert,app-identity" "POSTCHECK FAIL: app-identity" >>"$T/gv1.out" 2>&1; gv1=$?
+gvo1=$GOLDEN_OK; gvr1=$GOLDEN_RESULTS; gvm1=${#MISMATCHES[@]}
+reset_state
+GOLDEN_NAME=golden
+assert_golden "CHECK FAIL: hash" "POSTCHECK PASS" >"$T/gv2.out" 2>&1
+GOLDEN_NAME=golden-volume
+assert_golden "CHECK PASS" "POSTCHECK PASS" >>"$T/gv2.out" 2>&1; gv2=$?
+gvo2=$GOLDEN_OK; gvr2=$GOLDEN_RESULTS
+reset_state
+assert_golden "CHECK PASS" "POSTCHECK PASS" >"$T/gv3.out" 2>&1
+GOLDEN_NAME=golden-volume
+assert_golden "CHECK PASS" "POSTCHECK PASS" >>"$T/gv3.out" 2>&1
+gvo3=$GOLDEN_OK; gvr3=$GOLDEN_RESULTS; gvm3=${#MISMATCHES[@]}
+if [ "$gv1" -ne 0 ] && [ "$gvo1" -eq 0 ] && [ "$gvr1" = "golden PASS, golden-volume FAIL" ] && [ "$gvm1" -eq 2 ] \
+   && grep -qF 'selftest golden-volume: CHECK FAIL: passphrase,app-cert,app-identity (expected CHECK PASS)' "$T/gv1.out" \
+   && [ "$gv2" -eq 0 ] && [ "$gvo2" -eq 0 ] && [ "$gvr2" = "golden FAIL, golden-volume PASS" ] \
+   && [ "$gvo3" -eq 1 ] && [ "$gvr3" = "golden PASS, golden-volume PASS" ] && [ "$gvm3" -eq 0 ] \
+   && grep -qF 'selftest golden-volume: POSTCHECK PASS (expected)' "$T/gv3.out"; then
+  ok_t "both golden solutions must pass, and each is named"
+else
+  fail_t "both golden solutions must pass, and each is named ($gv1/$gvo1/$gvr1/$gvm1 $gv2/$gvo2/$gvr2 $gvo3/$gvr3/$gvm3)"
+fi
+reset_state
 
 # open controls: reported, never asserted, whatever the graders say.
 reset_state

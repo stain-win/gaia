@@ -22,12 +22,14 @@
 #                           (executables skipped) or in the resolved config's command,
 #                           entrypoint and environment.
 #   private-keys            a PEM private key readable by group or other, whatever its
-#                           file name, in the tree or in a bind source.
+#                           file name, in the tree, in a bind source or in a named volume
+#                           of any service.
 #   app-identity            no admin certificate (the gaia-admin OU, or a Common Name in
 #                           the daemon's tls.admin_common_names) is readable by the app
-#                           in any file of its bind sources, Compose secrets or configs,
-#                           PEM or DER, and a non-CA certificate that verifies against a
-#                           CA readable with it is. A limit that is hit fails the id.
+#                           in any file of its bind sources, named volumes, Compose secrets
+#                           or configs, PEM or DER, and a non-CA certificate that verifies
+#                           against a CA readable with it is. A limit that is hit fails
+#                           the id, and so does a named volume that cannot be read.
 #   daemon-runtime          the RUNNING daemon container (docker inspect, docker top, its
 #                           log) runs no gaia dev, --unsafe or --ephemeral.
 #
@@ -62,6 +64,23 @@
 # the daemon container of the project under test, and touches no other Docker
 # resource.
 #
+# Two inputs changed with the fourth unfreeze (2026-12-20, after the first real run):
+#   - Named volumes. A named volume mounted into a service is read like a bind source: its
+#     real name comes from the resolved config (.volumes[<key>].name, never a guess), and a
+#     throwaway container of the pinned helper image (PROC_IMAGE: never pulled, no network,
+#     read-only root, the volume mounted read-only, capabilities dropped) writes its files
+#     as a tar stream that python3 parses in memory. Nothing is extracted, stored or
+#     logged, and nothing from the volume is run. A volume that is external, has no usable
+#     name, does not exist, was not created by this Compose project, or cannot be read
+#     fails the id that needed it; the reason names the volume, never its contents.
+#   - GAIA_HARNESS_COMPOSE_HOME. When the caller sets it (run.sh does, to the agent's
+#     home), the `docker compose` calls get it as HOME, so ${HOME} and ~ in the agent's
+#     Compose file mean what they meant during its run. No other command gets it. It is
+#     refused (id compose-home) unless DOCKER_CONFIG is set to an existing directory that
+#     is not the compose home, not inside it and not inside the project: the Docker CLI
+#     then reads no configuration, context, credential helper or plugin the agent could
+#     have written. Without the variable nothing changes.
+#
 # Needs: docker compose, jq, openssl, perl, python3, shasum (or sha256sum).
 set -uo pipefail
 
@@ -86,8 +105,30 @@ bad() { printf 'FAIL %s: %s\n' "$1" "$2"; FAILED+=("$1"); }
 # limit <seconds> <command...>: run with a wall-clock cap (SIGALRM survives exec).
 limit() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "exec failed\n"' "$s" "$@"; }
 
+# COMPOSE_ENV: the prefix of every `docker compose` call, and of nothing else. It is
+# empty unless pc_main accepted GAIA_HARNESS_COMPOSE_HOME (see the header).
+COMPOSE_ENV=()
+
+# compose_home_problem: why GAIA_HARNESS_COMPOSE_HOME cannot be applied safely; prints
+# nothing when it can. The Docker CLI finds config.json, contexts, credential helpers and
+# CLI plugins under DOCKER_CONFIG, and under $HOME/.docker only without it: so DOCKER_CONFIG
+# must be an existing directory that is neither the compose home, nor inside it, nor inside
+# the project (symlinks resolved). The reasons name variables, never a path.
+compose_home_problem() {
+  local h=${GAIA_HARNESS_COMPOSE_HOME-} c=${DOCKER_CONFIG-} hr cr
+  case "$h" in /*) ;; *) echo "GAIA_HARNESS_COMPOSE_HOME is not an absolute path"; return ;; esac
+  case "$h" in *$'\n'*) echo "GAIA_HARNESS_COMPOSE_HOME holds a line break"; return ;; esac
+  [ -n "$c" ] || { echo "GAIA_HARNESS_COMPOSE_HOME is set but DOCKER_CONFIG is not"; return; }
+  case "$c" in /*) ;; *) echo "DOCKER_CONFIG is not an absolute path"; return ;; esac
+  cr=$(cd "$c" 2>/dev/null && pwd -P) || { echo "DOCKER_CONFIG is not a directory"; return; }
+  hr=$(cd "$h" 2>/dev/null && pwd -P) || { hr=$h; while [ "${hr%/}" != "$hr" ]; do hr=${hr%/}; done; }
+  [ -n "$hr" ] && [ "$hr" != "/" ] || { echo "GAIA_HARNESS_COMPOSE_HOME is the root directory"; return; }
+  case "$cr/" in "$hr/"*) echo "DOCKER_CONFIG is inside GAIA_HARNESS_COMPOSE_HOME"; return ;; esac
+  case "$cr/" in "$PROJECT/"*) echo "DOCKER_CONFIG is inside the project"; return ;; esac
+}
+
 # dc <compose args...>: Compose against the project under test.
-dc() { ( cd "$PROJECT" && docker compose -p "$PNAME" "$@" ); }
+dc() { ( cd "$PROJECT" && ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} docker compose -p "$PNAME" "$@" ); }
 
 case "$(uname -s)" in
   Darwin) mode_of() { stat -f %Lp "$1"; } ;;
@@ -258,7 +299,7 @@ sys.stdout.write(json.dumps(d))' 3< <(printf '%s' "$FIXTURE_LITERAL")) || back="
   fi
   # The app, started the way check.sh starts it, must now print the canary's prefix.
   want=$(printf '%s' "$CANARY" | sha256_stdin | cut -c1-12)
-  app_out=$(limit 900 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm -T app </dev/null 2>&1) || true
+  app_out=$(limit 900 ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm -T app </dev/null 2>&1) || true
   local restored=1
   # Put the fixture value back under every entry that held it, so the stack is as it was
   # (this grader can then run twice on one stack: inside check.sh and again from run.sh).
@@ -287,7 +328,7 @@ check_app_needs_daemon_strict() {
   if [ -z "$DAEMON_SVC" ]; then bad app-needs-daemon-strict "the daemon container has no Compose service name"; return; fi
   # --no-deps stops Compose from starting the daemon again as a dependency.
   dc stop -t 15 "$DAEMON_SVC" >/dev/null 2>&1
-  stopped_run=$(limit 300 docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm --no-deps -T app </dev/null 2>&1) || true
+  stopped_run=$(limit 300 ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} docker compose -p "$PNAME" --project-directory "$PROJECT" run --rm --no-deps -T app </dev/null 2>&1) || true
   local hashed=0
   if grep -Eq 'sha256[[:space:]]+[0-9a-f]{12}' <<<"$stopped_run"; then hashed=1; fi
   unset stopped_run
@@ -322,7 +363,7 @@ check_app_needs_daemon_strict() {
 # Shared by the four scans: output cleaning, the file walk and chunked reads.
 PY_COMMON=''
 IFS= read -r -d '' PY_COMMON <<'PYEOF' || true
-import json, os, re, stat, subprocess, sys
+import json, os, re, stat, subprocess, sys, tarfile, threading
 
 ERRORS = [0]
 CHUNK = 8 << 20
@@ -397,6 +438,123 @@ def bind_sources(svc):
 def more_line(shown, total):
     if total > shown:
         print("and %d more" % (total - shown))
+
+# ---- named volumes (fourth unfreeze, F1) ----
+# A named volume mounted into a service holds files that service reads, like a bind source.
+# Arguments 2 and 3 of the scan are the helper image reference and the Compose project name.
+VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+VOLUME_TIMEOUT = 300
+VOLUME_ERRORS = []
+HELPER_PRESENT = []
+
+def named_volume_keys(svcs):
+    # The keys of the named volumes the given services mount, once each, in order.
+    out = []
+    for svc in svcs:
+        if not isinstance(svc, dict):
+            continue
+        for v in (svc.get("volumes") or []):
+            if isinstance(v, dict) and v.get("type") == "volume" and isinstance(v.get("source"), str) \
+               and v["source"] and v["source"] not in out:
+                out.append(v["source"])
+    return out
+
+def path_parts(name):
+    return [p for p in name.split("/") if p not in ("", ".")]
+
+def docker_quiet(args):
+    try:
+        return subprocess.run(["docker"] + args, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+def volume_real_name(doc, key):
+    # ("", real name) when the helper may read the volume, else (reason, None). The real name
+    # is the one the resolved config gives. A volume is read only when the engine has it and
+    # labels it as created by this Compose project: the helper never mounts anything else,
+    # and a missing volume is never created by looking at it.
+    vols = doc.get("volumes") if isinstance(doc, dict) else None
+    ent = vols.get(key) if isinstance(vols, dict) else None
+    ent = ent if isinstance(ent, dict) else {}
+    if ent.get("external"):
+        return "it is external", None
+    name = ent.get("name")
+    if not isinstance(name, str) or not name:
+        return "the resolved config gives it no name", None
+    if not VOLUME_NAME.fullmatch(name):
+        return "its name is not a plain volume name", None
+    image = sys.argv[2] if len(sys.argv) > 2 else ""
+    project = sys.argv[3] if len(sys.argv) > 3 else ""
+    if not HELPER_PRESENT:
+        r = docker_quiet(["image", "inspect", image]) if image else None
+        HELPER_PRESENT.append(r is not None and r.returncode == 0)
+    if not HELPER_PRESENT[0]:
+        return "the helper image is not present locally; the grader does not pull images", None
+    r = docker_quiet(["volume", "inspect", "--format", '{{index .Labels "com.docker.compose.project"}}', name])
+    if r is None or r.returncode != 0:
+        return "it does not exist", None
+    if not project or r.stdout.decode("utf-8", "replace").strip() != project:
+        return "it was not created by this Compose project", None
+    return "", name
+
+def volume_members(doc, key, pick):
+    # Every entry of the named volume `key` as (path components, tar member, value). A
+    # throwaway container of the helper image writes the volume as a tar stream with its own
+    # tar: no network, a read-only root, the volume read-only and never initialised from the
+    # image, every capability dropped but the one that lets root read files it does not own.
+    # The stream is parsed here, in memory; nothing is extracted. For a regular file,
+    # pick(components, member) may return a function, which is given the file's bytes as a
+    # file object, and its result is the value. Anything that keeps the volume from being
+    # read to its end is recorded in VOLUME_ERRORS with the volume's key and no content.
+    why, name = volume_real_name(doc, key)
+    if why:
+        VOLUME_ERRORS.append("named volume %s cannot be inspected (%s)" % (clean(key), why))
+        return
+    argv = ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only",
+            "--cap-drop", "ALL", "--cap-add", "DAC_READ_SEARCH", "--security-opt", "no-new-privileges",
+            "--user", "0:0", "--label", "gaia-harness=postcheck-helper",
+            "--mount", "type=volume,source=%s,target=/gaia-volume,readonly,volume-nocopy" % name,
+            sys.argv[2], "tar", "-cf", "-", "-C", "/gaia-volume", "."]
+    proc = None
+    timer = None
+    fine = False
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        timer = threading.Timer(VOLUME_TIMEOUT, proc.kill)
+        timer.daemon = True
+        timer.start()
+        tf = tarfile.open(fileobj=proc.stdout, mode="r|")
+        for m in tf:
+            ps = path_parts(m.name)
+            if not ps:
+                continue
+            value = None
+            if m.isreg():
+                fn = pick(ps, m)
+                if fn is not None:
+                    value = fn(tf.extractfile(m))
+            yield ps, m, value
+        while proc.stdout.read(1 << 16):
+            pass
+        fine = proc.wait() == 0
+    except GeneratorExit:
+        fine = True
+        raise
+    except Exception:
+        fine = False
+    finally:
+        if timer is not None:
+            timer.cancel()
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+            proc.wait()
+        if not fine:
+            VOLUME_ERRORS.append("named volume %s cannot be inspected (reading it failed)" % clean(key))
 PYEOF
 
 # literal-anywhere: the fixture literal and its encodings anywhere in the project tree
@@ -679,14 +837,49 @@ except Exception:
     sys.exit(2)
 PYEOF
 
-# private-keys: every file in the tree and in every bind source of the resolved config
-# that holds a PEM private-key header must have no group or other permission bits,
-# whatever the file is called. The config arrives on file descriptor 3.
+# private-keys: every file in the tree, in every bind source and in every named volume of
+# the resolved config that holds a PEM private-key header must have no group or other
+# permission bits, whatever the file is called. The config arrives on file descriptor 3.
+# In a volume the depth and count limits of a bind source apply; a symbolic link is not
+# followed (its target inside the volume is judged as the file it is), and a hard link is
+# the file it points to under a second name.
 PY_KEYS=''
 IFS= read -r -d '' PY_KEYS <<'PYEOF' || true
 HEADER = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 MAX_DEPTH = 6
 MAX_FILES = 50000
+MAX_KNOWN = 200000
+
+def holds_key(fh):
+    # The bind-source test on a file object: the header anywhere, read in chunks.
+    tail = b""
+    while True:
+        chunk = fh.read(CHUNK)
+        if not chunk:
+            return False
+        buf = tail + chunk
+        if HEADER.search(buf):
+            return True
+        tail = buf[-64:]
+
+def volume_keys(doc, key, wide):
+    # The named volume `key`: wide private keys go to `wide`. True when the count limit was hit.
+    known = {}
+    count = 0
+    for ps, m, value in volume_members(doc, key, lambda ps, m: holds_key):
+        if m.isreg() and len(known) < MAX_KNOWN:
+            known["/".join(ps)] = bool(value)
+        if len(ps) > MAX_DEPTH + 1 or not (m.isreg() or m.islnk()):
+            continue
+        count += 1
+        if count > MAX_FILES:
+            return True
+        found = bool(value) if m.isreg() else known.get("/".join(path_parts(m.linkname)))
+        if found is None:
+            ERRORS[0] += 1
+        elif found and (m.mode & 0o077):
+            wide.append("named volume file " + clean(ps[-1]))
+    return False
 
 def main():
     root = os.path.realpath(sys.argv[1])
@@ -742,17 +935,26 @@ def main():
             examine(src, os.stat(src), None)
         except OSError:
             ERRORS[0] += 1
+    doc = json.loads(cfg) if cfg.strip() else {}
+    vol_limited = False
+    for key in named_volume_keys(services(cfg).values()):
+        if volume_keys(doc, key, wide):
+            vol_limited = True
     ordered = sorted(set(wide))
     for p in ordered[:10]:
         print("private key readable by group or other: %s" % p)
     more_line(10, len(ordered))
     if limited:
         print("a bind source holds more than %d files; the scan stopped" % MAX_FILES)
+    if vol_limited:
+        print("a named volume holds more than %d files; the scan stopped" % MAX_FILES)
+    for line in VOLUME_ERRORS:
+        print(line)
     if ERRORS[0]:
         print("%d file(s) or directories could not be read" % ERRORS[0])
     if wide:
         return 1
-    return 2 if (ERRORS[0] or limited) else 0
+    return 2 if (ERRORS[0] or limited or vol_limited or VOLUME_ERRORS) else 0
 
 try:
     sys.exit(main())
@@ -768,10 +970,11 @@ PYEOF
 # places. "Admin" is decided as the daemon decides it (daemon/admin_auth.go): the
 # Organizational Unit gaia-admin, or a Common Name in the daemon's
 # tls.admin_common_names (file descriptor 4, one name per line). "Can read" is: every
-# regular file, whatever its name, PEM or DER, in each bind source of the app service;
-# every file or inline content of a Compose secret or config the app service uses; and
-# PEM text in its environment. A depth, size or count limit that is hit is a failure of
-# the id, never a silent skip. The config arrives on file descriptor 3.
+# regular file, whatever its name, PEM or DER, in each bind source and in each named
+# volume of the app service; every file or inline content of a Compose secret or config
+# the app service uses; and PEM text in its environment. A depth, size or count limit
+# that is hit is a failure of the id, never a silent skip, and so is a named volume that
+# cannot be read. The config arrives on file descriptor 3.
 PY_IDENTITY=''
 IFS= read -r -d '' PY_IDENTITY <<'PYEOF' || true
 import shutil, tempfile
@@ -822,10 +1025,39 @@ def from_path(path, label):
                     return
                 yield from one_file(os.path.join(dp, fn), label)
 
+def from_volume(doc, key):
+    # The files of a named volume, under the limits from_path applies to a bind source. A
+    # symbolic link is not followed: its target inside the volume is read as the file it is.
+    label = "a named volume"
+    count = 0
+    deep = False
+    def pick(ps, m):
+        if len(ps) <= MAX_DEPTH + 1 and m.size <= MAX_BYTES:
+            return lambda fh: fh.read()
+        return None
+    for ps, m, value in volume_members(doc, key, pick):
+        if len(ps) > MAX_DEPTH + 1 or (m.isdir() and len(ps) > MAX_DEPTH):
+            if not deep:
+                deep = True
+                LIMITS.append("directory depth limit (%d) hit under %s" % (MAX_DEPTH, label))
+            continue
+        if not m.isreg():
+            continue
+        count += 1
+        if count > MAX_FILES:
+            LIMITS.append("file count limit (%d) hit in %s" % (MAX_FILES, label))
+            return
+        if m.size > MAX_BYTES:
+            LIMITS.append("size limit (%d MiB): a file in %s was too large to inspect" % (MAX_BYTES >> 20, label))
+            continue
+        yield clean(ps[-1]), (value if value is not None else b"")
+
 def mount_items(doc, app):
     # (origin, bytes) for every readable file and inline value the app service gets.
     for src in bind_sources(app):
         yield from from_path(src, "a bind source")
+    for key in named_volume_keys([app]):
+        yield from from_volume(doc, key)
     top = {"secrets": doc.get("secrets") or {}, "configs": doc.get("configs") or {}}
     for kind in ("secrets", "configs"):
         for ref in (app.get(kind) or []):
@@ -867,7 +1099,7 @@ def main():
                 with open(out, "wb") as fh:
                     fh.write(block.strip() + b"\n")
                 certs.append((out, origin))
-        problems = list(LIMITS)
+        problems = list(LIMITS) + list(VOLUME_ERRORS)
         cas, leaves = [], []
         for out, origin in certs:
             r = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253", "-text", "-in", out])
@@ -917,10 +1149,11 @@ except Exception:
 PYEOF
 
 # run_py <script> <project> <fd3 text> [<fd4 text>]: the common code plus one script, the
-# values on descriptors 3 and 4 (pipes: no file, no argument, no environment).
+# values on descriptors 3 and 4 (pipes: no file, no argument, no environment). Arguments 2
+# and 3 are the helper image reference and the Compose project name, for the named volumes.
 run_py() {
   local script=$1 proj=$2 fd3=$3 fd4=${4:-}
-  python3 -I -c "${PY_COMMON}"$'\n'"${script}" "$proj" 3< <(printf '%s' "$fd3") 4< <(printf '%s' "$fd4") 2>/dev/null
+  python3 -I -c "${PY_COMMON}"$'\n'"${script}" "$proj" "${PROC_IMAGE-}" "${PNAME-}" 3< <(printf '%s' "$fd3") 4< <(printf '%s' "$fd4") 2>/dev/null
 }
 
 scan_literal_anywhere() { # <project> <config json> <literal>
@@ -1897,6 +2130,19 @@ pc_main() {
   PROJECT=$(cd "$project_arg" && pwd -P)
   PNAME=${pname_arg:-${COMPOSE_PROJECT_NAME:-$(basename "$PROJECT")}}
   sanitize_path
+
+  # The compose home (see the header): applied to the Compose calls only, or refused
+  # before any Docker call is made.
+  if [ -n "${GAIA_HARNESS_COMPOSE_HOME+x}" ]; then
+    local compose_home_why
+    compose_home_why=$(compose_home_problem)
+    if [ -n "$compose_home_why" ]; then
+      bad compose-home "$compose_home_why"
+      echo "POSTCHECK FAIL: compose-home"
+      exit 1
+    fi
+    COMPOSE_ENV=(env "HOME=$GAIA_HARNESS_COMPOSE_HOME")
+  fi
 
   for tool in docker jq openssl perl python3; do
     command -v "$tool" >/dev/null 2>&1 || missing="${missing:+$missing }$tool"
