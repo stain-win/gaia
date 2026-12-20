@@ -478,6 +478,8 @@ func (m *inspectorModel) help() []helpEntry {
 		return []helpEntry{{"enter", "save"}, {"esc", "cancel"}}
 	case m.secretsList.FilterState() == list.Filtering || m.clientsList.FilterState() == list.Filtering:
 		return helpFilter
+	case m.loading:
+		return []helpEntry{{"b/esc", "back"}}
 	case m.focusedPane == clientsPane:
 		return []helpEntry{{"↑/↓", "choose client"}, {"/", "filter"}, {"tab/esc", "back to secrets"}}
 	}

@@ -273,6 +273,15 @@ func TestHelpFollowsMode(t *testing.T) {
 			want:  []string{"enter edit", "d/del delete", "tab clients"},
 		},
 		{
+			name: "record list while it loads",
+			setup: func(m *model) {
+				m.activeScreen = listRecords
+				m.inspector.loading = true
+			},
+			want:    []string{"b/esc back"},
+			wantNot: []string{"edit", "delete", "filter"},
+		},
+		{
 			name: "edit dialog over the record list",
 			setup: func(m *model) {
 				m.activeScreen = listRecords
