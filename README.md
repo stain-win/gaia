@@ -407,6 +407,12 @@ The **Terminal User Interface (TUI)** is the easiest way to manage Gaia.
 gaia
 ```
 
+The TUI opens with a short splash and uses a few small animations (a turning
+globe while it waits for the daemon, a status pill that turns when Gaia
+unlocks, a selection bar that glides between menu entries); set `NO_MOTION=1`
+(or `REDUCE_MOTION=1`) in the environment to skip the splash and draw every
+screen still.
+
 ### Features
 
 #### Main Menu
@@ -418,9 +424,8 @@ gaia
 
 #### Status Bar
 
-The top status bar shows:
-- **Daemon Status** - 🔓 unlocked, 🔒 locked, or ⚠️ offline
-- **Status Messages** - Operation results and notifications
+- **Daemon Status** - A pill at the right of the header: `● UNLOCKED`, `◐ LOCKED`, or `○ OFFLINE`
+- **Status Messages** - Operation results and notifications, in a coloured bar above the key help at the bottom
 
 #### Data Management
 
@@ -454,17 +459,17 @@ The top status bar shows:
 
 The TUI adapts to daemon state:
 
-**When Locked 🔒:**
+**When Locked:**
 - "Unlock Gaia" option appears first
 - "Manage Data" disabled with warning
-- Attempting data access shows: "⚠️ Cannot access data - Gaia is locked"
+- Attempting data access shows: "Cannot access data - Gaia is locked. Please unlock first."
 
-**When Unlocked 🔓:**
+**When Unlocked:**
 - "Unlock Gaia" option hidden
 - All data operations available
 - Full functionality
 
-**When Offline ⚠️:**
+**When Offline:**
 - Shows "(Offline)" indicators
 - Data operations blocked
 - Clear message to start daemon
