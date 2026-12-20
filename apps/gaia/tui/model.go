@@ -164,6 +164,7 @@ func initialModel(config *config.Config) *model {
 	m := model{
 		activeScreen:            splashScreen,
 		splash:                  newSplashModel(),
+		anim:                    animState{motion: motionEnabled()},
 		mainMenu:                mainList,
 		dataMenu:                dataList,
 		accessMenu:              accessList,
@@ -176,6 +177,13 @@ func initialModel(config *config.Config) *model {
 		daemonStatus:            "",
 		config:                  config,
 		inspector:               newInspectorModel(config),
+	}
+
+	if !m.anim.motion {
+		// Animations are off: no splash, straight to the main menu.
+		m.splash = nil
+		m.splashComplete = true
+		m.activeScreen = mainMenu
 	}
 
 	m.certForm = newForm(

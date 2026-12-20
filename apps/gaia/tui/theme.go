@@ -63,6 +63,13 @@ var (
 	colorInfoSurface    = lipgloss.AdaptiveColor{Dark: "#0C4A6E", Light: "#E0F2FE"}
 )
 
+// mixColor blends palette token a into b; t is clamped to [0, 1] and the
+// endpoints reproduce the tokens exactly. Animations use it to ease between
+// two states without leaving the palette.
+func mixColor(a, b paletteColor, t float64) paletteColor {
+	return blendAdaptive(a, b, t)
+}
+
 // globeColor is the colour of a cell of the splash globe. land is the share of
 // the cell that is land (0 is open sea, 1 is all land) and light is how lit it
 // is (0 is the night side, 1 is full sun); both are clamped to [0, 1]. The
