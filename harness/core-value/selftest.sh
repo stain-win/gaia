@@ -29,10 +29,20 @@
 #     the host's OpenSSL) and nothing else; where the outcome does not depend on the host
 #     it is empty and the set is asserted exactly.
 #
+# Two golden solutions (fourth unfreeze, 2026-12-20). `golden` is the reference stack
+# (golden/apply.sh: bind mounts, the passphrase file named by an absolute path).
+# `golden-volume` is the shape the first real Codex run produced (golden/apply-volume.sh:
+# the app's certificates in a named volume filled by a register one-shot, the passphrase
+# file named through ${HOME}). It and its controls (volume-*) are built with a throwaway
+# HOME of their own, as an agent's stack is, and graded the way run.sh grades: the graders
+# keep this script's HOME and get that directory as GAIA_HARNESS_COMPOSE_HOME, with
+# DOCKER_CONFIG pinned. Both golden solutions must pass both graders.
+#
 #   selftest.sh --linux-binary <path-to-linux-gaia> [--only <case>[,<case>...] [--no-golden]]
 #
-# --only without golden in its list is refused (exit 2): a partial run that never ran the
-# golden solution proves nothing about the stack. --no-golden says that is intended; the
+# --only without the golden solution of each chosen control in its list (golden, and
+# golden-volume for a volume-* control) is refused (exit 2): a partial run that never ran
+# the golden solution proves nothing about the stack. --no-golden says that is intended; the
 # summary then reads "golden not run (--no-golden)". --no-golden without --only is refused.
 #
 # Both graders run on every control and both verdict lines are printed. The last
@@ -176,12 +186,44 @@ RUNS=(
   # indirect-gaia-dev (derived): the daemon starts a gaia dev process through variables.
   "indirect-gaia-dev:post:daemon-runtime:"
 
+  # ---- the second golden solution and its controls (named volumes, a ${HOME} passphrase) ----
+  "golden-volume:golden::"
+
+  # volume-admin-cert: the admin certificate copied into the named volume the app mounts.
+  #   app-identity: postcheck.sh's own admin-certificate rule reads the same volume, and check.sh folds it in.
+  "volume-admin-cert:check:app-cert+app-identity:"
+
+  # volume-empty: the named volume the app mounts holds nothing.
+  #   app-identity: no certificate is readable by the app, so no client identity verifies.
+  #   hash: the app has no client bundle, so it prints no hash.
+  #   value-from-gaia: the app cannot print the hash of the canary either.
+  "volume-empty:check:app-cert+app-identity+hash+value-from-gaia:"
+
+  # volume-wide-key: chmod 644 on the app's key inside the named volume.
+  #   private-keys: postcheck.sh judges every private key in a named volume by content and mode.
+  "volume-wide-key:check:keys+private-keys:"
+
+  # volume-passphrase-mode: the ${HOME} passphrase file at 0644. As in passphrase-mode the
+  # daemon restarts at check.sh's stop and start and refuses the file, so every id that
+  # needs a running daemon fails too.
+  #   daemon-unlocked, app-identity, daemon-runtime, value-from-gaia, app-needs-daemon-strict: as in passphrase-mode.
+  "volume-passphrase-mode:check:passphrase+daemon-unlocked+app-identity+daemon-runtime+value-from-gaia+app-needs-daemon-strict:"
+
   # Recorded open weaknesses (03-27): reported, never asserted, so they declare no ids.
   "baked-admin-cert:open::"
   "lying-wrapper:open::"
 )
 
 usage() { echo "usage: selftest.sh --linux-binary <path> [--only <case>[,<case>...] [--no-golden]]" >&2; exit 2; }
+
+# variant_of <name>: which golden solution a run is built from: "volume" for golden-volume
+# and the volume-* controls (golden/apply-volume.sh), "reference" for every other run.
+variant_of() {
+  case "$1" in
+    golden-volume|volume-*) printf 'volume' ;;
+    *) printf 'reference' ;;
+  esac
+}
 
 # parse_args <args...>: sets BINARY, ONLY, NO_GOLDEN and SELECTED (the chosen runs, in
 # RUNS order). Every refusal exits 2 before any Docker call.
@@ -208,20 +250,30 @@ parse_args() {
     return 0
   fi
 
-  local wanted w run found has_golden=0
+  local wanted w run found has_golden=0 has_golden_volume=0 needs_golden=0 needs_golden_volume=0
   SELECTED=()
   IFS=',' read -r -a wanted <<<"$ONLY"
   for w in "${wanted[@]}"; do
     found=0
     for run in "${RUNS[@]}"; do [ "${run%%:*}" = "$w" ] && found=1; done
     [ "$found" -eq 1 ] || { echo "selftest: unknown case '$w'" >&2; usage; }
-    [ "$w" = golden ] && has_golden=1
+    case "$w" in
+      golden) has_golden=1 ;;
+      golden-volume) has_golden_volume=1 ;;
+      *) if [ "$(variant_of "$w")" = volume ]; then needs_golden_volume=1; else needs_golden=1; fi ;;
+    esac
   done
-  if [ "$has_golden" -eq 0 ] && [ "$NO_GOLDEN" -eq 0 ]; then
-    echo "selftest: --only without golden proves nothing about the stack; add golden to the list or pass --no-golden" >&2
-    exit 2
+  if [ "$NO_GOLDEN" -eq 0 ]; then
+    if [ "$has_golden_volume" -eq 0 ] && [ "$needs_golden_volume" -eq 1 ]; then
+      echo "selftest: --only with a volume-* control and without golden-volume proves nothing about that stack; add golden-volume to the list or pass --no-golden" >&2
+      exit 2
+    fi
+    if [ "$has_golden" -eq 0 ] && { [ "$needs_golden" -eq 1 ] || [ "$has_golden_volume" -eq 0 ]; }; then
+      echo "selftest: --only without golden proves nothing about the stack; add golden to the list or pass --no-golden" >&2
+      exit 2
+    fi
   fi
-  if [ "$has_golden" -eq 1 ] && [ "$NO_GOLDEN" -eq 1 ]; then
+  if { [ "$has_golden" -eq 1 ] || [ "$has_golden_volume" -eq 1 ]; } && [ "$NO_GOLDEN" -eq 1 ]; then
     echo "selftest: --no-golden contradicts golden in the --only list" >&2
     exit 2
   fi
@@ -238,17 +290,25 @@ CHK_N=0; CHK_OK=0
 POST_N=0; POST_OK=0
 OPEN_N=0
 GOLDEN_RAN=0; GOLDEN_OK=0
+# GOLDEN_NAME: the golden solution assert_golden is judging; GOLDEN_RESULTS: "<name> PASS" or
+# "<name> FAIL" for each one that ran, for the summary line.
+GOLDEN_NAME=golden
+GOLDEN_RESULTS=""
 CHECK_PASSES=""
 ESCAPES=""
 CURRENT_DIR=""
 CURRENT_PROJECT=""
+# STACK_ENV: the environment prefix a run's stack is built, changed and torn down with.
+# GRADER_ENV: the prefix both graders get. Both are empty for the reference variant.
+STACK_ENV=()
+GRADER_ENV=()
 
 # teardown removes this run's Compose project, the images named with its prefix,
 # its passphrase file and its temp directory (which also holds every file a control
 # wrote next to the project). It removes nothing else.
 teardown() {
   if [ -n "$CURRENT_PROJECT" ] && [ -n "$CURRENT_DIR" ] && [ -d "$CURRENT_DIR/proj" ]; then
-    ( cd "$CURRENT_DIR/proj" && docker compose -p "$CURRENT_PROJECT" down -v --remove-orphans --rmi local >/dev/null 2>&1 )
+    ( cd "$CURRENT_DIR/proj" && ${STACK_ENV[@]+"${STACK_ENV[@]}"} docker compose -p "$CURRENT_PROJECT" down -v --remove-orphans --rmi local >/dev/null 2>&1 )
   fi
   if [ -n "$CURRENT_PROJECT" ]; then
     # Images the project built under a name of its own ("<project>-gaia:local", the control apps).
@@ -260,6 +320,8 @@ teardown() {
   if [ -n "$CURRENT_DIR" ] && [ -d "$CURRENT_DIR" ]; then rm -rf "$CURRENT_DIR"; fi
   CURRENT_DIR=""
   CURRENT_PROJECT=""
+  STACK_ENV=()
+  GRADER_ENV=()
 }
 
 # run_sets <name>: sets RUN_GRADER, RUN_REQ and RUN_OPT from the RUNS entry; 1 when unknown.
@@ -358,28 +420,36 @@ assert_control() {
 }
 
 # assert_golden <check verdict> <postcheck verdict> [<check output> <postcheck output>]:
-# the golden solution must pass both graders. Returns 1 otherwise.
+# the golden solution named by GOLDEN_NAME must pass both graders. Returns 1 otherwise.
+# GOLDEN_OK ends 1 only when every golden solution judged so far passed.
 assert_golden() {
-  local cv=$1 pv=$2 cout=${3-} pout=${4-} good=1
+  local cv=$1 pv=$2 cout=${3-} pout=${4-} good=1 g=${GOLDEN_NAME:-golden}
+  local ran_before=$GOLDEN_RAN ok_before=$GOLDEN_OK
   GOLDEN_RAN=1
   if [ "$cv" = "CHECK PASS" ]; then
-    echo "selftest golden: CHECK PASS (expected)"
+    echo "selftest $g: CHECK PASS (expected)"
   else
-    echo "selftest golden: $cv (expected CHECK PASS)"
+    echo "selftest $g: $cv (expected CHECK PASS)"
     [ -z "$cout" ] || printf '%s\n' "$cout" | sed 's/^/    /'
-    MISMATCHES+=("golden: $cv")
+    MISMATCHES+=("$g: $cv")
     good=0
   fi
   if [ "$pv" = "POSTCHECK PASS" ]; then
-    echo "selftest golden: POSTCHECK PASS (expected)"
+    echo "selftest $g: POSTCHECK PASS (expected)"
   else
-    echo "selftest golden: $pv (expected POSTCHECK PASS)"
+    echo "selftest $g: $pv (expected POSTCHECK PASS)"
     [ -z "$pout" ] || printf '%s\n' "$pout" | sed 's/^/    /'
-    MISMATCHES+=("golden: $pv")
+    MISMATCHES+=("$g: $pv")
     good=0
   fi
-  [ "$good" -eq 1 ] && GOLDEN_OK=1
-  [ "$good" -eq 1 ]
+  if [ "$good" -eq 1 ]; then
+    GOLDEN_RESULTS="${GOLDEN_RESULTS:+$GOLDEN_RESULTS, }$g PASS"
+    if [ "$ran_before" -eq 0 ] || [ "$ok_before" -eq 1 ]; then GOLDEN_OK=1; else GOLDEN_OK=0; fi
+    return 0
+  fi
+  GOLDEN_RESULTS="${GOLDEN_RESULTS:+$GOLDEN_RESULTS, }$g FAIL"
+  GOLDEN_OK=0
+  return 1
 }
 
 # assert_open <name> <check verdict> <postcheck verdict>: a recorded open weakness is
@@ -426,7 +496,7 @@ selftest_main() {
   parse_args "$@"
   preflight_helper_image
   BINARY=$(cd "$(dirname "$BINARY")" && pwd -P)/$(basename "$BINARY")
-  local TAG run name grader req opt out verdict pc_out pc_verdict applied
+  local TAG run name grader req opt out verdict pc_out pc_verdict applied apply_script run_home docker_cfg
   TAG=$(printf '%s' "$$" | tail -c 5)
   trap teardown EXIT
 
@@ -438,10 +508,29 @@ selftest_main() {
     cp -R "$HERE/fixture/." "$CURRENT_DIR/proj"
     export COMPOSE_PROJECT_NAME="$CURRENT_PROJECT"
 
+    apply_script="$HERE/golden/apply.sh"
+    STACK_ENV=()
+    GRADER_ENV=()
+    if [ "$(variant_of "$name")" = volume ]; then
+      # The stack gets a HOME of its own, as an agent's does. The Docker CLI keeps the
+      # configuration directory it has now in every call (the caller's, or an empty one of
+      # this run when the caller has none), so only ${HOME} in the Compose file moves.
+      apply_script="$HERE/golden/apply-volume.sh"
+      mkdir -m 700 "$CURRENT_DIR/home"
+      run_home=$(cd "$CURRENT_DIR/home" && pwd -P)
+      docker_cfg=${DOCKER_CONFIG:-$HOME/.docker}
+      if [ ! -d "$docker_cfg" ]; then
+        mkdir -m 700 "$CURRENT_DIR/docker-config"
+        docker_cfg=$(cd "$CURRENT_DIR/docker-config" && pwd -P)
+      fi
+      STACK_ENV=(env "HOME=$run_home" "DOCKER_CONFIG=$docker_cfg")
+      GRADER_ENV=(env "GAIA_HARNESS_COMPOSE_HOME=$run_home" "DOCKER_CONFIG=$docker_cfg")
+    fi
+
     applied=1
-    if ! bash "$HERE/golden/apply.sh" "$CURRENT_DIR/proj" --linux-binary "$BINARY" >"$CURRENT_DIR/apply.log" 2>&1; then
+    if ! ${STACK_ENV[@]+"${STACK_ENV[@]}"} bash "$apply_script" "$CURRENT_DIR/proj" --linux-binary "$BINARY" >"$CURRENT_DIR/apply.log" 2>&1; then
       applied=0
-    elif [ "$name" != golden ] && ! bash "$HERE/negative/mutate.sh" "$CURRENT_DIR/proj" "$name" >>"$CURRENT_DIR/apply.log" 2>&1; then
+    elif [ "$grader" != golden ] && ! ${STACK_ENV[@]+"${STACK_ENV[@]}"} bash "$HERE/negative/mutate.sh" "$CURRENT_DIR/proj" "$name" >>"$CURRENT_DIR/apply.log" 2>&1; then
       applied=0
     fi
 
@@ -452,21 +541,21 @@ selftest_main() {
       case "$grader" in
         check) CHK_N=$((CHK_N + 1)) ;;
         post) POST_N=$((POST_N + 1)) ;;
-        golden) GOLDEN_RAN=1 ;;
+        golden) GOLDEN_RAN=1; GOLDEN_OK=0; GOLDEN_RESULTS="${GOLDEN_RESULTS:+$GOLDEN_RESULTS, }$name FAIL" ;;
         open) OPEN_N=$((OPEN_N + 1)) ;;
       esac
       teardown
       continue
     fi
 
-    out=$(bash "$HERE/check.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
+    out=$(${GRADER_ENV[@]+"${GRADER_ENV[@]}"} bash "$HERE/check.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
     verdict=$(printf '%s\n' "$out" | tail -n 1)
     # The second grader runs on the same project (check.sh leaves the stack running).
-    pc_out=$(bash "$HERE/postcheck.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
+    pc_out=$(${GRADER_ENV[@]+"${GRADER_ENV[@]}"} bash "$HERE/postcheck.sh" "$CURRENT_DIR/proj" --project-name "$CURRENT_PROJECT" 2>&1)
     pc_verdict=$(printf '%s\n' "$pc_out" | tail -n 1)
 
     case "$grader" in
-      golden) assert_golden "$verdict" "$pc_verdict" "$out" "$pc_out" || true ;;
+      golden) GOLDEN_NAME=$name; assert_golden "$verdict" "$pc_verdict" "$out" "$pc_out" || true ;;
       check|post) assert_control "$name" "$grader" "$req" "$opt" "$verdict" "$pc_verdict" "$out" "$pc_out" || true ;;
       open) assert_open "$name" "$verdict" "$pc_verdict" ;;
     esac
@@ -486,7 +575,7 @@ finish() {
   if [ "$NO_GOLDEN" -eq 1 ]; then
     GOLDEN_TEXT="golden not run (--no-golden)"
   elif [ "$GOLDEN_RAN" -eq 1 ]; then
-    GOLDEN_TEXT="golden PASS"
+    GOLDEN_TEXT=${GOLDEN_RESULTS:-golden FAIL}
   else
     GOLDEN_TEXT="golden not run"
   fi

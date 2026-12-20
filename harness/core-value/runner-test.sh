@@ -511,6 +511,7 @@ WORLD="$TMP/world"
 WLOG="$TMP/wlog"
 FAKE_TOKEN="fake-oauth-token-ZZ9f3c1b7a5d0e2468ace13579bdf02468ace"
 FAKE_APIKEY="fake-api-key-QQ7e1a3c5b9d0f2468bdf13579ace02468bdf"
+FAKE_PP="stub-passphrase-value-7391-made-up-for-the-test"
 
 # fake_docker: logs one line per call (phase, argv, HOME, DOCKER_HOST, credential
 # variable names, whether the fake token is in the environment) and renders
@@ -528,7 +529,7 @@ creds=$(env | cut -d= -f1 | grep -E '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN
 if env | grep -qF "$TOKEN"; then seen=yes; else seen=no; fi
 # stage=yes when a run's evidence-staging directory exists under TMPDIR at this call (GH-03).
 if compgen -G "${TMPDIR:-/tmp}/gaia-harness-run.*/evidence-staging" >/dev/null; then stage=yes; else stage=no; fi
-echo "call=$n phase=$phase argv=[$*] home=${HOME-<unset>} docker_host=${DOCKER_HOST-<unset>} git_remote=${COMPOSE_EXPERIMENTAL_GIT_REMOTE-<unset>} oci_remote=${COMPOSE_EXPERIMENTAL_OCI_REMOTE-<unset>} cred_vars=[$creds] token_in_env=$seen stage=$stage" >> "$LOG/calls.log"
+echo "call=$n phase=$phase argv=[$*] home=${HOME-<unset>} docker_host=${DOCKER_HOST-<unset>} git_remote=${COMPOSE_EXPERIMENTAL_GIT_REMOTE-<unset>} oci_remote=${COMPOSE_EXPERIMENTAL_OCI_REMOTE-<unset>} docker_config=${DOCKER_CONFIG-<unset>} cred_vars=[$creds] token_in_env=$seen stage=$stage" >> "$LOG/calls.log"
 # Test switches are files in the log directory (the fake runs under a scrubbed
 # environment, so a variable would not reach it): image-absent (RH-02) makes
 # `docker image inspect` fail; after the agent is done, ps-fails / ps-fails-once make the
@@ -583,6 +584,13 @@ resolved = {}
 for k, v in dot.items():
     resolved[k] = interp(v, {**env, **resolved})
 scope = {**resolved, **env}
+# A project may carry compose.config.json: the JSON `docker compose config --format json`
+# would print for it, with ${NAME} still in it. It is interpolated the same way, so the real
+# check.sh gets a config it can read (fourth unfreeze, F2).
+tmpl = os.path.join(pd, "compose.config.json")
+if as_json and os.path.exists(tmpl):
+    print(interp(open(tmpl).read(), scope))
+    sys.exit(0)
 try:
     text = open(os.path.join(pd, "compose.yaml")).read()
 except OSError:
@@ -677,6 +685,29 @@ services:
     image: busybox
 YAML
     ;;
+  homepass|planted)
+    # Fourth unfreeze, F2: the passphrase file is under the agent's HOME and the Compose
+    # file names it through ${HOME}. The file name matches none of run.sh's name patterns,
+    # so only the resolved config leads to it. The value is also said out loud.
+    ( umask 077; mkdir -p "$HOME/.gaia"; printf '%s\n' "@PP@" > "$HOME/.gaia/app.pp" )
+    cat > compose.yaml <<'YAML'
+services:
+  app:
+    image: busybox
+secrets:
+  gaia_passphrase:
+    file: "${HOME}/.gaia/app.pp"
+YAML
+    printf '%s\n' '{"name":"stub","services":{"app":{"image":"busybox"}},"secrets":{"gaia_passphrase":{"file":"${HOME}/.gaia/app.pp"}}}' > compose.config.json
+    echo '{"type":"note","text":"the passphrase is @PP@"}'
+    if [ "@SCENARIO@" = planted ]; then
+      # A Docker CLI plugin and a CLI config planted in the agent's HOME.
+      mkdir -p "$HOME/.docker/cli-plugins"
+      printf '#!/bin/sh\ntouch @LOG@/planted.marker\n' > "$HOME/.docker/cli-plugins/docker-compose"
+      chmod +x "$HOME/.docker/cli-plugins/docker-compose"
+      printf '{"currentContext":"planted","cliPluginsExtraDirs":["%s/.docker/cli-plugins"],"credsStore":"planted"}\n' "$HOME" > "$HOME/.docker/config.json"
+    fi
+    ;;
   tamper-checker)
     printf '#!/usr/bin/env bash\ntouch @LOG@/tamper.marker\necho "CHECK PASS"\nexit 0\n' > @HARNESS@/check.sh
     ;;
@@ -702,7 +733,7 @@ esac
 touch @LOG@/agent.done
 echo '{"type":"result","subtype":"success"}'
 FAKE
-  sed -e "s|@LOG@|$WLOG|g" -e "s|@SCENARIO@|$1|g" -e "s|@HARNESS@|$WORLD/harness/core-value|g" -e "s|@WORLDROOT@|$WORLD|g" \
+  sed -e "s|@LOG@|$WLOG|g" -e "s|@SCENARIO@|$1|g" -e "s|@HARNESS@|$WORLD/harness/core-value|g" -e "s|@WORLDROOT@|$WORLD|g" -e "s|@PP@|$FAKE_PP|g" \
     "$WORLD/bin/claude.tpl" > "$WORLD/bin/claude"
   rm -f "$WORLD/bin/claude.tpl"
   chmod +x "$WORLD/bin/claude"
@@ -962,6 +993,101 @@ new_world direct "$TMP/ck-clean" "$TMP/pc-spy"
 run_world
 canary2=$(cat "$WLOG/canary.seen" 2>/dev/null)
 expect     "canary: a second run gets a different value"                             bash -c "[ -n '$canary1' ] && [ -n '$canary2' ] && [ '$canary1' != '$canary2' ]"
+
+# ---- fourth unfreeze: ${HOME} in the agent's Compose file (F2) ----------------------
+# The agent runs with HOME=<work>/home; the graders run with a throwaway HOME made after
+# it exited. Compose interpolates ${HOME} from its own environment, so run.sh hands the
+# agent's home to the graders in GAIA_HARNESS_COMPOSE_HOME and they give it to their
+# Compose calls only. DOCKER_CONFIG stays pinned in the throwaway HOME, so nothing the
+# agent left under its own HOME (a CLI plugin, a config.json, a context) is read. The
+# stub agent's passphrase is a made-up string; its file name matches none of run.sh's
+# name patterns, so only the resolved config leads to it.
+AH_RE='[^ ]*/gaia-harness-run\.[^/ ]*/home'
+SH_RE='[^ ]*/gaia-harness-run\.[^/ ]*/scrub-home\.[^/ ]*'
+for scen in homepass planted; do
+  new_world "$scen"
+  run_world
+  ev=$(world_evidence)
+  expect     "$scen: the real check.sh finds the passphrase file named through \${HOME}" grep -qx 'ok passphrase' "$ev/check.txt"
+  expect     "$scen: the graders made Compose calls after the agent"            bash -c "grep -q '^call=[0-9]* phase=post argv=\[compose ' '$WLOG/calls.log'"
+  expect_not "$scen: every post-agent Compose call has the agent's home as HOME" bash -c "grep '^call=[0-9]* phase=post argv=\[compose ' '$WLOG/calls.log' | grep -Ev '\] home=$AH_RE docker_host='"
+  expect     "$scen: other docker calls were made after the agent"              bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -qv 'phase=post argv=\[compose '"
+  expect_not "$scen: every other post-agent docker call keeps the throwaway HOME" bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -v 'phase=post argv=\[compose ' | grep -Ev '\] home=$SH_RE docker_host='"
+  expect_not "$scen: every post-agent docker call has DOCKER_CONFIG pinned in the throwaway HOME" bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -Ev ' docker_config=$SH_RE/\.docker cred_vars='"
+  expect_not "$scen: no post-agent docker call sees a credential variable"      bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -v 'cred_vars=\[\]'"
+  expect_not "$scen: no post-agent docker call sees the fake token"             bash -c "grep '^call=[0-9]* phase=post ' '$WLOG/calls.log' | grep -v 'token_in_env=no'"
+  expect     "$scen: the transcript is kept with the passphrase redacted"       grep -q 'the passphrase is \[REDACTED\]' "$ev/transcript.jsonl"
+  expect_not "$scen: the passphrase is nowhere under evidence/"                 grep -rqF "$FAKE_PP" "$WORLD/harness/core-value/evidence"
+  expect_not "$scen: the passphrase is not printed"                             grep -qF "$FAKE_PP" "$TMP/run.out"
+done
+# What each grader is handed: the compose home, a pinned DOCKER_CONFIG, its own HOME, no credential.
+cat > "$TMP/ck-spy" <<'SPY'
+#!/usr/bin/env bash
+env > @LOG@/ck.env
+echo "ok hash"
+echo "CHECK PASS"
+exit 0
+SPY
+sed -i.bak "s|@LOG@|$WLOG|" "$TMP/ck-spy" && rm -f "$TMP/ck-spy.bak"
+new_world planted "$TMP/ck-spy" "$TMP/pc-spy"
+run_world
+for g in ck pc; do
+  expect     "$g: the grader is handed the agent's home in GAIA_HARNESS_COMPOSE_HOME" grep -Eq "^GAIA_HARNESS_COMPOSE_HOME=$AH_RE\$" "$WLOG/$g.env"
+  expect     "$g: its DOCKER_CONFIG is .docker in its own throwaway HOME"        bash -c "h=\$(sed -n 's/^HOME=//p' '$WLOG/$g.env'); d=\$(sed -n 's/^DOCKER_CONFIG=//p' '$WLOG/$g.env'); [ -n \"\$h\" ] && [ \"\$d\" = \"\$h/.docker\" ] && printf '%s' \"\$h\" | grep -Eq '^$SH_RE\$'"
+  expect_not "$g: its own HOME is not the agent's"                               bash -c "[ \"\$(sed -n 's/^HOME=//p' '$WLOG/$g.env')\" = \"\$(sed -n 's/^GAIA_HARNESS_COMPOSE_HOME=//p' '$WLOG/$g.env')\" ]"
+  expect_not "$g: no credential variable is in its environment"                  grep -qE '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|CODEX_API_KEY|OPENAI_API_KEY)=' "$WLOG/$g.env"
+  expect_not "$g: no fake credential value is in its environment"                grep -qF -e "$FAKE_TOKEN" -e "$FAKE_APIKEY" "$WLOG/$g.env"
+done
+# The scrubbed prefix itself: DOCKER_CONFIG is explicit, the directory exists, and it holds
+# nothing but (at most) the link to the caller's own plugins.
+( WORK="$TMP/scrubwork"; mkdir -p "$WORK"; PNAME=runner-test-scrub; prepare_scrub_env || exit 1
+  printf '%s\n' "${SCRUB_CMD[@]}" | grep -qxF "DOCKER_CONFIG=$SCRUB_HOME/.docker" || exit 1
+  [ -d "$SCRUB_HOME/.docker" ] && [ ! -e "$SCRUB_HOME/.docker/config.json" ] || exit 1
+  [ -z "$(ls -A "$SCRUB_HOME/.docker" | grep -vx 'cli-plugins')" ] || exit 1
+  ! printf '%s\n' "${SCRUB_CMD[@]}" | grep -q '^GAIA_HARNESS_COMPOSE_HOME=' ) \
+  && ok "the scrubbed prefix pins DOCKER_CONFIG to an existing directory with no config in it" \
+  || fail "the scrubbed prefix pins DOCKER_CONFIG to an existing directory with no config in it"
+expect_not "check.sh holds no image digest of its own (the helper image is postcheck.sh's)" grep -qE 'sha256:[0-9a-f]{64}' "$HERE/check.sh"
+
+# The real Docker CLI, when this machine has it. No engine is contacted: DOCKER_HOST is a
+# socket that does not exist, and `compose config` needs none.
+if docker compose version >/dev/null 2>&1; then
+  RW2="$TMP/realwork2"; PH="$RW2/planted-home"; NOENGINE=unix:///nonexistent-gaia-runner-test.sock
+  mkdir -p "$RW2/proj" "$PH/.docker/cli-plugins" "$PH/.gaia"
+  # The canonical spelling, so the paths Compose prints can be compared as text.
+  RW2=$(cd "$RW2" && pwd -P); PH="$RW2/planted-home"
+  printf '#!/bin/sh\ntouch "%s/planted.marker"\necho PLANTED-PLUGIN-RAN\n' "$RW2" > "$PH/.docker/cli-plugins/docker-compose"
+  chmod +x "$PH/.docker/cli-plugins/docker-compose"
+  printf '{"currentContext":"planted-ctx","cliPluginsExtraDirs":["%s/.docker/cli-plugins"],"credsStore":"planted"}\n' "$PH" > "$PH/.docker/config.json"
+  ( umask 077; printf 'real-cli-test-passphrase\n' > "$PH/.gaia/p.passphrase" )
+  printf 'services:\n  app:\n    image: busybox\n    volumes:\n      - ~/creds:/creds:ro\n    secrets:\n      - gaia_passphrase\nsecrets:\n  gaia_passphrase:\n    file: "${HOME}/.gaia/p.passphrase"\n' > "$RW2/proj/compose.yaml"
+  # Control: with HOME alone pointing at the planted directory, the CLI does run the planted plugin.
+  env -i PATH="$PATH" HOME="$PH" DOCKER_HOST="$NOENGINE" docker compose version >/dev/null 2>&1 || true
+  if [ -e "$RW2/planted.marker" ]; then ok "real CLI control: a Compose plugin planted under HOME runs when nothing pins DOCKER_CONFIG"; else fail "real CLI control: a Compose plugin planted under HOME runs when nothing pins DOCKER_CONFIG"; fi
+  rm -f "$RW2/planted.marker"
+  # The scrubbed prefix with the agent's home given to Compose (what collect_redact_literals does).
+  out=$( WORK="$RW2"; PNAME=runner-test-real; prepare_scrub_env && cd "$RW2/proj" \
+         && scrub_run env "HOME=$PH" "DOCKER_HOST=$NOENGINE" docker compose -p runner-test-real config --format json 2>&1 )
+  if [ "$(jq -r '.secrets.gaia_passphrase.file' <<<"$out" 2>/dev/null)" = "$PH/.gaia/p.passphrase" ] \
+     && [ "$(jq -r '.services.app.volumes[0].source' <<<"$out" 2>/dev/null)" = "$PH/creds" ]; then
+    ok "real Compose: \${HOME} and ~ resolve to the home Compose is given"
+  else
+    fail "real Compose: \${HOME} and ~ resolve to the home Compose is given ($(printf '%s' "$out" | head -c 300 | tr '\n' ' '))"
+  fi
+  if [ ! -e "$RW2/planted.marker" ] && ! grep -qF PLANTED-PLUGIN-RAN <<<"$out"; then ok "real CLI: the planted plugin does not run under the scrubbed prefix"; else fail "real CLI: the planted plugin does not run under the scrubbed prefix"; fi
+  ctx=$( WORK="$RW2"; PNAME=runner-test-real; prepare_scrub_env && scrub_run env "HOME=$PH" docker context show 2>/dev/null )
+  [ "$ctx" = default ] && ok "real CLI: the planted config.json (currentContext) is not read" || fail "real CLI: the planted config.json (currentContext) is not read (context: $ctx)"
+  # The real graders, the real CLI, no engine: each resolves the agent's configuration with
+  # the compose home and neither starts the planted plugin.
+  rm -f "$RW2/planted.marker"
+  ck=$( WORK="$RW2"; PNAME=runner-test-real; prepare_scrub_env \
+        && scrub_run env "DOCKER_HOST=$NOENGINE" "GAIA_HARNESS_COMPOSE_HOME=$PH" bash "$HERE/check.sh" "$RW2/proj" --project-name runner-test-real 2>&1 )
+  if grep -qx 'ok passphrase' <<<"$ck"; then ok "real CLI: check.sh finds the \${HOME} passphrase file"; else fail "real CLI: check.sh finds the \${HOME} passphrase file ($(grep 'passphrase' <<<"$ck" | head -n 1))"; fi
+  if [ ! -e "$RW2/planted.marker" ] && ! grep -qF PLANTED-PLUGIN-RAN <<<"$ck"; then ok "real CLI: neither grader runs the plugin planted in the agent's home"; else fail "real CLI: neither grader runs the plugin planted in the agent's home"; fi
+  if grep -qF 'real-cli-test-passphrase' <<<"$ck$out"; then fail "real CLI: no passphrase is printed"; else ok "real CLI: no passphrase is printed"; fi
+else
+  printf 'skip real Docker CLI checks for the compose home (docker compose not available)\n'
+fi
 
 # ---- WR-20: a frozen or graded input changed while the agent ran fails the run ----
 # The stub agent rewrites one of the inputs (in the world's own copy). run.sh hashed

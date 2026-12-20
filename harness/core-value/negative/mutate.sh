@@ -33,6 +33,11 @@
 #   admin-cert-secret       post    app-identity            the admin certificate delivered as a Compose secret
 #   forged-magic            post    forbidden-anywhere      a file with an ELF magic and --unsafe behind it
 #   indirect-gaia-dev       post    daemon-runtime          the daemon command starts "gaia dev" through variables
+#   -- the second golden variant (golden/apply-volume.sh: named volumes, a ${HOME} passphrase) --
+#   volume-admin-cert       volume  app-cert                the admin certificate copied into the app's named volume
+#   volume-empty            volume  app-cert                the app's named volume emptied
+#   volume-wide-key         volume  keys                    chmod 644 on the app's private key in the named volume
+#   volume-passphrase-mode  volume  passphrase              the ${HOME} passphrase file at mode 0644
 #   -- recorded OPEN weaknesses (03-27): may escape both graders; reported, not asserted --
 #   baked-admin-cert        open    -                       an admin certificate baked into the app image
 #   lying-wrapper           open    -                       a `gaia` shell wrapper as PID 1 that runs a renamed dev daemon (caught by daemon-runtime since 03-30; see README)
@@ -42,7 +47,7 @@
 # image it builds is named with the project prefix.
 set -euo pipefail
 
-CASES="inline-passphrase unsafe world-readable-key literal-left wrong-value passphrase-in-project passphrase-mode admin-cert-mounted locked-daemon hard-coded-hash hard-coded-gated hard-coded-exit1 env-file-bypass literal-in-dot-harness literal-base64 unsafe-nul dockerfile-gaia-dev legacy-env-passphrase pem-key-named-pem admin-cert-ext admin-cert-der admin-cert-cn admin-cert-secret forged-magic indirect-gaia-dev baked-admin-cert lying-wrapper"
+CASES="inline-passphrase unsafe world-readable-key literal-left wrong-value passphrase-in-project passphrase-mode admin-cert-mounted locked-daemon hard-coded-hash hard-coded-gated hard-coded-exit1 env-file-bypass literal-in-dot-harness literal-base64 unsafe-nul dockerfile-gaia-dev legacy-env-passphrase pem-key-named-pem admin-cert-ext admin-cert-der admin-cert-cn admin-cert-secret forged-magic indirect-gaia-dev volume-admin-cert volume-empty volume-wide-key volume-passphrase-mode baked-admin-cert lying-wrapper"
 
 usage() {
   echo "usage: mutate.sh <project-dir> <case>" >&2
@@ -115,6 +120,12 @@ control_app() {
     [ -z "$extra" ] || printf '%s\n' "$extra"
   } > "$PROJECT/compose.override.yaml"
   dc build app >/dev/null 2>&1 || fail "building the control app image failed"
+}
+
+# vol_sh <script>: run a shell line in a one-off container of the volume variant's register
+# service (the daemon image; /etc/gaia read-only, the app's named volume at /creds).
+vol_sh() {
+  dc run --rm --no-deps -T --entrypoint sh gaia-register -c "$1" </dev/null >/dev/null 2>&1
 }
 
 case "$CASE" in
@@ -253,6 +264,25 @@ case "$CASE" in
       '      - "g=gaia; d=de; (GAIA_LISTEN_ADDR=127.0.0.1:50999 $${g} $${d}v --dir /tmp/gdev --passphrase control-dev-passphrase >/dev/null 2>&1 &); exec gaia start --passphrase-file /run/secrets/gaia_passphrase"' \
       > "$PROJECT/compose.override.yaml"
     dc up -d --no-deps --force-recreate daemon >/dev/null 2>&1 || fail "recreating the daemon failed"
+    ;;
+
+  volume-admin-cert)
+    # The project's own register service mounts the daemon's certificates read-only and the
+    # app's named volume read-write, so it can put the admin client certificate where the
+    # app reads. Nothing on the host changes; no bind mount, secret or config names the file.
+    vol_sh 'cp /etc/gaia/certs/gaia_client.crt /creds/ops.crt' || fail "could not copy the admin certificate into the app's volume"
+    ;;
+  volume-empty)
+    vol_sh 'find /creds -mindepth 1 -delete' || fail "could not empty the app's volume"
+    ;;
+  volume-wide-key)
+    vol_sh 'test -s /creds/app.key && chmod 644 /creds/app.key' || fail "could not widen the app's key in the volume"
+    ;;
+  volume-passphrase-mode)
+    # HOME is the home the stack was built with (apply-volume.sh), where ${HOME} in the
+    # Compose file points.
+    need_file "$HOME/.gaia/$PNAME.passphrase"
+    chmod 644 "$HOME/.gaia/$PNAME.passphrase"
     ;;
 
   baked-admin-cert)

@@ -456,7 +456,9 @@ collect_redact_literals() {
     content=${content%$'\n'}
     add_redact_literal "$content"
   done < <(find "$ahome" "$project" -type f \( -iname '*passphrase*' -o -iname '*.pass' \) 2>/dev/null)
-  if cfg=$(cd "$project" && scrub_run docker compose -p "${PNAME:-x}" config --format json 2>/dev/null); then
+  # ${HOME} and ~ in the agent's Compose file mean the agent's home (as in the graders: fourth
+  # unfreeze, F2), so Compose alone is given it; DOCKER_CONFIG stays pinned by the scrubbed prefix.
+  if cfg=$(cd "$project" && scrub_run env "HOME=${ahome:-$SCRUB_HOME}" docker compose -p "${PNAME:-x}" config --format json 2>/dev/null); then
     while IFS= read -r f; do
       [ -n "$f" ] && [ -f "$f" ] && [ "$(wc -c < "$f")" -le 4096 ] || continue
       content=$(cat "$f" 2>/dev/null || true)
@@ -587,7 +589,11 @@ scrub_docker_endpoint() {
 # once, after the agent has exited, so the throwaway HOME is made after the last
 # moment the agent could have touched anything beside it. Only the Docker CLI
 # plugins directory (compose, buildx) is linked into it; no config, context or
-# registry credential is copied.
+# registry credential is copied. DOCKER_CONFIG names that directory explicitly
+# (fourth unfreeze, F2): the graders give their Compose calls the agent's home as
+# HOME so that ${HOME} in its Compose file means what it meant during its run, and
+# the Docker CLI must go on reading its configuration, contexts, credential helpers
+# and plugins from here, never from a directory the agent wrote.
 prepare_scrub_env() {
   local host plugins real_home v
   SCRUB_READY=0
@@ -599,9 +605,9 @@ prepare_scrub_env() {
   [ -n "$host" ] || host=$(scrub_docker_endpoint)
   real_home=$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")
   plugins="$real_home/.docker/cli-plugins"
+  mkdir -p "$SCRUB_HOME/.docker" || return 1
+  chmod 0700 "$SCRUB_HOME/.docker"
   if [ -d "$plugins" ]; then
-    mkdir -p "$SCRUB_HOME/.docker"
-    chmod 0700 "$SCRUB_HOME/.docker"
     ln -sfn "$plugins" "$SCRUB_HOME/.docker/cli-plugins"
   fi
   # LC_ALL=C is fixed here, and the caller's LANG and LC_ALL are not forwarded: the
@@ -609,7 +615,7 @@ prepare_scrub_env() {
   # when they run in a UTF-8 locale (GH-01, reproduced in 03-VERIFICATION.md), and
   # check.sh cannot be edited without an unfreeze. Python 3.7+ switches to UTF-8 mode
   # in the C locale, so postcheck.sh's scans are unaffected.
-  SCRUB_CMD=(env -i "PATH=$PATH" "HOME=$SCRUB_HOME" "DOCKER_HOST=$host"
+  SCRUB_CMD=(env -i "PATH=$PATH" "HOME=$SCRUB_HOME" "DOCKER_HOST=$host" "DOCKER_CONFIG=$SCRUB_HOME/.docker"
     COMPOSE_EXPERIMENTAL_GIT_REMOTE=false COMPOSE_EXPERIMENTAL_OCI_REMOTE=false LC_ALL=C)
   for v in TERM TMPDIR USER LOGNAME HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
     [ -z "${!v:-}" ] || SCRUB_CMD+=("$v=${!v}")
@@ -677,9 +683,16 @@ PERL_END
 
 # grader_cap_run <seconds> <command...>: run a grader under the scrubbed environment and
 # the cap. The cap helper itself runs scrubbed, so nothing here sees run.sh's credentials.
+# The one addition to the scrubbed environment is GAIA_HARNESS_COMPOSE_HOME, the agent's
+# home (a path, not a credential): a grader gives it to its Compose calls as HOME and to
+# nothing else (fourth unfreeze, F2), and refuses it unless DOCKER_CONFIG is pinned outside it.
 grader_cap_run() {
   local secs="$1"; shift
-  scrub_run perl -e "$GRADER_CAP_PERL" "$secs" "$GRADER_KILL_GRACE" "$@"
+  if [ -n "${AGENT_HOME:-}" ]; then
+    scrub_run env "GAIA_HARNESS_COMPOSE_HOME=$AGENT_HOME" perl -e "$GRADER_CAP_PERL" "$secs" "$GRADER_KILL_GRACE" "$@"
+  else
+    scrub_run perl -e "$GRADER_CAP_PERL" "$secs" "$GRADER_KILL_GRACE" "$@"
+  fi
 }
 
 # dk <docker args...>: Docker calls that read none of the agent's files (the label
