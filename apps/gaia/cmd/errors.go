@@ -316,14 +316,13 @@ func ErrCertificateNotFound(certType, path string) *GaiaError {
 	)
 	switch strings.ToLower(certType) {
 	case "server":
-		e.WithHint("Issue it from the existing CA (ca.crt and ca.key): gaia certs create-server <hostname>")
+		return e.WithHint("Issue it from the existing CA (ca.crt and ca.key): gaia certs create-server <hostname>")
 	case "client":
-		e.WithHint("Issue it from the existing CA (ca.crt and ca.key): gaia certs create-client <client-name> --admin")
+		return e.WithHint("Issue it from the existing CA (ca.crt and ca.key): gaia certs create-client <client-name> --admin")
 	default:
-		e.WithHint("First setup only (no CA exists yet): gaia setup").
+		return e.WithHint("First setup only (no CA exists yet): gaia setup").
 			WithHint("If the CA files were lost, restore ca.crt and ca.key from a backup: a new CA invalidates every certificate issued from the old one")
 	}
-	return e
 }
 
 // ErrDaemonOffline creates a daemon offline error
