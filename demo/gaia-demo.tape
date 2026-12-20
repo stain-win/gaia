@@ -2,7 +2,8 @@
 # Requires: charmbracelet/vhs and a built binary at ./bin/gaia (run `make build`).
 #
 # Showcases: the CLI command palette, the unsafe local dev quickstart
-# (auto init + unlock + seeded secrets), and the spring-animated TUI splash.
+# (auto init + unlock + seeded secrets), and the TUI: its splash (a braille
+# globe turning above the name) followed by the main menu.
 
 Output "demo/gaia-demo.gif"
 
@@ -39,11 +40,12 @@ Sleep 800ms
 Type "clear" Enter
 Sleep 400ms
 
-# --- 3. TUI peek: the spring-animated splash (bare `gaia` launches the TUI) ---
+# --- 3. TUI peek: the globe splash, then the main menu (bare `gaia` launches the TUI) ---
 Type "# Launch the interactive TUI" Enter
 Sleep 300ms
 Type "gaia" Enter
-# Let the harmonica splash drop, reveal, and settle into the main menu.
-Sleep 5s
+# The splash runs for 1.8s and moves on to the main menu by itself; the rest
+# of this sleep shows the menu before quitting.
+Sleep 3.6s
 Type "q"
 Sleep 1.2s
