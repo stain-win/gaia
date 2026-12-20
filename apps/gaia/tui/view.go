@@ -54,6 +54,7 @@ func filterNote(l *list.Model) string {
 		emptyHintStyle.Render(fmt.Sprintf("%d shown %s esc clears", len(l.VisibleItems()), glyphDot))
 }
 
+// renderPolicyListView renders the list of every stored policy.
 func (m *model) renderPolicyListView(w, _ int) string {
 	if len(m.policies) == 0 {
 		return emptyState("No policies yet", "Create one from Policies "+glyphCrumb+" Create New Policy", w)
@@ -68,6 +69,8 @@ func (m *model) renderPolicyListView(w, _ int) string {
 	return view
 }
 
+// renderClientSelectorView renders the client choice that precedes a policy
+// operation.
 func (m *model) renderClientSelectorView(w, _ int) string {
 	if m.clientSelectorForm != nil {
 		return m.clientSelectorForm.View()
@@ -103,6 +106,7 @@ func formatCreated(v string) string {
 	return t.UTC().Format("2006-01-02 15:04")
 }
 
+// renderClientListView renders the table of registered clients.
 func (m *model) renderClientListView(w, h int) string {
 	if len(m.registeredClients) == 0 {
 		return emptyState("No clients registered", "Register one from Certificates "+glyphCrumb+" Register Client", w)
@@ -144,6 +148,7 @@ func (m *model) renderClientListView(w, h int) string {
 	return renderTable(cols, rows)
 }
 
+// renderExportOptionsView renders the dialog that asks for the export format.
 func (m *model) renderExportOptionsView(w, _ int) string {
 	if m.selectedPolicy == nil {
 		return loadingState("Loading policy", m.anim.frame, w)
