@@ -408,29 +408,6 @@ func (m *model) updateDeletePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.policyDeleteModel = nil
 			return m, nil
 		}
-
-		// Handle confirmation form
-		if m.policyDeleteModel != nil && m.policyDeleteModel.form != nil {
-			form, cmd := m.policyDeleteModel.form.Update(msg)
-			if f, ok := form.(*huh.Form); ok {
-				m.policyDeleteModel.form = f
-
-				if f.State == huh.StateCompleted {
-					if m.policyDeleteModel.confirmed {
-						// User confirmed deletion
-						m.setBusy(fmt.Sprintf("Deleting policy for '%s'...", m.policyDeleteModel.clientName))
-						return m, deletePolicyCmd(m.config, m.policyDeleteModel.clientName)
-					} else {
-						// User cancelled
-						m.setInfo("Deletion cancelled")
-						m.activeScreen = policyManagement
-						m.policyDeleteModel = nil
-						return m, nil
-					}
-				}
-			}
-			return m, cmd
-		}
 	case policyLoadedMsg:
 		if msg.err != nil {
 			m.setError(fmt.Sprintf("Error loading policy: %s", errText(msg.err)))
@@ -451,6 +428,38 @@ func (m *model) updateDeletePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.activeScreen = policyManagement
 		m.policyDeleteModel = nil
 		return m, nil
+	}
+
+	// Every other message goes to the confirmation form, not only the keys:
+	// huh finishes a form with messages of its own that follow the key press,
+	// and a form that never sees them never completes.
+	if m.policyDeleteModel != nil && m.policyDeleteModel.form != nil {
+		if m.policyDeleteModel.form.State != huh.StateNormal {
+			// Already answered: the daemon's reply closes the dialog, and a
+			// key pressed while waiting must not send the delete again.
+			return m, nil
+		}
+		form, cmd := m.policyDeleteModel.form.Update(msg)
+		if f, ok := form.(*huh.Form); ok {
+			m.policyDeleteModel.form = f
+
+			if f.State == huh.StateCompleted {
+				// The answer is read from the form, as the record delete
+				// dialog reads it.
+				if f.GetBool("confirm") {
+					// User confirmed deletion
+					m.setBusy(fmt.Sprintf("Deleting policy for '%s'...", m.policyDeleteModel.clientName))
+					return m, deletePolicyCmd(m.config, m.policyDeleteModel.clientName)
+				} else {
+					// User cancelled
+					m.setInfo("Deletion cancelled")
+					m.activeScreen = policyManagement
+					m.policyDeleteModel = nil
+					return m, nil
+				}
+			}
+		}
+		return m, cmd
 	}
 	return m, nil
 }

@@ -348,10 +348,12 @@ func createRuleForm(rule *policy.PolicyRule, selectedCaps *[]string) *huh.Form {
 type policyDeleteModel struct {
 	clientName string
 	policy     policy.Policy
-	confirmed  bool
 	form       *huh.Form
 }
 
+// newPolicyDeleteModel builds the confirmation for deleting a client's policy.
+// The answer is read from the form with GetBool("confirm") once it completes;
+// the bound variable only gives the dialog its starting answer, "No, cancel".
 func newPolicyDeleteModel(clientName string, pol policy.Policy) *policyDeleteModel {
 	var confirmed bool
 	form := newDialogForm(true,
@@ -369,7 +371,6 @@ func newPolicyDeleteModel(clientName string, pol policy.Policy) *policyDeleteMod
 	return &policyDeleteModel{
 		clientName: clientName,
 		policy:     pol,
-		confirmed:  confirmed,
 		form:       form,
 	}
 }
