@@ -18,7 +18,7 @@ const (
 	// frameChromeRows is header + breadcrumb + help; message rows come on top.
 	frameChromeRows = 3
 
-	// markGlyph is the one-cell brand mark shown in the header and compact splash.
+	// markGlyph is the one-cell brand mark shown in the header.
 	markGlyph = "◆"
 )
 
