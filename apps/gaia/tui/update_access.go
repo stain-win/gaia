@@ -63,7 +63,7 @@ func (m *model) updateCertManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.setWarning("Cannot list clients - Daemon is not running.")
 					return m, nil
 				}
-				m.setInfo("Loading registered clients...")
+				m.setBusy("Loading registered clients...")
 				return m, fetchAllClientsCmd(m.config)
 			case "Back":
 				m.activeScreen = accessManagement
@@ -74,7 +74,7 @@ func (m *model) updateCertManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case allClientsLoadedMsg:
 		if msg.err != nil {
-			m.setError(fmt.Sprintf("Error loading clients: %v", msg.err))
+			m.setError(fmt.Sprintf("Error loading clients: %s", errText(msg.err)))
 			return m, nil
 		}
 		m.registeredClients = make([]registeredClientItem, len(msg.clients))
@@ -250,11 +250,11 @@ func (m *model) updateRegisterClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clearStatus()
 		return m, nil
 	case RegisterClientMsg:
-		m.setInfo(fmt.Sprintf("Registering client '%s'...", msg.ClientName))
+		m.setBusy(fmt.Sprintf("Registering client '%s'...", msg.ClientName))
 		return m, registerClientCmd(m.config, msg.ClientName)
 	case clientRegisteredMsg:
 		if msg.err != nil {
-			m.setError(fmt.Sprintf("Error registering client: %v", msg.err))
+			m.setError(fmt.Sprintf("Error registering client: %s", errText(msg.err)))
 		} else {
 			m.setSuccess(fmt.Sprintf("Client '%s' registered successfully!\nCert: %s\nKey: %s",
 				msg.clientName, msg.certPath, msg.keyPath))

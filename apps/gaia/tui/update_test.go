@@ -271,6 +271,9 @@ func TestUpdateUnlockFlow(t *testing.T) {
 }
 
 func TestUpdatePolicyFlow(t *testing.T) {
+	// The outcome of a policy change is carried by the message type, which
+	// the message bar draws as a glyph and a colour; the text holds no mark.
+	success := msgSuccess
 	runStepCases(t, []stepCase{
 		{
 			name:       "policies loaded opens the list",
@@ -315,20 +318,22 @@ func TestUpdatePolicyFlow(t *testing.T) {
 		},
 		{name: "create policy esc without editor", setup: onScreen(createPolicy), msgs: []tea.Msg{keyEsc}, wantScreen: policyManagement, wantMsg: ptr("")},
 		{
-			name:       "policy saved after create",
-			setup:      onScreen(createPolicy),
-			msgs:       []tea.Msg{policySavedMsg{clientName: "svc"}},
-			wantScreen: policyManagement,
-			wantMsg:    ptr("✓ Policy created for 'svc'"),
+			name:        "policy saved after create",
+			setup:       onScreen(createPolicy),
+			msgs:        []tea.Msg{policySavedMsg{clientName: "svc"}},
+			wantScreen:  policyManagement,
+			wantMsg:     ptr("Policy created for 'svc'"),
+			wantMsgType: &success,
 		},
 		{name: "edit policy esc without editor", setup: onScreen(editPolicy), msgs: []tea.Msg{keyEsc}, wantScreen: policyManagement},
 		{name: "delete policy esc", setup: onScreen(deletePolicy), msgs: []tea.Msg{keyEsc}, wantScreen: policyManagement},
 		{
-			name:       "policy deleted",
-			setup:      onScreen(deletePolicy),
-			msgs:       []tea.Msg{policyDeletedMsg{clientName: "svc"}},
-			wantScreen: policyManagement,
-			wantMsg:    ptr("✓ Policy deleted for 'svc'"),
+			name:        "policy deleted",
+			setup:       onScreen(deletePolicy),
+			msgs:        []tea.Msg{policyDeletedMsg{clientName: "svc"}},
+			wantScreen:  policyManagement,
+			wantMsg:     ptr("Policy deleted for 'svc'"),
+			wantMsgType: &success,
 		},
 		{name: "export esc", setup: onScreen(policyExport), msgs: []tea.Msg{keyEsc}, wantScreen: policyManagement},
 	})

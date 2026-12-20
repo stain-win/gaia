@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/stain-win/gaia/apps/gaia/policy"
 )
 
@@ -23,7 +22,7 @@ type policyListItem struct {
 
 func (i policyListItem) Title() string { return i.clientName }
 func (i policyListItem) Description() string {
-	return fmt.Sprintf("%d rules • %s", i.ruleCount, i.summary)
+	return fmt.Sprintf("%s %s %s", countLabel(i.ruleCount, "rule", "rules"), glyphDot, i.summary)
 }
 func (i policyListItem) FilterValue() string { return i.clientName }
 
@@ -35,79 +34,79 @@ type policyDetailModel struct {
 }
 
 func newPolicyDetailModel(pol policy.Policy) *policyDetailModel {
-	vp := viewport.New(80, 20)
-	vp.Style = lipgloss.NewStyle().
-		BorderStyle(lipgloss.RoundedBorder()).
-		BorderForeground(colorBorder).
-		Padding(1)
-
 	return &policyDetailModel{
 		policy:   pol,
-		viewport: vp,
+		viewport: viewport.New(contentMaxWidth, 20),
 		ready:    false,
 	}
 }
 
+// setSize fits the detail view into width columns and height rows.
 func (m *policyDetailModel) setSize(width, height int) {
-	m.viewport.Width = width - 4
-	m.viewport.Height = height - 10
+	m.viewport.Width = max(width, 1)
+	m.viewport.Height = max(height, 1)
 	m.ready = true
 	m.updateContent()
 }
 
-func (m *policyDetailModel) updateContent() {
-	var b strings.Builder
-
-	ruleStyle := lipgloss.NewStyle().
-		MarginLeft(2).
-		MarginBottom(1)
-
-	b.WriteString(policyTitleStyle.Render(fmt.Sprintf("Policy for: %s", m.policy.ClientName)))
-	b.WriteString("\n")
-	fmt.Fprintf(&b, "Total Rules: %d\n\n", len(m.policy.Rules))
-
-	for i, rule := range m.policy.Rules {
-		b.WriteString(ruleStyle.Render(fmt.Sprintf("Rule %d:", i+1)))
-		b.WriteString("\n")
-		b.WriteString(ruleStyle.Render(fmt.Sprintf("  Path: %s", policyPathStyle.Render(rule.Path))))
-		b.WriteString("\n")
-
-		caps := make([]string, len(rule.Capabilities))
-		for j, capability := range rule.Capabilities {
-			caps[j] = policyCapStyle.Render(string(capability))
-		}
-		b.WriteString(ruleStyle.Render(fmt.Sprintf("  Capabilities: %s", strings.Join(caps, ", "))))
-		b.WriteString("\n")
-
-		if rule.Description != "" {
-			b.WriteString(ruleStyle.Render(fmt.Sprintf("  Description: %s", policyDescStyle.Render(rule.Description))))
-			b.WriteString("\n")
-		}
-		b.WriteString("\n")
+// capabilityPill renders one capability. Reading is the quiet one; anything
+// that changes data stands out.
+func capabilityPill(c policy.Capability) string {
+	switch c {
+	case policy.CapabilityRead, policy.CapabilityList:
+		return pill(string(c), pillSuccess)
+	case policy.CapabilityDelete:
+		return pill(string(c), pillDanger)
+	default:
+		return pill(string(c), pillWarning)
 	}
-
-	m.viewport.SetContent(b.String())
 }
 
-// renderPolicyList renders the list of policies
+// updateContent lays the policy out as one block per rule.
+func (m *policyDetailModel) updateContent() {
+	w := max(m.viewport.Width, 1)
+	if len(m.policy.Rules) == 0 {
+		m.viewport.SetContent(emptyState("This policy has no rules", "The client has no access to any secret", w))
+		return
+	}
+
+	const labelW = 14
+	field := func(label, value string) string {
+		return strings.Repeat(" ", itemGutter) + detailKeyStyle.Render(fmt.Sprintf("%-*s", labelW, label)) + value
+	}
+	valueW := max(w-itemGutter-labelW, 1)
+
+	var blocks []string
+	for i, rule := range m.policy.Rules {
+		caps := make([]string, len(rule.Capabilities))
+		for j, capability := range rule.Capabilities {
+			caps[j] = capabilityPill(capability)
+		}
+		lines := []string{
+			sectionLabel(fmt.Sprintf("Rule %d", i+1), false),
+			field("path", detailStrongStyle.Render(truncateCells(rule.Path, valueW))),
+			field("capabilities", strings.Join(caps, " ")),
+		}
+		if rule.Description != "" {
+			lines = append(lines, field("description", detailValueStyle.Render(truncateCells(rule.Description, valueW))))
+		}
+		blocks = append(blocks, strings.Join(lines, "\n"))
+	}
+	m.viewport.SetContent(strings.Join(blocks, "\n\n"))
+}
+
+// renderPolicyList builds the filterable list of policies, sized to width
+// columns and height rows.
 func renderPolicyList(policies []policyListItem, width, height int) list.Model {
 	items := make([]list.Item, len(policies))
 	for i, p := range policies {
 		items[i] = p
 	}
 
-	l := list.New(items, newThemedDelegate(), width-4, height-10)
-	l.Title = "Authorization Policies"
-	applyListTheme(&l)
-
-	l.SetShowStatusBar(true)
-	l.SetFilteringEnabled(true)
-
-	if len(policies) == 0 {
-		l.SetShowHelp(false)
-		l.SetShowTitle(false)
-	}
-
+	d := policyListDelegate(height)
+	l := newItemList(items, d)
+	l.SetStatusBarItemName("policy", "policies")
+	fitItemList(&l, d, width, height)
 	return l
 }
 
@@ -149,33 +148,6 @@ func buildAccessSummary(pol policy.Policy) string {
 	return strings.Join(parts, ", ")
 }
 
-// Helper styles for policy views
-var (
-	policyTitleStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(colorAccent).
-				MarginBottom(1)
-
-	policyPathStyle = lipgloss.NewStyle().
-			Foreground(colorBrandAlt).
-			Bold(true)
-
-	policyCapStyle = lipgloss.NewStyle().
-			Foreground(colorSuccess)
-
-	policyDescStyle = lipgloss.NewStyle().
-			Foreground(colorTextMuted).
-			Italic(true)
-
-	policyErrorStyle = lipgloss.NewStyle().
-				Foreground(colorDanger).
-				Bold(true)
-
-	policySuccessStyle = lipgloss.NewStyle().
-				Foreground(colorSuccess).
-				Bold(true)
-)
-
 // Policy Editor with huh forms
 
 // policyEditorModel handles creating and editing policies
@@ -210,7 +182,7 @@ func newPolicyEditorModel(clientName string, existingPolicy *policy.Policy) *pol
 func (m *policyEditorModel) Init() *huh.Form {
 	if m.clientName == "" {
 		// Step 0: Client selection
-		return huh.NewForm(
+		return newForm(
 			huh.NewGroup(
 				huh.NewInput().
 					Key("clientName").
@@ -227,24 +199,17 @@ func (m *policyEditorModel) Init() *huh.Form {
 						return nil
 					}),
 			),
-		).WithTheme(formTheme())
+		)
 	}
 
 	// Step 1: Template selection (for new policies)
 	if m.existingPolicy == nil && m.step == 0 {
-		// Build description text from policyTemplateDescriptions
-		var descParts []string
-		for tmpl, desc := range policyTemplateDescriptions {
-			descParts = append(descParts, fmt.Sprintf("[%s] %s", tmpl, strings.Split(desc, "\n")[0]))
-		}
-		templateHelp := strings.Join(descParts, " | ")
-
-		return huh.NewForm(
+		return newForm(
 			huh.NewGroup(
 				huh.NewSelect[string]().
 					Key("template").
 					Title("Policy Template").
-					Description(templateHelp).
+					Description("A starting set of rules. You can add more in the next step.").
 					Options(
 						huh.NewOption("Default (own namespace + common read)", "default"),
 						huh.NewOption("Read-Only Monitoring", "readonly"),
@@ -253,7 +218,7 @@ func (m *policyEditorModel) Init() *huh.Form {
 					).
 					Value(&m.selectedTemplate),
 			),
-		).WithTheme(formTheme())
+		)
 	}
 
 	// Step 2: Rule building - show the rule editor form
@@ -345,7 +310,7 @@ func createRuleForm(rule *policy.PolicyRule, selectedCaps *[]string) *huh.Form {
 		}
 	}
 
-	return huh.NewForm(
+	return newForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Key("path").
@@ -376,7 +341,7 @@ func createRuleForm(rule *policy.PolicyRule, selectedCaps *[]string) *huh.Form {
 				Placeholder("Access description").
 				Value(&rule.Description),
 		),
-	).WithTheme(formTheme())
+	)
 }
 
 // Policy delete confirmation model
@@ -389,7 +354,7 @@ type policyDeleteModel struct {
 
 func newPolicyDeleteModel(clientName string, pol policy.Policy) *policyDeleteModel {
 	var confirmed bool
-	form := huh.NewForm(
+	form := newDialogForm(true,
 		huh.NewGroup(
 			huh.NewConfirm().
 				Key("confirm").
@@ -399,7 +364,7 @@ func newPolicyDeleteModel(clientName string, pol policy.Policy) *policyDeleteMod
 				Negative("No, cancel").
 				Value(&confirmed),
 		),
-	).WithTheme(formTheme())
+	)
 
 	return &policyDeleteModel{
 		clientName: clientName,
@@ -463,17 +428,17 @@ func validatePolicyWithFeedback(pol policy.Policy) (bool, []string) {
 
 	// Check for common issues
 	if len(pol.Rules) == 0 {
-		warnings = append(warnings, "⚠️ Policy has no rules - client will have no access")
+		warnings = append(warnings, "Policy has no rules - client will have no access")
 	}
 
 	// Check for overly permissive rules
 	for i, rule := range pol.Rules {
 		if rule.Path == "*" || rule.Path == "*/*" {
-			warnings = append(warnings, fmt.Sprintf("⚠️ Rule %d: Wildcard path '*' grants access to everything", i+1))
+			warnings = append(warnings, fmt.Sprintf("Rule %d: Wildcard path '*' grants access to everything", i+1))
 		}
 
 		if len(rule.Capabilities) == 4 {
-			warnings = append(warnings, fmt.Sprintf("⚠️ Rule %d: All capabilities granted on %s", i+1, rule.Path))
+			warnings = append(warnings, fmt.Sprintf("Rule %d: All capabilities granted on %s", i+1, rule.Path))
 		}
 	}
 
@@ -481,7 +446,7 @@ func validatePolicyWithFeedback(pol policy.Policy) (bool, []string) {
 	seen := make(map[string]bool)
 	for i, rule := range pol.Rules {
 		if seen[rule.Path] {
-			warnings = append(warnings, fmt.Sprintf("⚠️ Rule %d: Duplicate path '%s'", i+1, rule.Path))
+			warnings = append(warnings, fmt.Sprintf("Rule %d: Duplicate path '%s'", i+1, rule.Path))
 		}
 		seen[rule.Path] = true
 	}
@@ -497,16 +462,81 @@ func createClientSelector(clients []string, title string) *huh.Form {
 	}
 
 	var selected string
-	return huh.NewForm(
+	return newForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Key("client").
 				Title(title).
-				Description("Select a client to manage their policy").
+				Description("Every registered client is listed, with or without a policy.").
 				Options(options...).
 				Value(&selected),
 		),
-	).WithTheme(formTheme())
+	)
+}
+
+// guideLines is the height of the tallest template guide; every guide is
+// padded to it so the form does not move as the cursor changes template.
+var guideLines = func() int {
+	n := 0
+	for _, desc := range policyTemplateDescriptions {
+		n = max(n, len(templateGuideLines(desc)))
+	}
+	return n
+}()
+
+// templateGuideLines drops the blank lines of a template description.
+func templateGuideLines(desc string) []string {
+	var lines []string
+	for _, line := range strings.Split(desc, "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// showsGuide reports whether the editor is on the template step, where the
+// guide to the template under the cursor is shown below the form.
+func (m *policyEditorModel) showsGuide() bool {
+	return m.clientName != "" && m.existingPolicy == nil && m.step == 0
+}
+
+// guideRows is the number of rows the guide and the gap above it take.
+func (m *policyEditorModel) guideRows() int {
+	if !m.showsGuide() {
+		return 0
+	}
+	return guideLines + 2
+}
+
+// guide renders what the template under the cursor grants: its name as a
+// label, its rules as a list and who it is meant for.
+func (m *policyEditorModel) guide(w int) string {
+	if !m.showsGuide() {
+		return ""
+	}
+	tmpl := m.selectedTemplate
+	if tmpl == "" {
+		tmpl = "default"
+	}
+	textW := max(w-itemGutter, 1)
+	out := make([]string, 0, guideLines)
+	for i, line := range templateGuideLines(policyTemplateDescriptions[tmpl]) {
+		pad := strings.Repeat(" ", itemGutter)
+		switch {
+		case i == 0:
+			out = append(out, pad+sectionLabel(truncateCells(strings.TrimSuffix(line, ":"), textW), false))
+		case strings.HasPrefix(line, "- "):
+			out = append(out, pad+detailKeyStyle.Render(glyphDot)+" "+
+				detailValueStyle.Render(truncateCells(strings.TrimPrefix(line, "- "), max(textW-2, 1))))
+		default:
+			out = append(out, pad+emptyHintStyle.Render(truncateCells(line, textW)))
+		}
+	}
+	for len(out) < guideLines {
+		out = append(out, "")
+	}
+	return strings.Join(out, "\n")
 }
 
 // Template descriptions for help text

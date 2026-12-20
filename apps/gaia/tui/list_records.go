@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -31,52 +30,13 @@ type secretItem struct {
 }
 
 func (i secretItem) Title() string { return i.id }
+
+// Description names the namespace and the size of the value; the value itself
+// is only ever shown in the detail pane.
 func (i secretItem) Description() string {
-	return fmt.Sprintf("key: %d bytes, value: %d bytes", len(i.id), len(i.value))
+	return fmt.Sprintf("%s %s %d bytes", i.namespace, glyphDot, len(i.value))
 }
 func (i secretItem) FilterValue() string { return i.id }
-
-// customDelegate renders list items to match the Redis viewer style
-type customDelegate struct {
-	focused bool
-}
-
-func (d customDelegate) Height() int                             { return 2 }
-func (d customDelegate) Spacing() int                            { return 1 }
-func (d customDelegate) Update(_ tea.Msg, _ *list.Model) tea.Cmd { return nil }
-func (d customDelegate) Render(w io.Writer, m list.Model, index int, listItem list.Item) {
-	i, ok := listItem.(secretItem)
-	if !ok {
-		return
-	}
-
-	title := i.Title()
-	desc := i.Description()
-	if len(desc) > 30 {
-		desc = desc[:27] + "..."
-	}
-
-	var str string
-	if index == m.Index() {
-		if d.focused {
-			str = lipgloss.JoinVertical(lipgloss.Left,
-				selectedItemTitleStyle.Render(title),
-				selectedItemDescStyle.Render(desc),
-			)
-		} else {
-			str = lipgloss.JoinVertical(lipgloss.Left,
-				itemTitleStyle.Foreground(colorTextMuted).Render(title),
-				itemDescStyle.Render(desc),
-			)
-		}
-	} else {
-		str = lipgloss.JoinVertical(lipgloss.Left,
-			itemTitleStyle.Render(title),
-			itemDescStyle.Render(desc),
-		)
-	}
-	_, _ = fmt.Fprintf(w, "%s", str)
-}
 
 // clientListItem renders the client selector list
 type clientListItem struct {
@@ -95,9 +55,12 @@ type inspectorModel struct {
 	focusedPane inspectorPane
 	clientsList list.Model
 	secretsList list.Model
-	cDelegate   list.DefaultDelegate
-	sDelegate   customDelegate
 	viewport    viewport.Model
+
+	// loading is true from Init until every client's secrets have arrived;
+	// frame is the animation frame the loading globe is drawn at.
+	loading bool
+	frame   int
 
 	allClients     []*pb.Client
 	pendingClients int
@@ -123,22 +86,11 @@ type inspectorModel struct {
 }
 
 func newInspectorModel(cfg *config.Config) *inspectorModel {
-	// Simple delegate for the client list
-	cDelegate := list.NewDefaultDelegate()
-	cDelegate.ShowDescription = false
-	cDelegate.SetSpacing(0)
-	cDelegate.Styles.SelectedTitle = cDelegate.Styles.SelectedTitle.Foreground(colorTextMuted).BorderForeground(colorTextMuted)
-
-	clientsList := list.New([]list.Item{}, cDelegate, 0, 0)
-	clientsList.SetShowTitle(false)
-	clientsList.SetShowHelp(false)
-	clientsList.SetShowStatusBar(false)
-
-	sDelegate := customDelegate{focused: true} // defaults to secretsPane focus
-	secretsList := list.New([]list.Item{}, sDelegate, 0, 0)
-	secretsList.SetShowTitle(false)
-	secretsList.SetShowHelp(false)
-	secretsList.SetShowStatusBar(false)
+	// Focus starts on the secrets; the client list holds its selection.
+	clientsList := newItemList([]list.Item{}, itemDelegate{bar: true})
+	secretsList := newItemList([]list.Item{}, itemDelegate{focused: true, desc: true, gap: true, bar: true})
+	clientsList.SetStatusBarItemName("client", "clients")
+	secretsList.SetStatusBarItemName("secret", "secrets")
 
 	vp := viewport.New(0, 0)
 
@@ -147,8 +99,6 @@ func newInspectorModel(cfg *config.Config) *inspectorModel {
 		focusedPane: secretsPane, // Default focus on secrets
 		clientsList: clientsList,
 		secretsList: secretsList,
-		cDelegate:   cDelegate,
-		sDelegate:   sDelegate,
 		viewport:    vp,
 		allData:     make(map[string][]*pb.Namespace),
 		allSecrets:  []secretItem{},
@@ -156,23 +106,13 @@ func newInspectorModel(cfg *config.Config) *inspectorModel {
 }
 
 func (m *inspectorModel) Init() tea.Cmd {
+	m.loading = true
 	return fetchAllClientsCmd(m.config)
 }
 
+// updateFocusStates moves the accent to the focused pane's list.
 func (m *inspectorModel) updateFocusStates() {
-	if m.focusedPane == clientsPane {
-		m.cDelegate.Styles.SelectedTitle = m.cDelegate.Styles.SelectedTitle.Foreground(colorAccent).BorderForeground(colorAccent)
-	} else {
-		m.cDelegate.Styles.SelectedTitle = m.cDelegate.Styles.SelectedTitle.Foreground(colorTextMuted).BorderForeground(colorTextMuted)
-	}
-	m.clientsList.SetDelegate(m.cDelegate)
-
-	if m.focusedPane == secretsPane {
-		m.sDelegate.focused = true
-	} else {
-		m.sDelegate.focused = false
-	}
-	m.secretsList.SetDelegate(m.sDelegate)
+	m.fitLists()
 }
 
 func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
@@ -192,6 +132,7 @@ func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
 
 	case allClientsLoadedMsg:
 		if msg.err != nil {
+			m.loading = false
 			m.statusMessage = fmt.Sprintf("Error loading clients: %v", msg.err)
 			return m, nil
 		}
@@ -208,6 +149,7 @@ func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
 		m.allData = make(map[string][]*pb.Namespace)
 
 		if m.pendingClients == 0 {
+			m.loading = false
 			m.statusMessage = "Ready | 0 keys found"
 			return m, nil
 		}
@@ -229,6 +171,7 @@ func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
 		}
 
 		if m.pendingClients == 0 {
+			m.loading = false
 			m.rebuildSecretsList()
 		}
 
@@ -353,9 +296,11 @@ func (m *inspectorModel) startEditing() (*inspectorModel, tea.Cmd) {
 
 	input := huh.NewInput().
 		Title(fmt.Sprintf("New value for %s", m.editKey)).
+		Description(fmt.Sprintf("Client: %s %s Namespace: %s", m.editClient, glyphDot, m.editNamespace)).
 		Value(&m.editValue).Key("value")
 
-	m.editForm = huh.NewForm(huh.NewGroup(input)).WithTheme(formTheme())
+	m.editForm = newDialogForm(false, huh.NewGroup(input))
+	m.fitDialogs()
 	return m, m.editForm.Init()
 }
 
@@ -416,17 +361,18 @@ func (m *inspectorModel) startDeleting() (*inspectorModel, tea.Cmd) {
 	m.deleteClient = item.client
 
 	var confirmed bool
-	m.deleteForm = huh.NewForm(
+	m.deleteForm = newDialogForm(true,
 		huh.NewGroup(
 			huh.NewConfirm().
 				Key("confirm").
 				Title(fmt.Sprintf("Delete secret '%s'?", item.id)).
-				Description(fmt.Sprintf("Client: %s  •  Namespace: %s\nThis action is irreversible.", item.client, item.namespace)).
+				Description(fmt.Sprintf("Client: %s %s Namespace: %s\nThis action is irreversible.", item.client, glyphDot, item.namespace)).
 				Affirmative("Yes, delete").
 				Negative("No, cancel").
 				Value(&confirmed),
 		),
-	).WithTheme(formTheme())
+	)
+	m.fitDialogs()
 	return m, m.deleteForm.Init()
 }
 
@@ -479,146 +425,184 @@ func (m *inspectorModel) updateDeleteView(msg tea.Msg) (*inspectorModel, tea.Cmd
 	return m, tea.Batch(cmds...)
 }
 
+// updateDetailView fills the detail pane with the selected secret. The value
+// is shown as it is stored, wrapped to the pane.
 func (m *inspectorModel) updateDetailView() {
 	item, ok := m.secretsList.SelectedItem().(secretItem)
 	if !ok {
 		m.viewport.SetContent("")
 		return
 	}
+	w := max(m.viewport.Width, 1)
 
-	// Build the detailed view string resembling the Redis viewer
+	field := func(label, value string, style lipgloss.Style) string {
+		const labelW = 11
+		return detailKeyStyle.Render(fmt.Sprintf("%-*s", labelW, label)) +
+			style.Render(truncateCells(value, max(w-labelW, 1)))
+	}
+
 	sb := strings.Builder{}
-
-	sb.WriteString(detailKeyStyle.Render("Key:"))
+	sb.WriteString(field("KEY", item.id, detailStrongStyle))
 	sb.WriteString("\n")
-	sb.WriteString(detailValueStyle.Render(item.id))
+	sb.WriteString(field("NAMESPACE", item.namespace, detailValueStyle))
 	sb.WriteString("\n")
-	sb.WriteString(separatorStyle.Render(strings.Repeat("-", m.viewport.Width)))
+	sb.WriteString(field("CLIENT", item.client, detailValueStyle))
 	sb.WriteString("\n")
-
-	sb.WriteString(detailKeyStyle.Render("Namespace: "))
-	sb.WriteString(detailValueStyle.Render(item.namespace))
+	sb.WriteString(separatorStyle.Render(strings.Repeat(glyphRule, w)))
 	sb.WriteString("\n")
-	sb.WriteString(separatorStyle.Render(strings.Repeat("-", m.viewport.Width)))
-	sb.WriteString("\n\n")
-
-	sb.WriteString(detailKeyStyle.Render("Value:"))
+	sb.WriteString(detailKeyStyle.Render("VALUE"))
 	sb.WriteString("\n")
-
-	// Try to format value slightly if it looks like JSON or long string, for now just print raw
-	sb.WriteString(detailValueStyle.Render(item.value))
+	sb.WriteString(detailValueStyle.Width(w).Render(item.value))
 
 	m.viewport.SetContent(sb.String())
 }
 
-func (m *inspectorModel) View() string {
-	if m.editing {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, paneBorderUnselectedStyle.Render(m.editForm.View()))
+// summary is the fact shown beside the screen heading: how much is loaded.
+func (m *inspectorModel) summary() string {
+	if m.loading {
+		return ""
 	}
-	if m.deleting {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, paneBorderUnselectedStyle.Render(m.deleteForm.View()))
+	s := countLabel(len(m.allClients), "client", "clients")
+	if m.selectedClient != "" {
+		s += fmt.Sprintf(" %s %s in %s", glyphDot, countLabel(len(m.allSecrets), "secret", "secrets"), m.selectedClient)
 	}
-
-	// --- Top Left: Client Selector ---
-	clientCount := len(m.clientsList.Items())
-	var clientHeader string
-	if clientCount > 5 {
-		selIdx := m.clientsList.Index() + 1
-		clientHeader = viewerSubtitleStyle.Render(fmt.Sprintf(" Clients (%d/%d) ", selIdx, clientCount))
-	} else {
-		clientHeader = viewerSubtitleStyle.Render(fmt.Sprintf(" Clients (%d) ", clientCount))
-	}
-	clientsViewBox := lipgloss.JoinVertical(lipgloss.Left, clientHeader, m.clientsList.View())
-	// Let's add the horizontal separator using a bottom border on the top-left pane
-	topPaneStyle := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder(), false, false, true, false).
-		BorderForeground(colorBorder).
-		Padding(0, 1). // Small indent to match list
-		Width(m.width / 3)
-
-	clientsPaneRender := topPaneStyle.Render(clientsViewBox)
-
-	// --- Bottom Left: Secrets List ---
-	titleStr := viewerTitleStyle.Render(" Gaia Secret Viewer ")
-	subtitleStr := viewerSubtitleStyle.Render(fmt.Sprintf("%d items", len(m.secretsList.Items())))
-	header := lipgloss.JoinVertical(lipgloss.Left, titleStr, subtitleStr)
-	listViewBox := lipgloss.JoinVertical(lipgloss.Left, header, m.secretsList.View())
-
-	bottomPaneStyle := lipgloss.NewStyle().
-		Padding(0, 1).
-		Width(m.width / 3)
-
-	secretsPaneRender := bottomPaneStyle.Render(listViewBox)
-
-	leftPane := lipgloss.JoinVertical(lipgloss.Left, clientsPaneRender, secretsPaneRender)
-
-	// --- Right Pane: Details ---
-	rightPaneWidth := m.width - lipgloss.Width(leftPane)
-	borderThickness := 1 // Only left border
-
-	// Draw the vertical separator natively through Lipgloss border
-	rightPaneStyle := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder(), false, false, false, true).
-		BorderForeground(colorBorder).
-		Padding(0, 2).
-		Width(rightPaneWidth - borderThickness)
-
-	rightPane := rightPaneStyle.Render(m.viewport.View())
-
-	mainArea := lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
-
-	// --- Bottom Pane (Status Bar) ---
-	readyBadge := statusBarReadyStyle.Render("Ready")
-	var msg string
-	if m.pendingClients > 0 {
-		msg = fmt.Sprintf(" Loading... (%d clients remaining) ", m.pendingClients)
-	} else {
-		msg = fmt.Sprintf(" %d keys found ", len(m.allSecrets))
-	}
-	statusText := statusBarTextStyle.Render(msg)
-
-	statusBar := lipgloss.JoinHorizontal(lipgloss.Center, readyBadge, statusText)
-	barWidth := m.width - lipgloss.Width(statusBar)
-	if barWidth > 0 {
-		statusBar = lipgloss.JoinHorizontal(lipgloss.Left, statusBar, strings.Repeat(" ", barWidth))
-	}
-
-	return lipgloss.JoinVertical(lipgloss.Left, mainArea, statusBar)
+	return s
 }
 
+// help returns the key hints for what the inspector is doing right now.
+func (m *inspectorModel) help() []helpEntry {
+	switch {
+	case m.deleting:
+		return helpConfirm
+	case m.editing:
+		return []helpEntry{{"enter", "save"}, {"esc", "cancel"}}
+	case m.secretsList.FilterState() == list.Filtering || m.clientsList.FilterState() == list.Filtering:
+		return helpFilter
+	case m.focusedPane == clientsPane:
+		return []helpEntry{{"↑/↓", "choose client"}, {"/", "filter"}, {"tab/esc", "back to secrets"}}
+	}
+	return nil
+}
+
+// paneSizes splits the inspector into the list column and the detail pane.
+// The separator between them takes three cells.
+func (m *inspectorModel) paneSizes() (leftW, rightW int) {
+	leftW = min(max(m.width/3, 22), 40)
+	if leftW > m.width/2 {
+		leftW = max(m.width/2, 1)
+	}
+	return leftW, max(m.width-leftW-3, 1)
+}
+
+// stacked reports whether the inspector is too short to show both lists; it
+// then shows only the focused one.
+func (m *inspectorModel) stacked() bool { return m.height < 9 }
+
+// listHeights splits the list column between the clients and the secrets.
+// Each list has a one-row label and a blank row separates the two.
+func (m *inspectorModel) listHeights() (clientsH, secretsH int) {
+	if m.stacked() {
+		return max(m.height-1, 1), max(m.height-1, 1)
+	}
+	room := m.height - 3
+	clientsH = min(max(len(m.clientsList.Items()), 3), max(room/3, 3))
+	return clientsH, max(room-clientsH, 1)
+}
+
+// fitLists sizes both lists and gives the accent to the focused one.
+func (m *inspectorModel) fitLists() {
+	if m.width <= 0 || m.height <= 0 {
+		return
+	}
+	leftW, _ := m.paneSizes()
+	clientsH, secretsH := m.listHeights()
+
+	fitItemList(&m.clientsList, itemDelegate{focused: m.focusedPane == clientsPane, bar: true}, leftW, clientsH)
+
+	d := shapeFor(min(len(m.secretsList.VisibleItems()), 3), secretsH)
+	d.focused, d.bar = m.focusedPane == secretsPane, true
+	fitItemList(&m.secretsList, d, leftW, secretsH)
+}
+
+// fitDialogs sizes the edit and delete forms for the dialog box.
+func (m *inspectorModel) fitDialogs() {
+	w, h := dialogInnerWidth(m.width), max(m.height-dialogChromeRows, 1)
+	if m.editing {
+		fitForm(m.editForm, w, h)
+	}
+	if m.deleting {
+		fitForm(m.deleteForm, w, h)
+	}
+}
+
+// paneLabel renders the label above a list: its name, the number of items and
+// the filter in force, if any.
+func paneLabel(name string, l *list.Model, focused bool, w int) string {
+	label := sectionLabel(name, focused) + " " + detailKeyStyle.Render(fmt.Sprintf("%d", len(l.Items())))
+	if l.FilterState() == list.FilterApplied {
+		label = sectionLabel(name, focused) + " " + pill("filter: "+l.FilterValue(), pillKey)
+	}
+	return strings.Repeat(" ", itemGutter) + lipgloss.NewStyle().MaxWidth(max(w-itemGutter, 1)).Render(label)
+}
+
+func (m *inspectorModel) View() string {
+	if m.editing {
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+			dialog("", m.editForm.View(), m.width, false))
+	}
+	if m.deleting {
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+			dialog("", m.deleteForm.View(), m.width, true))
+	}
+	if m.loading {
+		label := "Loading secrets"
+		if m.pendingClients > 0 {
+			label = fmt.Sprintf("Loading secrets %s %s to go", glyphDot, countLabel(m.pendingClients, "client", "clients"))
+		}
+		return loadingState(label, m.frame, m.width)
+	}
+	if len(m.allClients) == 0 {
+		return emptyState("No clients registered", "Register one from Access "+glyphCrumb+" Certificates "+glyphCrumb+" Register Client", m.width)
+	}
+
+	leftW, rightW := m.paneSizes()
+	clientsLabel := paneLabel("Clients", &m.clientsList, m.focusedPane == clientsPane, leftW)
+	secretsLabel := paneLabel("Secrets", &m.secretsList, m.focusedPane == secretsPane, leftW)
+
+	var left string
+	switch {
+	case m.stacked() && m.focusedPane == clientsPane:
+		left = lipgloss.JoinVertical(lipgloss.Left, clientsLabel, m.clientsList.View())
+	case m.stacked():
+		left = lipgloss.JoinVertical(lipgloss.Left, secretsLabel, m.secretsList.View())
+	default:
+		left = lipgloss.JoinVertical(lipgloss.Left,
+			clientsLabel, m.clientsList.View(), "", secretsLabel, m.secretsList.View())
+	}
+
+	right := m.viewport.View()
+	if len(m.allSecrets) == 0 {
+		right = emptyState("No secrets for "+m.selectedClient, "Add one from Data "+glyphCrumb+" Add New Record", rightW)
+	}
+
+	rule := strings.TrimSuffix(strings.Repeat(" "+separatorStyle.Render("│")+" \n", m.height), "\n")
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		boxBlock(left, leftW, m.height), rule, boxBlock(right, rightW, m.height))
+}
+
+// SetSize fits the inspector into w columns and h rows.
 func (m *inspectorModel) SetSize(w, h int) {
+	resized := w != m.width || h != m.height
 	m.width = w
 	m.height = h
 
-	statusBarHeight := 1
-	mainHeight := h - statusBarHeight
+	m.fitLists()
+	m.fitDialogs()
 
-	leftPaneWidth := w / 3
-	rightPaneWidth := w - leftPaneWidth
-
-	// Always reserve space for 5 clients; scrolling kicks in for larger lists.
-	// The DefaultDelegate renders each item at ~2 lines (title + cursor padding).
-	clientsHeight := 5*2 + 2 // 5 items × 2 lines each + header chrome
-
-	sHeight := mainHeight - clientsHeight - 8
-
-	// Ensure Gaia Secret Viewer pane height is never smaller than clients pane height
-	if sHeight < clientsHeight {
-		// Calculate total available height for both panes
-		totalAvailable := mainHeight - 8
-		if totalAvailable > 0 {
-			// Split height evenly, defaulting extra pixel to secrets
-			clientsHeight = totalAvailable / 2
-			sHeight = totalAvailable - clientsHeight
-		} else {
-			clientsHeight = 1
-			sHeight = 1
-		}
+	_, rightW := m.paneSizes()
+	m.viewport.Width = rightW
+	m.viewport.Height = max(h, 1)
+	if resized {
+		m.updateDetailView()
 	}
-
-	m.clientsList.SetSize(leftPaneWidth-4, clientsHeight)
-	m.secretsList.SetSize(leftPaneWidth-4, sHeight)
-
-	m.viewport.Width = rightPaneWidth - 4
-	m.viewport.Height = mainHeight - 2
 }

@@ -49,15 +49,20 @@ type registeredClientItem struct {
 	timeCreated string
 }
 
-// A custom item type for our list.
+// menuItem is one entry of a navigation menu. note marks an entry whose
+// description is a caveat: it cannot be used in the current daemon state.
 type menuItem struct {
 	title string
 	desc  string
+	note  bool
 }
 
 func (i menuItem) Title() string       { return i.title }
 func (i menuItem) Description() string { return i.desc }
 func (i menuItem) FilterValue() string { return i.title }
+
+// Noted reports whether the description is a caveat (see notedItem).
+func (i menuItem) Noted() bool { return i.note }
 
 // model holds the state for the main TUI application.
 type model struct {
@@ -87,6 +92,14 @@ type model struct {
 	unlockFormModel         *unlockFormModel
 	statusMessage           string
 	statusMessageType       messageType
+	// busy marks the status message as work in progress: a daemon call is
+	// running and its reply will replace the message. The message bar shows
+	// it with the turning globe.
+	busy bool
+	// anim is the state of the frame animations (see anim.go).
+	anim animState
+	// menuShapes is the density each navigation menu was last fitted with.
+	menuShapes map[screen]itemDelegate
 	// Certificate/client list state
 	registeredClients []registeredClientItem
 	// Policy management state
@@ -102,51 +115,51 @@ type model struct {
 
 // menuItems defines the items for the main menu.
 var menuItems = []list.Item{
-	menuItem{"Manage Data", "Add, view, or delete secret records"},
-	menuItem{"Manage Access", "Manage certificates and authorization policies"},
-	menuItem{"Quit", "Exit the Gaia application (q)"},
+	menuItem{title: "Manage Data", desc: "Add, view, or delete secret records"},
+	menuItem{title: "Manage Access", desc: "Manage certificates and authorization policies"},
+	menuItem{title: "Quit", desc: "Exit the Gaia application (q)"},
 }
 
 // dataMenuItems defines the items for the data management menu.
 var dataMenuItems = []list.Item{
-	menuItem{"Add New Record", "Add a new secret record to Gaia"},
-	menuItem{"List All Records", "View records in the database"},
-	menuItem{"Back", "Return to the main menu (b)"},
+	menuItem{title: "Add New Record", desc: "Add a new secret record to Gaia"},
+	menuItem{title: "List All Records", desc: "View records in the database"},
+	menuItem{title: "Back", desc: "Return to the main menu (b)"},
 }
 
 // accessMenuItems defines the items for the access management menu.
 var accessMenuItems = []list.Item{
-	menuItem{"Manage Certificates", "View and manage mTLS certificates"},
-	menuItem{"Manage Policies", "View and manage authorization policies"},
-	menuItem{"Back", "Return to the main menu (b)"},
+	menuItem{title: "Manage Certificates", desc: "View and manage mTLS certificates"},
+	menuItem{title: "Manage Policies", desc: "View and manage authorization policies"},
+	menuItem{title: "Back", desc: "Return to the main menu (b)"},
 }
 
 // certMenuItems defines the items for the certificate management menu.
 var certMenuItems = []list.Item{
-	menuItem{"Create New Certificates", "Generate a new set of mTLS certificates"},
-	menuItem{"Register Client", "Register a new client for namespacing and mTLS"},
-	menuItem{"List Existing Certificates", "View all certificates known to Gaia"},
-	menuItem{"Back", "Return to access management (b)"},
+	menuItem{title: "Create New Certificates", desc: "Generate a new set of mTLS certificates"},
+	menuItem{title: "Register Client", desc: "Register a new client for namespacing and mTLS"},
+	menuItem{title: "List Existing Certificates", desc: "View all certificates known to Gaia"},
+	menuItem{title: "Back", desc: "Return to access management (b)"},
 }
 
 // policyMenuItems defines the items for the policy management menu.
 var policyMenuItems = []list.Item{
-	menuItem{"List All Policies", "View all authorization policies"},
-	menuItem{"View Policy", "View details of a specific policy"},
-	menuItem{"Create New Policy", "Create a new authorization policy"},
-	menuItem{"Edit Policy", "Edit an existing policy"},
-	menuItem{"Delete Policy", "Remove an authorization policy"},
-	menuItem{"Export Policy", "Export a policy to JSON/YAML file"},
-	menuItem{"Back", "Return to access management (b)"},
+	menuItem{title: "List All Policies", desc: "View all authorization policies"},
+	menuItem{title: "View Policy", desc: "View details of a specific policy"},
+	menuItem{title: "Create New Policy", desc: "Create a new authorization policy"},
+	menuItem{title: "Edit Policy", desc: "Edit an existing policy"},
+	menuItem{title: "Delete Policy", desc: "Remove an authorization policy"},
+	menuItem{title: "Export Policy", desc: "Export a policy to JSON/YAML file"},
+	menuItem{title: "Back", desc: "Return to access management (b)"},
 }
 
 // initialModel creates the starting state of the TUI.
 func initialModel(config *config.Config) *model {
-	mainList := newMenuList(menuItems, "Main Menu")
-	dataList := newMenuList(dataMenuItems, "Data Management")
-	accessList := newMenuList(accessMenuItems, "Access Management")
-	certList := newMenuList(certMenuItems, "Certificate Management")
-	policyList := newMenuList(policyMenuItems, "Policy Management")
+	mainList := newMenuList(menuItems)
+	dataList := newMenuList(dataMenuItems)
+	accessList := newMenuList(accessMenuItems)
+	certList := newMenuList(certMenuItems)
+	policyList := newMenuList(policyMenuItems)
 
 	m := model{
 		activeScreen:            splashScreen,
@@ -165,44 +178,40 @@ func initialModel(config *config.Config) *model {
 		inspector:               newInspectorModel(config),
 	}
 
-	m.certForm = huh.NewForm(
+	m.certForm = newForm(
 		huh.NewGroup(
-			huh.NewInput().Key("caName").Title("CA Common Name").Value(&m.caName),
-			huh.NewInput().Key("serverName").Title("Server Common Name").Value(&m.serverName),
-			huh.NewInput().Key("clientName").Title("Client Common Name").Value(&m.clientName),
+			huh.NewInput().Key("caName").Title("CA Common Name").Placeholder("e.g., gaia-ca").Value(&m.caName),
+			huh.NewInput().Key("serverName").Title("Server Common Name").Placeholder("e.g., localhost").Value(&m.serverName),
+			huh.NewInput().Key("clientName").Title("Client Common Name").Placeholder("e.g., gaia_client").Value(&m.clientName),
 			huh.NewInput().Key("outputPath").Title("Output Directory").Placeholder("./certs").Validate(validateOutputDir).Value(&m.outputPath),
 		),
-	).WithTheme(formTheme())
+	)
 
 	return &m
 }
 
-// setInfo sets the status message with info styling.
-func (m *model) setInfo(msg string) {
+// setStatus replaces the status message.
+func (m *model) setStatus(msg string, t messageType, busy bool) {
 	m.statusMessage = msg
-	m.statusMessageType = msgInfo
+	m.statusMessageType = t
+	m.busy = busy
 }
+
+// setInfo sets the status message with info styling.
+func (m *model) setInfo(msg string) { m.setStatus(msg, msgInfo, false) }
+
+// setBusy sets an info message for work in progress: a daemon call has been
+// sent and its reply will replace the message.
+func (m *model) setBusy(msg string) { m.setStatus(msg, msgInfo, true) }
 
 // setSuccess sets the status message with success styling.
-func (m *model) setSuccess(msg string) {
-	m.statusMessage = msg
-	m.statusMessageType = msgSuccess
-}
+func (m *model) setSuccess(msg string) { m.setStatus(msg, msgSuccess, false) }
 
 // setError sets the status message with error styling.
-func (m *model) setError(msg string) {
-	m.statusMessage = msg
-	m.statusMessageType = msgError
-}
+func (m *model) setError(msg string) { m.setStatus(msg, msgError, false) }
 
 // setWarning sets the status message with warning styling.
-func (m *model) setWarning(msg string) {
-	m.statusMessage = msg
-	m.statusMessageType = msgWarning
-}
+func (m *model) setWarning(msg string) { m.setStatus(msg, msgWarning, false) }
 
 // clearStatus clears the status message.
-func (m *model) clearStatus() {
-	m.statusMessage = ""
-	m.statusMessageType = msgInfo
-}
+func (m *model) clearStatus() { m.setStatus("", msgInfo, false) }

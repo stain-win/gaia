@@ -31,7 +31,7 @@ func (m *model) updateDataManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.activeScreen = mainMenu
 					return m, nil
 				}
-				m.setInfo("Loading clients...")
+				m.setBusy("Loading clients...")
 				// Fire the command to fetch the list of clients from the daemon.
 				return m, fetchClientsCmd(m.config)
 
@@ -56,7 +56,7 @@ func (m *model) updateDataManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case clientsLoadedMsg:
 		if msg.err != nil {
-			m.setError(fmt.Sprintf("Error loading clients: %v", msg.err))
+			m.setError(fmt.Sprintf("Error loading clients: %s", errText(msg.err)))
 			return m, nil
 		}
 		m.clients = make([]string, len(msg.clients))
@@ -76,11 +76,11 @@ func (m *model) updateAddRecord(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case AddRecordMsg:
-		m.setInfo("Adding record...")
+		m.setBusy("Adding record...")
 		return m, addRecordToDaemonCmd(m.config, msg.ClientName, msg.Namespace, msg.Key, msg.Value)
 	case recordAddedMsg:
 		if msg.err != nil {
-			m.setError(fmt.Sprintf("Error adding record: %v", msg.err))
+			m.setError(fmt.Sprintf("Error adding record: %s", errText(msg.err)))
 		} else {
 			m.setSuccess("Record added successfully!")
 		}

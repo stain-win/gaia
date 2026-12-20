@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -127,12 +129,273 @@ func TestFrameMultilineMessage(t *testing.T) {
 	}
 }
 
-func TestFrameMessageCappedAtThreeRows(t *testing.T) {
-	m := newTestModel(t, 80, 24)
-	m.activeScreen = certManagement
-	m.setError(strings.Repeat("line\n", 10))
-	if got := lipgloss.Height(m.View()); got != 24 {
-		t.Fatalf("height = %d, want 24", got)
+// TestFrameMessageBarIsBounded: however long a message is, the frame keeps
+// its height and its chrome, the message bar stays within its cap, and a
+// message that was cut says so.
+func TestFrameMessageBarIsBounded(t *testing.T) {
+	long := strings.Repeat("line\n", 30)
+	for _, sz := range [][2]int{{120, 40}, {80, 24}, {60, 18}, {40, 12}, {minFrameWidth, minFrameHeight}} {
+		t.Run(fmt.Sprintf("%dx%d", sz[0], sz[1]), func(t *testing.T) {
+			m := newTestModel(t, sz[0], sz[1])
+			m.daemonStatus = DaemonStatusLocked
+			m.activeScreen = certManagement
+			m.setError(long)
+			out := m.View()
+			assertFits(t, out, sz[0], sz[1])
+
+			rows := strings.Split(out, "\n")
+			if !strings.Contains(rows[0], "LOCKED") {
+				t.Errorf("the header lost the status: %q", rows[0])
+			}
+			if !strings.Contains(rows[len(rows)-1], "navigate") {
+				t.Errorf("the help bar is gone: %q", rows[len(rows)-1])
+			}
+			if got, limit := m.messageRows(), m.messageCap(); got != limit {
+				t.Errorf("message bar is %d rows, want the cap of %d", got, limit)
+			}
+			if m.messageCap() > (sz[1]-frameChromeRows)/2 && m.messageCap() != minMessageCap {
+				t.Errorf("cap %d leaves the body less than half of the frame", m.messageCap())
+			}
+			if !strings.Contains(out, "more lines") {
+				t.Error("a cut message must say that it was cut")
+			}
+		})
+	}
+}
+
+// TestFrameShowsWholeExistingCAMessage: the existing-CA refusal is the
+// longest and the most important message of the TUI. On a terminal of
+// ordinary size every part of it is on screen: the directory, both commands
+// with --output-dir, and what --force does.
+func TestFrameShowsWholeExistingCAMessage(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "certs")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ca.crt", "ca.key"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// squash removes every blank, so a string that was wrapped still matches.
+	squash := func(s string) string { return strings.Join(strings.Fields(s), "") }
+
+	for _, sz := range [][2]int{{140, 40}, {100, 30}} {
+		t.Run(fmt.Sprintf("%dx%d", sz[0], sz[1]), func(t *testing.T) {
+			m := newCertsTestModel()
+			m = send(m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]}, tea.KeyMsg{Type: tea.KeyEnter})
+			m.activeScreen = certManagement
+			m.generateCerts(dir, "Test CA", "localhost", "gaia_client")
+			if m.statusMessageType != msgError {
+				t.Fatalf("status type = %v, want msgError", m.statusMessageType)
+			}
+			m = send(m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+			out := m.View()
+			assertFits(t, out, sz[0], sz[1])
+			if strings.Contains(out, "more lines") {
+				t.Fatalf("the refusal was cut:\n%s", out)
+			}
+
+			// The message rows, without the banner's edge and glyph columns.
+			rows := strings.Split(plain(out), "\n")
+			var text strings.Builder
+			for _, row := range rows[len(rows)-1-m.messageRows() : len(rows)-1] {
+				text.WriteString(string([]rune(row)[bannerPrefix:]))
+			}
+			got := squash(text.String())
+			for _, want := range []string{
+				"A CA already exists in " + dir + " (ca.crt, ca.key), so no certificates were generated.",
+				"Choose another output directory, or issue certificates from that CA with:",
+				"gaia certs create-server <hostname> --output-dir " + dir,
+				"To replace the CA deliberately (--force replaces the CA and invalidates every certificate issued from it):",
+				"gaia certs generate --force --output-dir " + dir,
+			} {
+				if !strings.Contains(got, squash(want)) {
+					t.Errorf("the frame does not show %q\n%s", want, out)
+				}
+			}
+			if squash(m.statusMessage) != got {
+				t.Errorf("the message bar shows something other than the message:\n%q\n%q", got, squash(m.statusMessage))
+			}
+		})
+	}
+}
+
+// TestFrameBodyKeepsColumnEdge: every row of a screen's body starts at the
+// column's left edge or right of it, on every screen. A row centred on its
+// own (a form's error line, a list's footer) would start left of it.
+func TestFrameBodyKeepsColumnEdge(t *testing.T) {
+	for _, s := range registeredScreens() {
+		for _, sz := range [][2]int{{140, 40}, {100, 30}, {80, 24}} {
+			t.Run(fmt.Sprintf("screen%d/%dx%d", s, sz[0], sz[1]), func(t *testing.T) {
+				m := newTestModel(t, sz[0], sz[1])
+				m.daemonStatus = DaemonStatusUnlocked
+				seedFixtures(m)
+				m.activeScreen = s
+				m = send(m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				lay := m.layoutFor(screenSpecs[s].fill)
+
+				rows := strings.Split(plain(m.View()), "\n")
+				body := rows[2 : len(rows)-2]
+				title := body[lay.top]
+				if got := len(title) - len(strings.TrimLeft(title, " ")); got != lay.left {
+					t.Errorf("heading starts at column %d, want %d: %q", got, lay.left, title)
+				}
+				if !strings.Contains(title, screenSpecs[s].title) {
+					t.Errorf("row %d is not the heading %q: %q", lay.top, screenSpecs[s].title, title)
+				}
+				for i, row := range body {
+					if strings.TrimSpace(row) == "" {
+						continue
+					}
+					if indent := len(row) - len(strings.TrimLeft(row, " ")); indent < lay.left {
+						t.Errorf("body row %d starts at column %d, left of the column edge %d: %q", i, indent, lay.left, row)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestHelpFollowsMode: the help bar names the keys of what the screen is
+// doing right now, not of the list underneath a dialog.
+func TestHelpFollowsMode(t *testing.T) {
+	item := secretItem{client: "c", namespace: "ns", id: "k", value: "v"}
+	tests := []struct {
+		name    string
+		setup   func(m *model)
+		want    []string
+		wantNot []string
+	}{
+		{
+			name:  "record list",
+			setup: func(m *model) { m.activeScreen = listRecords },
+			want:  []string{"enter edit", "d/del delete", "tab clients"},
+		},
+		{
+			name: "edit dialog over the record list",
+			setup: func(m *model) {
+				m.activeScreen = listRecords
+				m.inspector.secretsList.SetItems([]list.Item{item})
+				m.inspector.startEditing()
+			},
+			want:    []string{"enter save", "esc cancel"},
+			wantNot: []string{"filter", "delete"},
+		},
+		{
+			name: "delete dialog over the record list",
+			setup: func(m *model) {
+				m.activeScreen = listRecords
+				m.inspector.secretsList.SetItems([]list.Item{item})
+				m.inspector.startDeleting()
+			},
+			want:    []string{"y confirm", "n/esc cancel"},
+			wantNot: []string{"filter", "edit"},
+		},
+		{
+			name: "client pane of the record list",
+			setup: func(m *model) {
+				m.activeScreen = listRecords
+				m.inspector.focusedPane = clientsPane
+			},
+			want:    []string{"choose client"},
+			wantNot: []string{"delete"},
+		},
+		{
+			name: "policy list while filtering",
+			setup: func(m *model) {
+				seedFixtures(m)
+				m.activeScreen = listPolicies
+				m.Update(runeKey("/"))
+			},
+			want:    []string{"enter apply", "esc cancel"},
+			wantNot: []string{"b/esc back"},
+		},
+		{
+			name: "policy editor, template step",
+			setup: func(m *model) {
+				seedFixtures(m)
+				m.activeScreen = createPolicy
+			},
+			want:    []string{"enter select", "esc cancel"},
+			wantNot: []string{"save policy"},
+		},
+		{
+			name: "policy editor, rule step",
+			setup: func(m *model) {
+				seedFixtures(m)
+				m.policyEditorModel.step = 2
+				m.policyEditorModel.form = m.policyEditorModel.Init()
+				m.activeScreen = editPolicy
+			},
+			want:    []string{"enter add rule", "esc save policy"},
+			wantNot: []string{"esc cancel"},
+		},
+		{
+			name:    "policy detail has no filter",
+			setup:   func(m *model) { seedFixtures(m); m.activeScreen = viewPolicy },
+			want:    []string{"scroll", "b/esc back"},
+			wantNot: []string{"filter"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel(t, 120, 40)
+			tt.setup(m)
+			rows := strings.Split(plain(m.View()), "\n")
+			help := rows[len(rows)-1]
+			for _, want := range tt.want {
+				if !strings.Contains(help, want) {
+					t.Errorf("help bar lacks %q: %q", want, help)
+				}
+			}
+			for _, not := range tt.wantNot {
+				if strings.Contains(help, not) {
+					t.Errorf("help bar must not offer %q here: %q", not, help)
+				}
+			}
+		})
+	}
+}
+
+// TestPolicyDeleteDialogAsksItsQuestion: the confirmation for deleting a
+// policy shows what is about to be deleted before the admin answers.
+func TestPolicyDeleteDialogAsksItsQuestion(t *testing.T) {
+	m := newTestModel(t, 100, 30)
+	m.activeScreen = selectPolicyClient
+	m.policyOperation = "delete"
+	m = send(m, policyLoadedMsg{policy: testPolicy("svc")})
+	if m.activeScreen != deletePolicy {
+		t.Fatalf("screen = %v, want deletePolicy", m.activeScreen)
+	}
+	out := plain(m.View())
+	assertFits(t, out, 100, 30)
+	for _, want := range []string{"Delete policy for 'svc'?", "This will remove 1 rules and deny all access.", "Yes, delete", "No, cancel"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the dialog does not show %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestMenusKeepEveryEntryInView: at the usual terminal sizes every entry of
+// every menu is on screen; a short terminal tightens the rows instead of
+// hiding entries behind pages.
+func TestMenusKeepEveryEntryInView(t *testing.T) {
+	for _, sz := range [][2]int{{120, 40}, {100, 30}, {80, 24}, {60, 18}} {
+		m := newTestModel(t, sz[0], sz[1])
+		m.daemonStatus = DaemonStatusUnlocked
+		for s, l := range m.menus() {
+			m.activeScreen = s
+			out := plain(m.View())
+			for _, it := range l.Items() {
+				if title := it.(menuItem).title; !strings.Contains(out, title) {
+					t.Errorf("%dx%d screen %d: entry %q is not on screen", sz[0], sz[1], s, title)
+				}
+			}
+			if l.Paginator.TotalPages != 1 {
+				t.Errorf("%dx%d screen %d: menu has %d pages", sz[0], sz[1], s, l.Paginator.TotalPages)
+			}
+		}
 	}
 }
 
@@ -234,6 +497,51 @@ func TestFrameNeverRendersSecretValue(t *testing.T) {
 			chrome := append(append([]string{}, rows[:2]...), rows[len(rows)-2:]...)
 			if strings.Contains(strings.Join(chrome, "\n"), sentinel) {
 				t.Fatal("secret value rendered in the frame chrome")
+			}
+		})
+	}
+}
+
+// TestClientTableStatusColumn: the status column is shown when the daemon
+// reports a status for at least one client, and left out when it reports
+// none, so the table never carries a column of blanks.
+func TestClientTableStatusColumn(t *testing.T) {
+	tests := []struct {
+		name       string
+		clients    []registeredClientItem
+		wantStatus bool
+		want       []string
+	}{
+		{
+			name:       "no status reported",
+			clients:    []registeredClientItem{{name: "web-app", timeCreated: "2026-12-20T10:46:50Z"}, {name: "common", timeCreated: "not a time"}},
+			wantStatus: false,
+			want:       []string{"NAME", "CREATED (UTC)", "web-app", "2026-12-20 10:46", "not a time"},
+		},
+		{
+			name:       "status reported",
+			clients:    []registeredClientItem{{name: "web-app", status: "active"}, {name: "old", status: "revoked"}, {name: "odd"}},
+			wantStatus: true,
+			want:       []string{"NAME", "STATUS", "active", "revoked"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel(t, 100, 30)
+			m.registeredClients = tt.clients
+			m.activeScreen = listClients
+			out := plain(m.View())
+			assertFits(t, out, 100, 30)
+			if got := strings.Contains(out, "STATUS"); got != tt.wantStatus {
+				t.Errorf("status column shown = %v, want %v", got, tt.wantStatus)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("table lacks %q:\n%s", want, out)
+				}
+			}
+			if !strings.Contains(out, countLabel(len(tt.clients), "client", "clients")) {
+				t.Errorf("the heading does not count the clients")
 			}
 		})
 	}

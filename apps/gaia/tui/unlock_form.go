@@ -3,7 +3,6 @@ package tui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 )
 
 // UnlockMsg is a message that signals the main TUI that unlock should be attempted.
@@ -21,17 +20,16 @@ type unlockFormModel struct {
 func newUnlockFormModel() *unlockFormModel {
 	var passphrase string
 
-	form := huh.NewForm(
+	form := newForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Key("passphrase").
-				Title(lipgloss.NewStyle().Bold(true).Render("Enter Passphrase")).
-				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render(">")).
-				Placeholder("Enter your master passphrase").
+				Title("Master Passphrase").
+				Placeholder("the passphrase Gaia was initialised with").
 				EchoMode(huh.EchoModePassword).
 				Value(&passphrase),
 		),
-	).WithWidth(50).WithTheme(formTheme())
+	)
 
 	return &unlockFormModel{
 		form: form,
