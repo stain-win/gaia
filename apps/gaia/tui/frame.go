@@ -1,91 +1,164 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
 )
 
 // Frame geometry. The frame is, top to bottom: header, breadcrumb, body,
-// message rows (1 to maxMessageLines), help bar.
+// message rows, help bar. The body is a column: blank rows, the screen
+// heading, then the screen's content. Every screen uses the same column, so
+// headings, lists and form fields start at the same place on every screen.
 const (
 	minFrameWidth   = 30
 	minFrameHeight  = 8
 	contentMaxWidth = 76
-	maxMessageLines = 3
 
 	// frameChromeRows is header + breadcrumb + help; message rows come on top.
 	frameChromeRows = 3
 
-	// markGlyph is the one-cell brand mark shown in the header.
-	markGlyph = "◆"
+	// minMessageCap is the least number of rows the message bar may grow to.
+	minMessageCap = 3
+
+	// bannerPrefix is the width of what precedes the text of a message: the
+	// edge, a space, the two-cell glyph slot and a space.
+	bannerPrefix = 5
 )
 
-// bodySize returns the space available to a screen body, reserving one row
-// for the message bar. Both values are at least 1.
-func (m *model) bodySize() (w, h int) {
-	return max(m.width, 1), max(m.height-frameChromeRows-1, 1)
+// layout is the geometry of the body for the current terminal size and
+// message. It is the spacing scale of the TUI: screens never choose margins.
+type layout struct {
+	bodyH    int // rows between the breadcrumb and the message bar
+	left     int // blank cells left of the column
+	top      int // blank rows above the heading
+	headRows int // rows the heading takes, including the blank row under it
+	colW     int // width of the column: heading and content
+	contentH int // rows left for the content
 }
 
-// policySubModelReserve is the number of rows the policy list and detail
-// helpers subtract from the height they are given (renderPolicyList and
-// policyDetailModel.setSize both reserve it for the old screen chrome).
-const policySubModelReserve = 10
+// layoutFor computes the body geometry. A fill screen (the record inspector)
+// gets the whole width; every other screen gets a centred column of at most
+// contentMaxWidth cells.
+func (m *model) layoutFor(fill bool) layout {
+	w := max(m.width, 1)
+	margin := 2
+	if w < 44 {
+		margin = 1
+	}
+	colW := max(w-2*margin, 1)
+	if !fill {
+		colW = min(colW, contentMaxWidth)
+	}
 
-// policyViewSize returns the size to hand to renderPolicyList and
-// policyDetailModel.setSize so the view fills the body area (one row is left
-// for the policy count line). Floors keep their internal subtractions
-// non-negative.
+	lay := layout{
+		bodyH:    max(m.height-frameChromeRows-m.messageRows(), 1),
+		colW:     colW,
+		left:     (w - colW) / 2,
+		headRows: 3,
+	}
+	switch {
+	case lay.bodyH >= 30:
+		lay.top = 2
+	case lay.bodyH >= 14:
+		lay.top = 1
+	}
+	if lay.bodyH < 9 {
+		// Too short for the rule and the blank row: the title alone.
+		lay.headRows = 1
+	}
+	lay.contentH = max(lay.bodyH-lay.top-lay.headRows, 1)
+	return lay
+}
+
+// policyViewSize returns the size of the content area of the policy list and
+// policy detail screens.
 func (m *model) policyViewSize() (w, h int) {
-	bodyW, bodyH := m.bodySize()
-	return max(bodyW, 5), max(bodyH-1, 1) + policySubModelReserve
+	lay := m.layoutFor(false)
+	return lay.colW, lay.contentH
 }
 
-// resizeSubModels sizes every sub-model from the available body area.
-func (m *model) resizeSubModels() {
-	bodyW, bodyH := m.bodySize()
+// menus returns the navigation menus by the screen that shows them.
+func (m *model) menus() map[screen]*list.Model {
+	return map[screen]*list.Model{
+		mainMenu:         &m.mainMenu,
+		dataManagement:   &m.dataMenu,
+		accessManagement: &m.accessMenu,
+		certManagement:   &m.certMenu,
+		policyManagement: &m.policyMenu,
+	}
+}
 
-	menuW := max(min(bodyW-4, contentMaxWidth), 1)
-	for _, l := range []*list.Model{
-		&m.mainMenu, &m.dataMenu, &m.accessMenu, &m.certMenu, &m.policyMenu,
-	} {
-		l.SetSize(menuW, min(len(l.Items())*3+6, bodyH))
+// resizeSubModels fits every sub-model into the body. It runs after every
+// message, so a sub-model created or changed by a handler (a new form, a
+// rebuilt menu, a list that entered filter mode) is always laid out for the
+// current terminal and the current height of the message bar.
+func (m *model) resizeSubModels() {
+	col, fill := m.layoutFor(false), m.layoutFor(true)
+
+	if m.menuShapes == nil {
+		m.menuShapes = make(map[screen]itemDelegate)
+	}
+	for s, l := range m.menus() {
+		m.menuShapes[s] = fitMenu(l, col.colW, col.contentH)
 	}
 
 	if m.inspector != nil {
-		m.inspector.SetSize(max(bodyW, 15), max(bodyH, 4))
+		m.inspector.SetSize(fill.colW, fill.contentH)
 	}
 	if len(m.policyListView.Items()) > 0 {
-		m.policyListView.SetSize(max(bodyW-4, 1), max(bodyH-1, 1))
+		fitItemList(&m.policyListView, policyListDelegate(col.contentH), col.colW, col.contentH)
 	}
 	if m.selectedPolicy != nil {
-		m.selectedPolicy.setSize(m.policyViewSize())
+		m.selectedPolicy.setSize(col.colW, col.contentH)
+	}
+
+	// A form's error rows are indented by the gutter after huh wraps them,
+	// so the form is always at least that much narrower than the column.
+	formW := max(min(col.colW-itemGutter, formWidth), 1)
+	fitForm(m.certForm, formW, col.contentH)
+	fitForm(m.clientSelectorForm, formW, col.contentH)
+	if m.addRecordFormModel != nil {
+		fitForm(m.addRecordFormModel.form, formW, col.contentH)
+	}
+	if m.registerClientFormModel != nil {
+		fitForm(m.registerClientFormModel.form, formW, col.contentH)
+	}
+	if m.unlockFormModel != nil {
+		fitForm(m.unlockFormModel.form, formW, col.contentH)
+	}
+	if m.policyEditorModel != nil {
+		fitForm(m.policyEditorModel.form, formW, max(col.contentH-m.policyEditorModel.guideRows(), 3))
+	}
+	if m.policyDeleteModel != nil {
+		fitForm(m.policyDeleteModel.form, dialogInnerWidth(col.colW), max(col.contentH-dialogChromeRows, 1))
 	}
 }
 
-// statusBadge renders the daemon status badge. The mapping from status to
-// text is what the admin relies on to know whether Gaia is locked.
-func statusBadge(status string) string {
-	switch status {
-	case DaemonStatusUnlocked:
-		return statusBadgeUnlocked.Render("● UNLOCKED")
-	case DaemonStatusLocked:
-		return statusBadgeLocked.Render("◐ LOCKED")
-	case DaemonStatusOffline, DaemonStatusStopped, DaemonStatusStarting:
-		return statusBadgeOffline.Render("○ OFFLINE")
-	default:
-		return statusBadgeOffline.Render("○ UNKNOWN")
+// fitForm tells a form how much room it has. huh sizes a form from the window
+// size message: the width becomes the field width, and the height caps the
+// form, which then scrolls to keep the focused field in view. A nil form is
+// ignored.
+func fitForm(f *huh.Form, w, h int) {
+	if f == nil {
+		return
 	}
+	// The command huh returns here only re-evaluates dynamic field
+	// properties, which no form in this TUI uses.
+	_, _ = f.Update(tea.WindowSizeMsg{Width: max(w, 1), Height: max(h, 1)})
 }
 
 // renderHeader renders the one-row header: mark, wordmark and version on the
-// left, status badge on the right. When narrow it drops the version first,
-// then the word; the badge always stays.
+// left, status pill on the right. When narrow it drops the version first,
+// then the word; the pill always stays.
 func (m *model) renderHeader(w int) string {
-	badge := statusBadge(m.daemonStatus)
+	badge := m.statusPill()
 	pad := headerBarStyle.Render(" ")
-	mark := markStyle.Render(markGlyph)
+	mark := markStyle.Render(glyphMark)
 	word := wordmarkStyle.Render("gaia")
 	ver := versionStyle.Render(displayVersion())
 	gap := headerBarStyle.Render("  ")
@@ -105,18 +178,23 @@ func (m *model) renderHeader(w int) string {
 	}
 
 	fill := max(w-lipgloss.Width(left)-lipgloss.Width(badge)-lipgloss.Width(pad), 0)
-	row := left + headerBarStyle.Render(strings.Repeat(" ", fill)) + badge + pad
+	spacer := headerBarStyle.Render(strings.Repeat(" ", fill))
+	if fill >= 2 {
+		// The two cells beside the pill are where the unlock spark plays.
+		spacer = headerBarStyle.Render(strings.Repeat(" ", fill-2)) + m.sparkle()
+	}
+	row := left + spacer + badge + pad
 	return lipgloss.NewStyle().MaxWidth(w).Render(row)
 }
 
 // renderBreadcrumbRow renders the breadcrumb path on a single row. When the
 // path does not fit, the leading segments are replaced by an ellipsis.
 func renderBreadcrumbRow(spec screenSpec, w int) string {
-	sep := breadcrumbSepStyle.Render(" › ")
+	sep := breadcrumbSepStyle.Render(" " + glyphCrumb + " ")
 	build := func(segs []string, ellipsis bool) string {
 		parts := make([]string, 0, len(segs)+1)
 		if ellipsis {
-			parts = append(parts, breadcrumbSegmentStyle.Render("…"))
+			parts = append(parts, breadcrumbSegmentStyle.Render(glyphEllipsis))
 		}
 		for i, s := range segs {
 			if i == len(segs)-1 {
@@ -140,44 +218,85 @@ func renderBreadcrumbRow(spec screenSpec, w int) string {
 	return breadcrumbBarStyle.Width(w).MaxWidth(w).MaxHeight(1).Render(crumb)
 }
 
+// messageCap is the most rows the message bar may take: half of what the
+// frame leaves for the body, and never fewer than minMessageCap. A long
+// message (the existing-CA refusal names a directory and two commands) is
+// shown whole on any terminal of ordinary size.
+func (m *model) messageCap() int {
+	return max(minMessageCap, (m.height-frameChromeRows)/2)
+}
+
+// messageRows is the number of rows the message bar takes right now.
+func (m *model) messageRows() int {
+	return lipgloss.Height(m.renderMessageRows(max(m.width, 1)))
+}
+
 // renderMessageRows renders the message bar. It always occupies at least one
-// row so the layout does not jump, and at most maxMessageLines.
+// row so the layout does not jump, and at most messageCap rows; when a message
+// is longer than that the last row says how much is hidden.
+//
+// The banner is an edge and a glyph in the colour of the message type, then
+// the text on a tint of that colour. Wrapped rows align under the text. A line
+// of the message that starts with two spaces is a command to copy and is drawn
+// bold.
 func (m *model) renderMessageRows(w int) string {
 	if m.statusMessage == "" {
 		return lipgloss.NewStyle().Width(w).Render("")
 	}
 
-	var banner lipgloss.Style
-	var label string
-	switch m.statusMessageType {
-	case msgError:
-		banner = errorBannerStyle
-		label = "✕ ERROR "
-	case msgSuccess:
-		banner = successBannerStyle
-		label = "✓ "
-	case msgWarning:
-		banner = warningBannerStyle
-		label = "⚠ WARNING "
-	default:
-		banner = infoBannerStyle
+	glyph, solid, surface := bannerLook(m.statusMessageType)
+	bg := m.bannerSurface(solid, surface)
+	textW := max(w-bannerPrefix-1, 1)
+	text := lipgloss.NewStyle().Foreground(colorText).Background(bg)
+	accent := lipgloss.NewStyle().Foreground(solid).Background(bg).Bold(true)
+	plain := lipgloss.NewStyle().Background(bg)
+
+	var rows []string
+	for _, line := range strings.Split(strings.TrimRight(m.statusMessage, "\n"), "\n") {
+		style := text
+		if strings.HasPrefix(line, "  ") {
+			style = style.Bold(true)
+		}
+		rows = append(rows, strings.Split(style.Width(textW).Render(line), "\n")...)
 	}
-	return banner.Width(w).MaxWidth(w).MaxHeight(maxMessageLines).Render(label + m.statusMessage)
+	if limit := m.messageCap(); len(rows) > limit {
+		hidden := len(rows) - (limit - 1)
+		note := fmt.Sprintf("%s %d more lines: enlarge the terminal to read the whole message", glyphEllipsis, hidden)
+		rows = append(rows[:limit-1], text.Italic(true).Width(textW).Render(truncateCells(note, textW)))
+	}
+
+	slot := accent.Render(glyph) + plain.Render(" ")
+	if m.busy {
+		slot = accent.Foreground(colorBrandAlt).Render(spinnerCells(m.anim.frame))
+	}
+	edge := accent.Render(glyphEdge)
+	first := edge + plain.Render(" ") + slot + plain.Render(" ")
+	rest := edge + plain.Render(strings.Repeat(" ", bannerPrefix-1))
+
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		prefix := rest
+		if i == 0 {
+			prefix = first
+		}
+		out[i] = prefix + row + plain.Render(" ")
+	}
+	return lipgloss.NewStyle().MaxWidth(w).Render(strings.Join(out, "\n"))
 }
 
 // renderHelpRow renders the key hints on a single row, dropping trailing
 // entries until the row fits (the first entry is always kept).
-func renderHelpRow(spec screenSpec, w int) string {
-	sep := helpSepStyle.Render(" · ")
+func renderHelpRow(entries []helpEntry, w int) string {
+	sep := helpSepStyle.Render(" " + glyphDot + " ")
 	build := func(n int) string {
 		parts := make([]string, 0, n)
-		for _, e := range spec.help[:n] {
+		for _, e := range entries[:n] {
 			parts = append(parts, helpKeyStyle.Render(e.key)+helpDescStyle.Render(" "+e.desc))
 		}
 		return strings.Join(parts, sep)
 	}
 
-	n := len(spec.help)
+	n := len(entries)
 	row := build(n)
 	// helpBarStyle pads one cell on each side.
 	for lipgloss.Width(row)+2 > w && n > 1 {
@@ -198,31 +317,36 @@ func fitBlock(s string, w, h int) string {
 	return s
 }
 
+// renderHeading renders the heading of a screen for the given layout.
+func (m *model) renderHeading(spec screenSpec, lay layout) string {
+	meta := ""
+	if spec.meta != nil {
+		meta = spec.meta(m)
+	}
+	head := heading(spec.title, meta, lay.colW)
+	if lay.headRows == 1 {
+		return strings.SplitN(head, "\n", 2)[0] + "\n"
+	}
+	return head + "\n\n"
+}
+
 // renderFrame stacks header, breadcrumb, body, message rows and help bar. The
 // result is exactly m.height rows and no row is wider than m.width.
-func (m *model) renderFrame(spec screenSpec, body string) string {
+func (m *model) renderFrame(spec screenSpec) string {
 	w := m.width
+	lay := m.layoutFor(spec.fill)
 	header := m.renderHeader(w)
 	crumb := renderBreadcrumbRow(spec, w)
 	msgRows := m.renderMessageRows(w)
-	help := renderHelpRow(spec, w)
+	help := renderHelpRow(spec.helpFor(m), w)
 
-	bodyH := max(m.height-frameChromeRows-lipgloss.Height(msgRows), 1)
-
-	var placed string
-	if spec.fill {
-		placed = lipgloss.Place(w, bodyH, lipgloss.Left, lipgloss.Top, body)
-	} else {
-		hpos, vpos := lipgloss.Center, lipgloss.Center
-		if lipgloss.Width(body) >= w {
-			hpos = lipgloss.Left
-		}
-		if lipgloss.Height(body) >= bodyH {
-			vpos = lipgloss.Top
-		}
-		placed = lipgloss.Place(w, bodyH, hpos, vpos, body)
-	}
-	placed = fitBlock(placed, w, bodyH)
+	// The body is squared before it is placed, so every row of it (a form's
+	// error line as much as its fields) keeps the column's left edge.
+	body := m.renderHeading(spec, lay) + spec.body(m, lay.colW, lay.contentH)
+	body = squareBlock(body, lay.colW)
+	body = indentBlock(body, max(lay.left+m.shakeOffset(), 0))
+	body = strings.Repeat("\n", lay.top) + body
+	placed := fitBlock(body, w, lay.bodyH)
 
 	return lipgloss.JoinVertical(lipgloss.Left, header, crumb, placed, msgRows, help)
 }

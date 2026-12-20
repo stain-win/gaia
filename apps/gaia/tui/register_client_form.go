@@ -5,7 +5,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 )
 
 // RegisterClientMsg is a message that signals the main TUI that a new client needs to be registered.
@@ -23,16 +22,16 @@ type registerClientFormModel struct {
 func newRegisterClientFormModel() *registerClientFormModel {
 	var clientName string
 
-	form := huh.NewForm(
+	form := newForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Key("clientName").
-				Title(lipgloss.NewStyle().Bold(true).Render("Client Common Name")).
-				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render(">")).
-				Placeholder("e.g., 'web-app-A'").
+				Title("Client Common Name").
+				Description("Lowercase letters, digits, hyphens and underscores.").
+				Placeholder("e.g., web-app").
 				Value(&clientName),
 		),
-	).WithWidth(40).WithTheme(formTheme())
+	)
 
 	return &registerClientFormModel{
 		form: form,

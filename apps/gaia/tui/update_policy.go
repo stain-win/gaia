@@ -15,14 +15,14 @@ func (m *model) updatePolicyManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case policiesLoadedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error loading policies: %v", msg.err)
+			m.setError(fmt.Sprintf("Error loading policies: %s", errText(msg.err)))
 			return m, nil
 		}
 		m.policies = msg.policies
 		pw, ph := m.policyViewSize()
 		m.policyListView = renderPolicyList(m.policies, pw, ph)
 		m.activeScreen = listPolicies
-		m.statusMessage = fmt.Sprintf("Loaded %d policies", len(m.policies))
+		m.setInfo(fmt.Sprintf("Loaded %d policies", len(m.policies)))
 		return m, nil
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -31,58 +31,58 @@ func (m *model) updatePolicyManagement(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch selected.title {
 			case "List All Policies":
 				if isDaemonLocked(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot access policies - Gaia is locked. Please unlock first."
+					m.setWarning("Cannot access policies - Gaia is locked. Please unlock first.")
 					return m, nil
 				}
 				if isOffline(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot access policies - Daemon is not running."
+					m.setWarning("Cannot access policies - Daemon is not running.")
 					return m, nil
 				}
-				m.statusMessage = "Loading policies..."
+				m.setBusy("Loading policies...")
 				return m, fetchPoliciesCmd(m.config)
 			case "View Policy":
 				if isDaemonLocked(m.daemonStatus) || isOffline(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot access policies - Daemon is not available."
+					m.setWarning("Cannot access policies - Daemon is not available.")
 					return m, nil
 				}
 				m.policyOperation = "view"
-				m.statusMessage = "Loading clients..."
+				m.setBusy("Loading clients...")
 				m.activeScreen = selectPolicyClient
 				return m, fetchClientsForPolicyCmd(m.config, "view")
 			case "Create New Policy":
 				if isDaemonLocked(m.daemonStatus) || isOffline(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot create policy - Daemon is not available."
+					m.setWarning("Cannot create policy - Daemon is not available.")
 					return m, nil
 				}
 				m.policyOperation = "create"
-				m.statusMessage = "Loading clients..."
+				m.setBusy("Loading clients...")
 				m.activeScreen = selectPolicyClient
 				return m, fetchClientsForPolicyCmd(m.config, "create")
 			case "Edit Policy":
 				if isDaemonLocked(m.daemonStatus) || isOffline(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot edit policy - Daemon is not available."
+					m.setWarning("Cannot edit policy - Daemon is not available.")
 					return m, nil
 				}
 				m.policyOperation = "edit"
-				m.statusMessage = "Loading clients..."
+				m.setBusy("Loading clients...")
 				m.activeScreen = selectPolicyClient
 				return m, fetchClientsForPolicyCmd(m.config, "edit")
 			case "Delete Policy":
 				if isDaemonLocked(m.daemonStatus) || isOffline(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot delete policy - Daemon is not available."
+					m.setWarning("Cannot delete policy - Daemon is not available.")
 					return m, nil
 				}
 				m.policyOperation = "delete"
-				m.statusMessage = "Loading clients..."
+				m.setBusy("Loading clients...")
 				m.activeScreen = selectPolicyClient
 				return m, fetchClientsForPolicyCmd(m.config, "delete")
 			case "Export Policy":
 				if isDaemonLocked(m.daemonStatus) || isOffline(m.daemonStatus) {
-					m.statusMessage = "⚠️ Cannot export policy - Daemon is not available."
+					m.setWarning("Cannot export policy - Daemon is not available.")
 					return m, nil
 				}
 				m.policyOperation = "export"
-				m.statusMessage = "Loading clients..."
+				m.setBusy("Loading clients...")
 				m.activeScreen = selectPolicyClient
 				return m, fetchClientsForPolicyCmd(m.config, "export")
 			case "Back":
@@ -109,25 +109,25 @@ func (m *model) updateListPolicies(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "b", "esc":
 			m.activeScreen = policyManagement
-			m.statusMessage = ""
+			m.clearStatus()
 			return m, nil
 		case "enter":
 			if selected, ok := m.policyListView.SelectedItem().(policyListItem); ok {
 				m.policyOperation = "view"
-				m.statusMessage = fmt.Sprintf("Loading policy for '%s'...", selected.clientName)
+				m.setBusy(fmt.Sprintf("Loading policy for '%s'...", selected.clientName))
 				return m, fetchPolicyCmd(m.config, selected.clientName)
 			}
 			return m, nil
 		}
 	case policyLoadedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error loading policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error loading policy: %s", errText(msg.err)))
 			return m, nil
 		}
 		m.selectedPolicy = newPolicyDetailModel(msg.policy)
 		m.selectedPolicy.setSize(m.policyViewSize())
 		m.activeScreen = viewPolicy
-		m.statusMessage = fmt.Sprintf("Viewing policy for '%s'", msg.policy.ClientName)
+		m.setInfo(fmt.Sprintf("Viewing policy for '%s'", msg.policy.ClientName))
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -142,7 +142,7 @@ func (m *model) updateViewPolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "b", "esc":
 			m.activeScreen = listPolicies
-			m.statusMessage = ""
+			m.clearStatus()
 			return m, nil
 		}
 
@@ -166,12 +166,12 @@ func (m *model) proceedWithSelectedClient() (tea.Model, tea.Cmd) {
 		if m.policyEditorModel != nil {
 			m.policyEditorModel.form = m.policyEditorModel.Init()
 			m.activeScreen = createPolicy
-			m.statusMessage = "Creating new policy..."
+			m.setInfo("Creating new policy...")
 			return m, m.policyEditorModel.form.Init()
 		}
 		return m, nil
 	default:
-		m.statusMessage = fmt.Sprintf("Loading policy for '%s'...", m.selectedClientName)
+		m.setBusy(fmt.Sprintf("Loading policy for '%s'...", m.selectedClientName))
 		return m, fetchPolicyCmd(m.config, m.selectedClientName)
 	}
 }
@@ -183,7 +183,7 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "b", "esc":
 			m.activeScreen = policyManagement
-			m.statusMessage = ""
+			m.clearStatus()
 			m.selectedClientName = ""
 			m.policyOperation = ""
 			m.clientSelectorForm = nil
@@ -191,13 +191,15 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case clientsForPolicyMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error loading clients: %v", msg.err)
+			m.setError(fmt.Sprintf("Error loading clients: %s", errText(msg.err)))
 			m.activeScreen = policyManagement
 			return m, nil
 		}
 
 		m.clients = msg.clients
 		m.policyOperation = msg.operation
+		// The clients are here: the "Loading clients..." message is done.
+		m.clearStatus()
 
 		// Auto-select when only one client
 		if len(m.clients) == 1 {
@@ -224,7 +226,7 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case policyLoadedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error loading policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error loading policy: %s", errText(msg.err)))
 			m.activeScreen = policyManagement
 			return m, nil
 		}
@@ -234,21 +236,25 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.selectedPolicy = newPolicyDetailModel(msg.policy)
 			m.selectedPolicy.setSize(m.policyViewSize())
 			m.activeScreen = viewPolicy
-			m.statusMessage = fmt.Sprintf("Viewing policy for '%s'", msg.policy.ClientName)
+			m.setInfo(fmt.Sprintf("Viewing policy for '%s'", msg.policy.ClientName))
 		case "edit":
 			m.policyEditorModel = newPolicyEditorModel(msg.policy.ClientName, &msg.policy)
 			m.policyEditorModel.form = m.policyEditorModel.Init()
 			m.activeScreen = editPolicy
-			m.statusMessage = fmt.Sprintf("Editing policy for '%s' — %d existing rules. Add more or press Esc to save.", msg.policy.ClientName, len(msg.policy.Rules))
+			m.setInfo(fmt.Sprintf("Editing policy for '%s' — %d existing rules. Add more or press Esc to save.", msg.policy.ClientName, len(msg.policy.Rules)))
 			return m, m.policyEditorModel.form.Init()
 		case "delete":
 			m.policyDeleteModel = newPolicyDeleteModel(msg.policy.ClientName, msg.policy)
 			m.activeScreen = deletePolicy
-			m.statusMessage = fmt.Sprintf("Confirm deletion for '%s'", msg.policy.ClientName)
+			m.setInfo(fmt.Sprintf("Confirm deletion for '%s'", msg.policy.ClientName))
+			// Initialising the form is what makes it draw its question.
+			return m, m.policyDeleteModel.form.Init()
 		case "export":
 			m.selectedPolicy = newPolicyDetailModel(msg.policy)
 			m.activeScreen = policyExport
-			m.statusMessage = "Press 'j' for JSON or 'y' for YAML"
+			m.setInfo("Press 'j' for JSON or 'y' for YAML")
+		default:
+			m.clearStatus()
 		}
 		return m, nil
 	}
@@ -279,17 +285,17 @@ func (m *model) updateCreatePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 			pol := m.policyEditorModel.buildPolicy()
 			valid, warnings := validatePolicyWithFeedback(pol)
 			if !valid {
-				m.statusMessage = fmt.Sprintf("❌ Invalid policy: %s", warnings[0])
+				m.setError(fmt.Sprintf("Invalid policy: %s", warnings[0]))
 				return m, nil
 			}
 			if len(warnings) > 0 {
-				m.statusMessage = fmt.Sprintf("⚠️ Warning: %s", warnings[0])
+				m.setWarning(fmt.Sprintf("Warning: %s", warnings[0]))
 			}
-			m.statusMessage = "Saving policy..."
+			m.setBusy("Saving policy...")
 			return m, savePolicyCmd(m.config, pol)
 		}
 		m.activeScreen = policyManagement
-		m.statusMessage = ""
+		m.clearStatus()
 		m.policyEditorModel = nil
 		return m, nil
 	}
@@ -297,9 +303,9 @@ func (m *model) updateCreatePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case policySavedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error saving policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error saving policy: %s", errText(msg.err)))
 		} else {
-			m.statusMessage = fmt.Sprintf("✓ Policy created for '%s'", msg.clientName)
+			m.setSuccess(fmt.Sprintf("Policy created for '%s'", msg.clientName))
 		}
 		m.activeScreen = policyManagement
 		m.policyEditorModel = nil
@@ -315,7 +321,7 @@ func (m *model) updateCreatePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.policyEditorModel.step == 2 {
 					// Rule form completed — add the rule and offer another
 					m.policyEditorModel.addRule()
-					m.statusMessage = fmt.Sprintf("%d rule(s) added. Fill another or press Esc to save.", len(m.policyEditorModel.rules))
+					m.setInfo(fmt.Sprintf("%d rule(s) added. Fill another or press Esc to save.", len(m.policyEditorModel.rules)))
 					m.policyEditorModel.form = m.policyEditorModel.initRuleForm()
 					return m, m.policyEditorModel.form.Init()
 				}
@@ -326,9 +332,9 @@ func (m *model) updateCreatePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.policyEditorModel.step = 2
 				m.policyEditorModel.form = m.policyEditorModel.Init()
 				if len(m.policyEditorModel.rules) > 0 {
-					m.statusMessage = fmt.Sprintf("Template applied with %d rule(s). Add more or press Esc to save.", len(m.policyEditorModel.rules))
+					m.setInfo(fmt.Sprintf("Template applied with %d rule(s). Add more or press Esc to save.", len(m.policyEditorModel.rules)))
 				} else {
-					m.statusMessage = "Add rules to the policy. Press Esc when done to save."
+					m.setInfo("Add rules to the policy. Press Esc when done to save.")
 				}
 				return m, m.policyEditorModel.form.Init()
 			}
@@ -347,17 +353,17 @@ func (m *model) updateEditPolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 			pol := m.policyEditorModel.buildPolicy()
 			valid, warnings := validatePolicyWithFeedback(pol)
 			if !valid {
-				m.statusMessage = fmt.Sprintf("❌ Invalid policy: %s", warnings[0])
+				m.setError(fmt.Sprintf("Invalid policy: %s", warnings[0]))
 				return m, nil
 			}
 			if len(warnings) > 0 {
-				m.statusMessage = fmt.Sprintf("⚠️ Warning: %s", warnings[0])
+				m.setWarning(fmt.Sprintf("Warning: %s", warnings[0]))
 			}
-			m.statusMessage = "Saving changes..."
+			m.setBusy("Saving changes...")
 			return m, savePolicyCmd(m.config, pol)
 		}
 		m.activeScreen = policyManagement
-		m.statusMessage = ""
+		m.clearStatus()
 		m.policyEditorModel = nil
 		return m, nil
 	}
@@ -365,9 +371,9 @@ func (m *model) updateEditPolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case policySavedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error saving policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error saving policy: %s", errText(msg.err)))
 		} else {
-			m.statusMessage = fmt.Sprintf("✓ Policy updated for '%s'", msg.clientName)
+			m.setSuccess(fmt.Sprintf("Policy updated for '%s'", msg.clientName))
 		}
 		m.activeScreen = policyManagement
 		m.policyEditorModel = nil
@@ -381,7 +387,7 @@ func (m *model) updateEditPolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.policyEditorModel.form = f
 			if f.State == huh.StateCompleted {
 				m.policyEditorModel.addRule()
-				m.statusMessage = fmt.Sprintf("%d rule(s). Fill another or press Esc to save.", len(m.policyEditorModel.rules))
+				m.setInfo(fmt.Sprintf("%d rule(s). Fill another or press Esc to save.", len(m.policyEditorModel.rules)))
 				m.policyEditorModel.form = m.policyEditorModel.initRuleForm()
 				return m, m.policyEditorModel.form.Init()
 			}
@@ -398,7 +404,7 @@ func (m *model) updateDeletePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc":
 			m.activeScreen = policyManagement
-			m.statusMessage = ""
+			m.clearStatus()
 			m.policyDeleteModel = nil
 			return m, nil
 		}
@@ -412,11 +418,11 @@ func (m *model) updateDeletePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if f.State == huh.StateCompleted {
 					if m.policyDeleteModel.confirmed {
 						// User confirmed deletion
-						m.statusMessage = fmt.Sprintf("Deleting policy for '%s'...", m.policyDeleteModel.clientName)
+						m.setBusy(fmt.Sprintf("Deleting policy for '%s'...", m.policyDeleteModel.clientName))
 						return m, deletePolicyCmd(m.config, m.policyDeleteModel.clientName)
 					} else {
 						// User cancelled
-						m.statusMessage = "Deletion cancelled"
+						m.setInfo("Deletion cancelled")
 						m.activeScreen = policyManagement
 						m.policyDeleteModel = nil
 						return m, nil
@@ -427,20 +433,20 @@ func (m *model) updateDeletePolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case policyLoadedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error loading policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error loading policy: %s", errText(msg.err)))
 			m.activeScreen = policyManagement
 			return m, nil
 		}
 
 		// Show confirmation dialog
 		m.policyDeleteModel = newPolicyDeleteModel(msg.policy.ClientName, msg.policy)
-		m.statusMessage = fmt.Sprintf("Confirm deletion for '%s'", msg.policy.ClientName)
-		return m, nil
+		m.setInfo(fmt.Sprintf("Confirm deletion for '%s'", msg.policy.ClientName))
+		return m, m.policyDeleteModel.form.Init()
 	case policyDeletedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error deleting policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error deleting policy: %s", errText(msg.err)))
 		} else {
-			m.statusMessage = fmt.Sprintf("✓ Policy deleted for '%s'", msg.clientName)
+			m.setSuccess(fmt.Sprintf("Policy deleted for '%s'", msg.clientName))
 		}
 		m.activeScreen = policyManagement
 		m.policyDeleteModel = nil
@@ -456,17 +462,17 @@ func (m *model) updatePolicyExport(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc":
 			m.activeScreen = policyManagement
-			m.statusMessage = ""
+			m.clearStatus()
 			return m, nil
 		case "j", "1":
 			// Export as JSON
 			if m.selectedPolicy != nil {
 				err := exportPolicyToFile(m.selectedPolicy.policy, "json")
 				if err != nil {
-					m.statusMessage = fmt.Sprintf("❌ Export failed: %v", err)
+					m.setError(fmt.Sprintf("Export failed: %s", errText(err)))
 				} else {
 					filename := fmt.Sprintf("%s-policy-%s.json", m.selectedPolicy.policy.ClientName, time.Now().Format("20060102-150405"))
-					m.statusMessage = fmt.Sprintf("✓ Exported to %s", filename)
+					m.setSuccess(fmt.Sprintf("Exported to %s", filename))
 				}
 				m.activeScreen = policyManagement
 				return m, nil
@@ -476,10 +482,10 @@ func (m *model) updatePolicyExport(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.selectedPolicy != nil {
 				err := exportPolicyToFile(m.selectedPolicy.policy, "yaml")
 				if err != nil {
-					m.statusMessage = fmt.Sprintf("❌ Export failed: %v", err)
+					m.setError(fmt.Sprintf("Export failed: %s", errText(err)))
 				} else {
 					filename := fmt.Sprintf("%s-policy-%s.yaml", m.selectedPolicy.policy.ClientName, time.Now().Format("20060102-150405"))
-					m.statusMessage = fmt.Sprintf("✓ Exported to %s", filename)
+					m.setSuccess(fmt.Sprintf("Exported to %s", filename))
 				}
 				m.activeScreen = policyManagement
 				return m, nil
@@ -487,14 +493,14 @@ func (m *model) updatePolicyExport(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case policyLoadedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("❌ Error loading policy: %v", msg.err)
+			m.setError(fmt.Sprintf("Error loading policy: %s", errText(msg.err)))
 			m.activeScreen = policyManagement
 			return m, nil
 		}
 
 		// Store policy and show export options
 		m.selectedPolicy = newPolicyDetailModel(msg.policy)
-		m.statusMessage = "Press 'j' for JSON or 'y' for YAML"
+		m.setInfo("Press 'j' for JSON or 'y' for YAML")
 		return m, nil
 	}
 	return m, nil

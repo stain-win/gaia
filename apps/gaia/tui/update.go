@@ -1,11 +1,34 @@
 package tui
 
 import (
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
+	"google.golang.org/grpc/status"
 )
+
+// errText returns the text of err for a status message. A gRPC error reads
+// "rpc error: code = Unauthenticated desc = invalid passphrase"; the admin
+// only needs the description, so the wrapper around it is dropped. Any other
+// error is returned as it is.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	var rpc interface {
+		error
+		GRPCStatus() *status.Status
+	}
+	if errors.As(err, &rpc) {
+		if desc := rpc.GRPCStatus().Message(); desc != "" {
+			return strings.Replace(err.Error(), rpc.Error(), desc, 1)
+		}
+	}
+	return err.Error()
+}
 
 func (m *model) Init() tea.Cmd {
 	// Rebuild menu immediately with empty status (will be updated when status arrives)
@@ -23,10 +46,31 @@ func (m *model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// Update is called when a message is received. Messages that apply to every
-// screen are handled first; everything else is dispatched to the active
-// screen's handler registered in screenSpecs.
+// Update is called when a message is received. It wraps the dispatch with the
+// two things every message shares: the sub-models are laid out again for
+// whatever the message changed, and the animations that change calls for are
+// started. The animation tick itself only advances the running animations.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(uiTickMsg); ok {
+		return m, m.advance()
+	}
+
+	before := m.snapshot()
+	next, cmd := m.dispatch(msg)
+	if m.width > 0 {
+		m.resizeSubModels()
+	}
+	m.react(before)
+	if tick := m.ensureTick(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
+	}
+	return next, cmd
+}
+
+// dispatch routes a message. Messages that apply to every screen are handled
+// first; everything else goes to the active screen's handler registered in
+// screenSpecs.
+func (m *model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, next, cmd := m.handleGlobal(msg); handled {
 		return next, cmd
 	}
@@ -58,7 +102,6 @@ func (m *model) handleGlobal(msg tea.Msg) (handled bool, next tea.Model, cmd tea
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m.resizeSubModels()
 		return true, m, nil
 
 	case tea.KeyMsg:
@@ -94,10 +137,6 @@ func (m *model) handleGlobal(msg tea.Msg) (handled bool, next tea.Model, cmd tea
 		m.daemonStatus = msg.status
 		// Rebuild main menu based on daemon state (locked/offline/unlocked)
 		m.rebuildMainMenu()
-		if m.width > 0 {
-			// The menu's item count changed with the daemon state; re-fit it.
-			m.resizeSubModels()
-		}
 		return true, m, nil
 	case backToDataManagementMsg:
 		m.activeScreen = dataManagement

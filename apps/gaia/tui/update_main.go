@@ -42,8 +42,8 @@ func (m *model) updateMainMenu(msg tea.Msg) (tea.Model, tea.Cmd) {
 // rebuildMainMenu rebuilds the main menu items based on the daemon state.
 func (m *model) rebuildMainMenu() {
 	// Common menu items that appear in all states
-	accessItem := menuItem{"Manage Access", "Manage certificates and authorization policies"}
-	quitItem := menuItem{"Quit", "Exit the Gaia application (q)"}
+	accessItem := menuItem{title: "Manage Access", desc: "Manage certificates and authorization policies"}
+	quitItem := menuItem{title: "Quit", desc: "Exit the Gaia application (q)"}
 
 	var items []list.Item
 
@@ -51,22 +51,22 @@ func (m *model) rebuildMainMenu() {
 	case isDaemonLocked(m.daemonStatus):
 		// When locked, show Unlock Gaia first
 		items = []list.Item{
-			menuItem{"Unlock Gaia", "Unlock the daemon to access secrets"},
-			menuItem{"Manage Data (Locked)", "⚠️ Requires unlock - Add, view, or delete secret records"},
+			menuItem{title: "Unlock Gaia", desc: "Unlock the daemon to access secrets"},
+			menuItem{title: "Manage Data (Locked)", desc: "Requires unlock: add, view, or delete secret records", note: true},
 			accessItem,
 			quitItem,
 		}
 	case isOffline(m.daemonStatus):
 		// When offline/stopped/starting, show a disabled menu
 		items = []list.Item{
-			menuItem{"Manage Data (Offline)", "⚠️ Daemon not running - Cannot access secret records"},
+			menuItem{title: "Manage Data (Offline)", desc: "Daemon not running: secret records cannot be reached", note: true},
 			accessItem,
 			quitItem,
 		}
 	default:
 		// When unlocked or any other state, show a normal menu
 		items = []list.Item{
-			menuItem{"Manage Data", "Add, view, or delete secret records"},
+			menuItem{title: "Manage Data", desc: "Add, view, or delete secret records"},
 			accessItem,
 			quitItem,
 		}
@@ -83,16 +83,18 @@ func (m *model) updateUnlockScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clearStatus()
 		return m, nil
 	case UnlockMsg:
-		m.setInfo("Unlocking Gaia...")
+		m.setBusy("Unlocking Gaia...")
 		return m, unlockDaemonCmd(m.config, msg.Passphrase)
 	case unlockResultMsg:
 		if msg.err != nil {
-			m.setError(fmt.Sprintf("Error unlocking: %v", msg.err))
+			m.setError(fmt.Sprintf("Error unlocking: %s", errText(msg.err)))
+			m.startShake()
 			m.unlockFormModel = newUnlockFormModel()
 			return m, m.unlockFormModel.Init()
 		}
 		if !msg.success {
 			m.setError("Unlock failed: Invalid passphrase")
+			m.startShake()
 			m.unlockFormModel = newUnlockFormModel()
 			return m, m.unlockFormModel.Init()
 		}

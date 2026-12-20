@@ -3,14 +3,16 @@
 #
 # Showcases: the CLI command palette, the unsafe local dev quickstart
 # (auto init + unlock + seeded secrets), and the TUI: its splash (a braille
-# globe turning above the name) followed by the main menu.
+# globe turning above the name) followed by the main menu, with the selection
+# bar gliding between two entries.
 
 Output "demo/gaia-demo.gif"
 
 Set Shell "bash"
 Set FontSize 16
 Set Width 1200
-Set Height 720
+# Tall enough for the whole of `gaia --help` together with the typed command.
+Set Height 1060
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 50ms
 Set Padding 20
@@ -45,7 +47,11 @@ Type "# Launch the interactive TUI" Enter
 Sleep 300ms
 Type "gaia" Enter
 # The splash runs for 1.8s and moves on to the main menu by itself; the rest
-# of this sleep shows the menu before quitting.
-Sleep 3.6s
+# of this sleep shows the menu.
+Sleep 3.2s
+Down
+Sleep 800ms
+Up
+Sleep 800ms
 Type "q"
 Sleep 1.2s

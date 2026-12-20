@@ -7,15 +7,10 @@ import (
 )
 
 // All colours come from the semantic palette in theme.go; this file only
-// composes them into styles.
+// composes them into styles. Screens do not build styles of their own: they
+// use the components in components.go, which draw from the styles below.
 
-// titleStyle is used for menu and list titles.
-var titleStyle = lipgloss.NewStyle().
-	Bold(true).
-	Foreground(colorAccent).
-	PaddingLeft(1)
-
-// Header styles
+// Header styles.
 var (
 	headerBarStyle = lipgloss.NewStyle().
 			Foreground(colorText).
@@ -34,128 +29,9 @@ var (
 	versionStyle = lipgloss.NewStyle().
 			Foreground(colorTextMuted).
 			Background(colorSurface)
-
-	// Status badges with high visibility
-	statusBadgeUnlocked = lipgloss.NewStyle().
-				Foreground(colorOnFill).
-				Background(colorSuccess).
-				Bold(true).
-				Padding(0, 1)
-
-	statusBadgeLocked = lipgloss.NewStyle().
-				Foreground(colorOnFill).
-				Background(colorWarning).
-				Bold(true).
-				Padding(0, 1)
-
-	statusBadgeOffline = lipgloss.NewStyle().
-				Foreground(colorOnDanger).
-				Background(colorDanger).
-				Bold(true).
-				Padding(0, 1)
 )
 
-// Message banner styles
-var (
-	messageBannerBase = lipgloss.NewStyle().
-				Padding(0, 2).
-				Bold(true)
-
-	errorBannerStyle = messageBannerBase.
-				Foreground(colorText).
-				Background(colorDangerSurface)
-
-	successBannerStyle = messageBannerBase.
-				Foreground(colorText).
-				Background(colorSuccessSurface)
-
-	warningBannerStyle = messageBannerBase.
-				Foreground(colorText).
-				Background(colorWarningSurface)
-
-	infoBannerStyle = messageBannerBase.
-			Foreground(colorText).
-			Background(colorSurface)
-)
-
-// Help bar styles
-var (
-	helpBarStyle = lipgloss.NewStyle().
-			Foreground(colorTextMuted).
-			Background(colorSurfaceAlt).
-			Padding(0, 1)
-
-	helpKeyStyle = lipgloss.NewStyle().
-			Foreground(colorKey).
-			Background(colorSurfaceAlt).
-			Bold(true)
-
-	helpDescStyle = lipgloss.NewStyle().
-			Foreground(colorTextMuted).
-			Background(colorSurfaceAlt)
-
-	helpSepStyle = lipgloss.NewStyle().
-			Foreground(colorBorder).
-			Background(colorSurfaceAlt)
-)
-
-// Title banner style (indigo fill)
-var viewerTitleStyle = lipgloss.NewStyle().
-	Foreground(colorOnFill).
-	Background(colorKey).
-	Bold(true).
-	Padding(0, 1)
-
-// Subtitle style (muted text)
-var viewerSubtitleStyle = lipgloss.NewStyle().
-	Foreground(colorTextMuted).
-	Padding(1, 0, 1, 0)
-
-// Custom list item styles
-var (
-	itemTitleStyle = lipgloss.NewStyle().
-			Foreground(colorText)
-
-	itemDescStyle = lipgloss.NewStyle().
-			Foreground(colorTextMuted)
-
-	selectedItemTitleStyle = lipgloss.NewStyle().
-				Foreground(colorAccent).
-				Bold(true)
-
-	selectedItemDescStyle = lipgloss.NewStyle().
-				Foreground(colorAccentMuted)
-
-	paneBorderUnselectedStyle = lipgloss.NewStyle().
-					Padding(0, 1)
-
-	detailKeyStyle = lipgloss.NewStyle().
-			Foreground(colorTextMuted)
-
-	detailValueStyle = lipgloss.NewStyle().
-				Foreground(colorText)
-
-	separatorStyle = lipgloss.NewStyle().
-			Foreground(colorBorder)
-
-	statusBarTextStyle = lipgloss.NewStyle().
-				Foreground(colorTextMuted).
-				Padding(0, 1)
-
-	statusBarReadyStyle = lipgloss.NewStyle().
-				Foreground(colorOnFill).
-				Background(colorBrand).
-				Bold(true).
-				Padding(0, 1)
-)
-
-// Content box styles
-var contentBoxStyle = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(colorBorder).
-	Padding(1, 2)
-
-// Breadcrumb styles
+// Breadcrumb styles.
 var (
 	breadcrumbBarStyle = lipgloss.NewStyle().
 				Foreground(colorTextMuted).
@@ -176,93 +52,254 @@ var (
 				Background(colorSurfaceAlt)
 )
 
-// newThemedDelegate returns a list item delegate styled from the palette,
-// replacing the default magenta selection.
-func newThemedDelegate() list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
-	d.Styles.NormalTitle = d.Styles.NormalTitle.Foreground(colorText)
-	d.Styles.NormalDesc = d.Styles.NormalDesc.Foreground(colorTextMuted)
-	d.Styles.SelectedTitle = d.Styles.SelectedTitle.
-		Foreground(colorAccent).
-		BorderForeground(colorAccent).
-		Bold(true)
-	d.Styles.SelectedDesc = d.Styles.SelectedDesc.
-		Foreground(colorAccentMuted).
-		BorderForeground(colorAccent)
-	d.Styles.DimmedTitle = d.Styles.DimmedTitle.Foreground(colorTextMuted)
-	d.Styles.DimmedDesc = d.Styles.DimmedDesc.Foreground(colorTextMuted)
-	return d
-}
+// Help bar styles.
+var (
+	helpBarStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted).
+			Background(colorSurfaceAlt).
+			Padding(0, 1)
 
-// applyListTheme paints the list chrome (title, status, pagination, filter)
-// from the palette.
+	helpKeyStyle = lipgloss.NewStyle().
+			Foreground(colorKey).
+			Background(colorSurfaceAlt).
+			Bold(true)
+
+	helpDescStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted).
+			Background(colorSurfaceAlt)
+
+	helpSepStyle = lipgloss.NewStyle().
+			Foreground(colorBorder).
+			Background(colorSurfaceAlt)
+)
+
+// Heading and section label styles: the one title style of the TUI.
+var (
+	headingTitleStyle = lipgloss.NewStyle().
+				Foreground(colorAccent).
+				Bold(true)
+
+	headingMetaStyle = lipgloss.NewStyle().
+				Foreground(colorTextMuted)
+
+	headingAccentStyle = lipgloss.NewStyle().
+				Foreground(colorAccent)
+
+	headingRuleStyle = lipgloss.NewStyle().
+				Foreground(colorBorder)
+
+	sectionLabelStyle = lipgloss.NewStyle().
+				Foreground(colorTextMuted).
+				Bold(true)
+
+	sectionLabelFocusedStyle = lipgloss.NewStyle().
+					Foreground(colorAccent).
+					Bold(true)
+)
+
+// List item styles: the one list and selection style of the TUI. The
+// selection is marked by an accent bar in the gutter and accent text.
+var (
+	itemTitleStyle = lipgloss.NewStyle().
+			Foreground(colorText)
+
+	itemDescStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted)
+
+	itemSelectedTitleStyle = lipgloss.NewStyle().
+				Foreground(colorAccent).
+				Bold(true)
+
+	itemSelectedDescStyle = lipgloss.NewStyle().
+				Foreground(colorAccentMuted)
+
+	// A selected row in a list that does not have the keyboard focus.
+	itemHeldTitleStyle = lipgloss.NewStyle().
+				Foreground(colorText).
+				Bold(true)
+
+	itemDimStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted)
+
+	itemNoteStyle = lipgloss.NewStyle().
+			Foreground(colorWarning)
+
+	barStyle = lipgloss.NewStyle().
+			Foreground(colorAccent)
+
+	barHeldStyle = lipgloss.NewStyle().
+			Foreground(colorBorder)
+)
+
+// Detail, table, empty, loading and dialog styles.
+var (
+	detailKeyStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted)
+
+	detailValueStyle = lipgloss.NewStyle().
+				Foreground(colorText)
+
+	detailStrongStyle = lipgloss.NewStyle().
+				Foreground(colorBrandAlt).
+				Bold(true)
+
+	separatorStyle = lipgloss.NewStyle().
+			Foreground(colorBorder)
+
+	tableHeaderStyle = lipgloss.NewStyle().
+				Foreground(colorKey).
+				Bold(true)
+
+	emptyGlyphStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted)
+
+	emptyTitleStyle = lipgloss.NewStyle().
+			Foreground(colorText)
+
+	emptyHintStyle = lipgloss.NewStyle().
+			Foreground(colorTextMuted)
+
+	loadingLabelStyle = lipgloss.NewStyle().
+				Foreground(colorTextMuted)
+
+	dialogTitleStyle = lipgloss.NewStyle().
+				Foreground(colorAccent).
+				Bold(true)
+
+	dialogDangerTitleStyle = lipgloss.NewStyle().
+				Foreground(colorDanger).
+				Bold(true)
+
+	optionKeyStyle = lipgloss.NewStyle().
+			Foreground(colorKey).
+			Bold(true)
+)
+
+// applyListTheme paints the list chrome (filter, pagination, empty state)
+// from the palette. The filter prompt and the pagination dots are copied into
+// the list's sub-models when it is built, so they are set there directly.
 func applyListTheme(l *list.Model) {
-	l.Styles.Title = titleStyle
-	l.Styles.StatusBar = l.Styles.StatusBar.Foreground(colorTextMuted)
-	l.Styles.StatusEmpty = l.Styles.StatusEmpty.Foreground(colorTextMuted)
-	l.Styles.StatusBarActiveFilter = l.Styles.StatusBarActiveFilter.Foreground(colorKey)
-	l.Styles.StatusBarFilterCount = l.Styles.StatusBarFilterCount.Foreground(colorTextMuted)
-	l.Styles.NoItems = l.Styles.NoItems.Foreground(colorTextMuted)
-	l.Styles.FilterPrompt = l.Styles.FilterPrompt.Foreground(colorKey)
-	l.Styles.FilterCursor = l.Styles.FilterCursor.Foreground(colorAccent)
-	l.Styles.ActivePaginationDot = l.Styles.ActivePaginationDot.Foreground(colorAccent)
-	l.Styles.InactivePaginationDot = l.Styles.InactivePaginationDot.Foreground(colorBorder)
-	l.Styles.DividerDot = l.Styles.DividerDot.Foreground(colorBorder)
+	l.Styles.TitleBar = lipgloss.NewStyle().PaddingLeft(itemGutter)
+	l.Styles.Title = headingTitleStyle
+	l.Styles.NoItems = lipgloss.NewStyle().Foreground(colorTextMuted).PaddingLeft(itemGutter)
+	l.Styles.PaginationStyle = lipgloss.NewStyle().PaddingLeft(itemGutter)
+
+	l.Styles.FilterPrompt = lipgloss.NewStyle().Foreground(colorKey).Bold(true)
+	l.Styles.FilterCursor = lipgloss.NewStyle().Foreground(colorAccent)
+	l.FilterInput.Prompt = "Filter " + glyphCrumb + " "
+	l.FilterInput.PromptStyle = l.Styles.FilterPrompt
+	l.FilterInput.TextStyle = lipgloss.NewStyle().Foreground(colorText)
+	l.FilterInput.Cursor.Style = l.Styles.FilterCursor
+
+	l.Styles.ActivePaginationDot = lipgloss.NewStyle().Foreground(colorAccent).SetString(glyphPage)
+	l.Styles.InactivePaginationDot = lipgloss.NewStyle().Foreground(colorBorder).SetString(glyphPage)
+	l.Paginator.ActiveDot = l.Styles.ActivePaginationDot.String()
+	l.Paginator.InactiveDot = l.Styles.InactivePaginationDot.String()
 }
 
-// newMenuList builds one of the themed navigation menus. Filtering and the
-// status bar stay off exactly as before; the list's own help line is hidden
-// because the frame's help bar already shows the key hints.
-func newMenuList(items []list.Item, title string) list.Model {
-	l := list.New(items, newThemedDelegate(), 0, 0)
-	l.Title = title
+// newItemList builds a themed list with the shared item delegate. The frame
+// draws the screen heading and the key hints, so the list's own title, status
+// bar and help line are off; the filter row appears only while a filter is
+// being typed (see syncFilterRow).
+func newItemList(items []list.Item, d itemDelegate) list.Model {
+	l := list.New(items, d, 0, 0)
 	applyListTheme(&l)
+	l.SetShowTitle(false)
 	l.SetShowStatusBar(false)
-	l.SetFilteringEnabled(false)
 	l.SetShowHelp(false)
+	l.SetShowFilter(false)
+	l.SetShowPagination(false)
 	return l
 }
 
-// formTheme returns the huh theme used by every form, built from the palette
-// and mirroring the field structure of huh's own ThemeCharm.
+// newMenuList builds one of the navigation menus: a themed list that cannot
+// be filtered. Its selection bar is drawn by menuView, which can glide it.
+func newMenuList(items []list.Item) list.Model {
+	l := newItemList(items, itemDelegate{focused: true, desc: true})
+	l.SetFilteringEnabled(false)
+	return l
+}
+
+// formWidth is the widest a form gets; narrower terminals shrink it.
+const formWidth = 64
+
+// formTheme returns the huh theme used by every form: the one form field
+// style of the TUI. The focused field carries the same accent bar as the
+// selected row of a list; its label is accented, its hint is muted and its
+// error is red.
 func formTheme() *huh.Theme {
 	t := huh.ThemeBase()
 	f := &t.Focused
 
-	f.Base = f.Base.BorderForeground(colorBorder)
+	f.Base = f.Base.BorderForeground(colorAccent)
 	f.Card = f.Base
 	f.Title = f.Title.Foreground(colorAccent).Bold(true)
 	f.NoteTitle = f.NoteTitle.Foreground(colorAccent).Bold(true).MarginBottom(1)
 	f.Description = f.Description.Foreground(colorTextMuted)
-	f.ErrorIndicator = f.ErrorIndicator.Foreground(colorDanger)
-	f.ErrorMessage = f.ErrorMessage.Foreground(colorDanger)
-	f.SelectSelector = f.SelectSelector.Foreground(colorKey)
+	f.ErrorIndicator = lipgloss.NewStyle().Foreground(colorDanger).SetString(" " + glyphError)
+	f.ErrorMessage = lipgloss.NewStyle().Foreground(colorDanger).SetString(glyphError)
+	f.SelectSelector = lipgloss.NewStyle().Foreground(colorAccent).SetString(glyphCrumb + " ")
 	f.NextIndicator = f.NextIndicator.Foreground(colorKey)
 	f.PrevIndicator = f.PrevIndicator.Foreground(colorKey)
 	f.Option = f.Option.Foreground(colorText)
-	f.MultiSelectSelector = f.MultiSelectSelector.Foreground(colorKey)
+	f.MultiSelectSelector = lipgloss.NewStyle().Foreground(colorAccent).SetString(glyphCrumb + " ")
 	f.SelectedOption = f.SelectedOption.Foreground(colorSuccess)
-	f.SelectedPrefix = f.SelectedPrefix.Foreground(colorSuccess)
+	f.SelectedPrefix = lipgloss.NewStyle().Foreground(colorSuccess).SetString("[" + glyphSuccess + "] ")
 	f.UnselectedOption = f.UnselectedOption.Foreground(colorText)
-	f.UnselectedPrefix = f.UnselectedPrefix.Foreground(colorTextMuted)
-	f.FocusedButton = f.FocusedButton.Foreground(colorOnFill).Background(colorAccent)
+	f.UnselectedPrefix = lipgloss.NewStyle().Foreground(colorTextMuted).SetString("[ ] ")
+	f.FocusedButton = f.FocusedButton.Foreground(colorOnFill).Background(colorAccent).Bold(true)
 	f.Next = f.FocusedButton
 	f.BlurredButton = f.BlurredButton.Foreground(colorText).Background(colorSurface)
 	f.TextInput.Cursor = f.TextInput.Cursor.Foreground(colorAccent)
 	f.TextInput.Placeholder = f.TextInput.Placeholder.Foreground(colorTextMuted)
-	f.TextInput.Prompt = f.TextInput.Prompt.Foreground(colorKey)
+	f.TextInput.Prompt = f.TextInput.Prompt.Foreground(colorKey).Bold(true)
+	f.TextInput.Text = f.TextInput.Text.Foreground(colorText)
 
-	// Blurred is Focused with a hidden border, dimmed titles and no
-	// navigation indicators.
+	// Blurred is Focused without the bar: a hidden border keeps the fields
+	// aligned, the label drops to the text colour and the selectors go quiet.
 	t.Blurred = t.Focused
 	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
 	t.Blurred.Card = t.Blurred.Base
-	t.Blurred.Title = t.Focused.Title.Foreground(colorTextMuted)
+	t.Blurred.Title = lipgloss.NewStyle().Foreground(colorText).Bold(true)
+	t.Blurred.SelectSelector = lipgloss.NewStyle().SetString("  ")
 	t.Blurred.MultiSelectSelector = lipgloss.NewStyle().SetString("  ")
+	t.Blurred.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorTextMuted).Bold(false)
 	t.Blurred.NextIndicator = lipgloss.NewStyle()
 	t.Blurred.PrevIndicator = lipgloss.NewStyle()
 
+	// The group style only wraps the footer, where huh lists the errors of
+	// the fields: indent it to the field text, wrapped rows included.
+	t.Group.Base = lipgloss.NewStyle().PaddingLeft(itemGutter)
 	t.Group.Title = t.Focused.Title
 	t.Group.Description = t.Focused.Description
 	return t
+}
+
+// dialogFormTheme is formTheme for a form shown inside a dialog box. The box
+// already frames the question, so the field loses its focus bar; a danger
+// dialog asks in red.
+func dialogFormTheme(danger bool) *huh.Theme {
+	t := formTheme()
+	t.Focused.Base = lipgloss.NewStyle()
+	t.Focused.Card = t.Focused.Base
+	t.Blurred.Base = lipgloss.NewStyle()
+	t.Blurred.Card = t.Blurred.Base
+	t.Group.Base = lipgloss.NewStyle()
+	if danger {
+		t.Focused.Title = dialogDangerTitleStyle
+	} else {
+		t.Focused.Title = dialogTitleStyle
+	}
+	return t
+}
+
+// newForm builds a form with the shared theme. huh's own key hints are off:
+// the frame's help bar shows them, in one place, for every screen.
+func newForm(groups ...*huh.Group) *huh.Form {
+	return huh.NewForm(groups...).WithTheme(formTheme()).WithShowHelp(false)
+}
+
+// newDialogForm builds a form that is drawn inside a dialog box.
+func newDialogForm(danger bool, groups ...*huh.Group) *huh.Form {
+	return huh.NewForm(groups...).WithTheme(dialogFormTheme(danger)).WithShowHelp(false)
 }

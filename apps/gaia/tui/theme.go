@@ -52,11 +52,23 @@ var (
 	colorOnFill   = lipgloss.AdaptiveColor{Dark: "#111827", Light: "#FFFFFF"}
 	colorOnDanger = lipgloss.AdaptiveColor{Dark: "#FFFFFF", Light: "#FFFFFF"}
 
+	// colorInfo is for neutral notices and work in progress: info banners and
+	// the loading indicator.
+	colorInfo = lipgloss.AdaptiveColor{Dark: "#38BDF8", Light: "#0369A1"}
+
 	// Tinted backgrounds for message banners.
 	colorSuccessSurface = lipgloss.AdaptiveColor{Dark: "#064E3B", Light: "#D1FAE5"}
 	colorWarningSurface = lipgloss.AdaptiveColor{Dark: "#78350F", Light: "#FEF3C7"}
 	colorDangerSurface  = lipgloss.AdaptiveColor{Dark: "#7F1D1D", Light: "#FEE2E2"}
+	colorInfoSurface    = lipgloss.AdaptiveColor{Dark: "#0C4A6E", Light: "#E0F2FE"}
 )
+
+// mixColor blends palette token a into b; t is clamped to [0, 1] and the
+// endpoints reproduce the tokens exactly. Animations use it to ease between
+// two states without leaving the palette.
+func mixColor(a, b paletteColor, t float64) paletteColor {
+	return blendAdaptive(a, b, t)
+}
 
 // globeColor is the colour of a cell of the splash globe. land is the share of
 // the cell that is land (0 is open sea, 1 is all land) and light is how lit it

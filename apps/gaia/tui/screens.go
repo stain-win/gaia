@@ -14,18 +14,39 @@ type helpEntry struct {
 }
 
 // screenSpec describes everything the shared frame needs to know about a
-// screen: the breadcrumb path, the help bar hints, how its body is rendered
-// and whether the body fills the whole body area (otherwise it is centred).
+// screen: the breadcrumb path, the heading, the help bar hints, how its
+// content is rendered and whether it uses the whole width (otherwise it gets
+// the centred column).
 type screenSpec struct {
 	crumbs []string
+	// title is the heading of the screen; meta, when set, returns the short
+	// fact shown at the right end of the heading (a count, the client in
+	// view).
+	title string
+	meta  func(m *model) string
+	// help is the default set of key hints. helpFn, when set, returns the
+	// hints for the screen's current mode (a list being filtered, a dialog
+	// open over a list); nil from helpFn means the default set.
 	help   []helpEntry
+	helpFn func(m *model) []helpEntry
 	fill   bool
-	body   func(m *model) string
+	// body renders the content of the screen into w columns and h rows.
+	body   func(m *model, w, h int) string
 	update func(m *model, msg tea.Msg) (tea.Model, tea.Cmd)
 	// textEntry reports whether the screen is currently capturing typed text
 	// (a form field or a list filter). While it does, printable keys that are
 	// also global shortcuts, such as "q", belong to the screen. nil means never.
 	textEntry func(m *model) bool
+}
+
+// helpFor returns the key hints of the screen in its current mode.
+func (s screenSpec) helpFor(m *model) []helpEntry {
+	if s.helpFn != nil {
+		if h := s.helpFn(m); len(h) > 0 {
+			return h
+		}
+	}
+	return s.help
 }
 
 // alwaysTextEntry is the textEntry of screens that are a form from start to end.
@@ -48,7 +69,7 @@ func (m *model) capturesText() bool {
 	return ok && spec.textEntry != nil && spec.textEntry(m)
 }
 
-// Reusable help sets. The strings are the ones the screens always showed.
+// Reusable help sets. Each names keys the screen really handles.
 var (
 	helpMenu = []helpEntry{
 		{"↑/↓", "navigate"}, {"enter", "select"}, {"b/esc", "back"},
@@ -56,152 +77,283 @@ var (
 	helpForm = []helpEntry{
 		{"tab", "next field"}, {"enter", "submit"}, {"esc", "cancel"},
 	}
-	helpScroll = []helpEntry{
-		{"↑/↓", "scroll"}, {"/", "filter"}, {"b/esc", "back"},
+	helpFilter = []helpEntry{
+		{"type", "to filter"}, {"enter", "apply"}, {"esc", "cancel"},
+	}
+	helpConfirm = []helpEntry{
+		{"y", "confirm"}, {"n/esc", "cancel"},
+	}
+	helpChoose = []helpEntry{
+		{"↑/↓", "choose"}, {"enter", "select"}, {"esc", "back"},
 	}
 )
+
+// menuBody renders the navigation menu of screen s.
+func menuBody(s screen) func(m *model, w, h int) string {
+	return func(m *model, _, _ int) string {
+		l := m.menus()[s]
+		span, ok := m.menuSpan(l)
+		return menuView(l, span, ok)
+	}
+}
 
 // screenSpecs is the single registry of non-splash screens. The splash is
 // excluded: it renders full screen with no chrome.
 var screenSpecs = map[screen]screenSpec{
 	mainMenu: {
 		crumbs: []string{"Home"},
+		title:  "Main Menu",
+		meta:   mainMenuMeta,
 		help:   []helpEntry{{"↑/↓", "navigate"}, {"enter", "select"}, {"q", "quit"}},
-		body:   func(m *model) string { return m.mainMenu.View() },
+		body:   menuBody(mainMenu),
 		update: (*model).updateMainMenu,
 	},
 	dataManagement: {
 		crumbs: []string{"Home", "Data"},
+		title:  "Data",
+		meta:   func(*model) string { return "secret records" },
 		help:   helpMenu,
-		body:   func(m *model) string { return m.dataMenu.View() },
+		body:   menuBody(dataManagement),
 		update: (*model).updateDataManagement,
 	},
 	addRecord: {
 		crumbs:    []string{"Home", "Data", "Add Record"},
+		title:     "Add Record",
+		meta:      func(*model) string { return "a new secret" },
 		help:      helpForm,
-		body:      func(m *model) string { return m.addRecordFormModel.View() },
+		body:      func(m *model, _, _ int) string { return m.addRecordFormModel.View() },
 		update:    (*model).updateAddRecord,
 		textEntry: alwaysTextEntry,
 	},
 	listRecords: {
 		crumbs: []string{"Home", "Data", "All Records"},
+		title:  "Records",
+		meta:   func(m *model) string { return m.inspector.summary() },
 		help: []helpEntry{
 			{"↑/↓", "scroll"}, {"/", "filter"}, {"b/esc", "back"},
-			{"enter", "edit"}, {"d/del", "delete"},
+			{"enter", "edit"}, {"d/del", "delete"}, {"tab", "clients"},
 		},
-		fill:      true,
-		body:      func(m *model) string { return m.inspector.View() },
+		helpFn: func(m *model) []helpEntry { return m.inspector.help() },
+		fill:   true,
+		body: func(m *model, _, _ int) string {
+			m.inspector.frame = m.anim.frame
+			return m.inspector.View()
+		},
 		update:    (*model).updateListRecords,
 		textEntry: listRecordsTextEntry,
 	},
 	accessManagement: {
 		crumbs: []string{"Home", "Access"},
+		title:  "Access",
+		meta:   func(*model) string { return "certificates and policies" },
 		help:   helpMenu,
-		body:   func(m *model) string { return m.accessMenu.View() },
+		body:   menuBody(accessManagement),
 		update: (*model).updateAccessManagement,
 	},
 	certManagement: {
 		crumbs: []string{"Home", "Access", "Certificates"},
+		title:  "Certificates",
+		meta:   func(*model) string { return "mTLS certificates and clients" },
 		help:   helpMenu,
-		body:   func(m *model) string { return m.certMenu.View() },
+		body:   menuBody(certManagement),
 		update: (*model).updateCertManagement,
 	},
 	createCerts: {
 		crumbs:    []string{"Home", "Access", "Certificates", "Create"},
+		title:     "Create Certificates",
+		meta:      func(*model) string { return "a CA, a server and a client certificate" },
 		help:      helpForm,
-		body:      func(m *model) string { return m.certForm.View() },
+		body:      func(m *model, _, _ int) string { return m.certForm.View() },
 		update:    (*model).updateCreateCerts,
 		textEntry: alwaysTextEntry,
 	},
 	listClients: {
 		crumbs: []string{"Home", "Access", "Certificates", "Registered Clients"},
-		help:   helpMenu,
-		body:   func(m *model) string { return m.renderClientListView() },
+		title:  "Registered Clients",
+		meta: func(m *model) string {
+			return countLabel(len(m.registeredClients), "client", "clients")
+		},
+		help:   []helpEntry{{"b/esc", "back"}, {"q", "quit"}},
+		body:   (*model).renderClientListView,
 		update: (*model).updateListClients,
 	},
 	registerClient: {
 		crumbs:    []string{"Home", "Access", "Certificates", "Register Client"},
-		help:      helpForm,
-		body:      func(m *model) string { return m.registerClientFormModel.View() },
+		title:     "Register Client",
+		meta:      func(*model) string { return "a new mTLS identity" },
+		help:      []helpEntry{{"enter", "register"}, {"esc", "cancel"}},
+		body:      func(m *model, _, _ int) string { return m.registerClientFormModel.View() },
 		update:    (*model).updateRegisterClient,
 		textEntry: alwaysTextEntry,
 	},
 	policyManagement: {
 		crumbs: []string{"Home", "Access", "Policies"},
+		title:  "Policies",
+		meta:   func(*model) string { return "authorization policies" },
 		help:   helpMenu,
-		body:   func(m *model) string { return m.policyMenu.View() },
+		body:   menuBody(policyManagement),
 		update: (*model).updatePolicyManagement,
 	},
 	listPolicies: {
-		crumbs:    []string{"Home", "Access", "Policies", "List"},
-		help:      helpScroll,
-		body:      func(m *model) string { return m.renderPolicyListView() },
+		crumbs: []string{"Home", "Access", "Policies", "List"},
+		title:  "All Policies",
+		meta: func(m *model) string {
+			return countLabel(len(m.policies), "policy", "policies")
+		},
+		help: []helpEntry{{"↑/↓", "navigate"}, {"enter", "view"}, {"/", "filter"}, {"b/esc", "back"}},
+		helpFn: func(m *model) []helpEntry {
+			if m.policyListView.FilterState() == list.Filtering {
+				return helpFilter
+			}
+			return nil
+		},
+		body:      (*model).renderPolicyListView,
 		update:    (*model).updateListPolicies,
 		textEntry: func(m *model) bool { return m.policyListView.FilterState() == list.Filtering },
 	},
 	viewPolicy: {
 		crumbs: []string{"Home", "Access", "Policies", "View"},
-		help:   helpScroll,
-		body: func(m *model) string {
+		title:  "Policy",
+		meta:   selectedPolicyMeta,
+		help:   []helpEntry{{"↑/↓", "scroll"}, {"b/esc", "back"}},
+		body: func(m *model, w, _ int) string {
 			if m.selectedPolicy != nil {
 				return m.selectedPolicy.viewport.View()
 			}
-			return "No policy selected"
+			return emptyState("No policy selected", "Press b to go back and pick one", w)
 		},
 		update: (*model).updateViewPolicy,
 	},
 	createPolicy: {
 		crumbs:    []string{"Home", "Access", "Policies", "Create"},
+		title:     "Create Policy",
+		meta:      policyEditorMeta,
 		help:      helpForm,
+		helpFn:    policyEditorHelp,
 		body:      policyEditorBody,
 		update:    (*model).updateCreatePolicy,
 		textEntry: alwaysTextEntry,
 	},
 	editPolicy: {
 		crumbs:    []string{"Home", "Access", "Policies", "Edit"},
+		title:     "Edit Policy",
+		meta:      policyEditorMeta,
 		help:      helpForm,
+		helpFn:    policyEditorHelp,
 		body:      policyEditorBody,
 		update:    (*model).updateEditPolicy,
 		textEntry: alwaysTextEntry,
 	},
 	deletePolicy: {
 		crumbs: []string{"Home", "Access", "Policies", "Delete"},
-		help:   []helpEntry{{"y", "confirm"}, {"n/esc", "cancel"}},
-		body: func(m *model) string {
-			if m.policyDeleteModel != nil && m.policyDeleteModel.form != nil {
-				return m.policyDeleteModel.form.View()
+		title:  "Delete Policy",
+		meta: func(m *model) string {
+			if m.policyDeleteModel == nil {
+				return ""
 			}
-			return "Loading..."
+			return m.policyDeleteModel.clientName
+		},
+		help: helpConfirm,
+		body: func(m *model, w, _ int) string {
+			if m.policyDeleteModel != nil && m.policyDeleteModel.form != nil {
+				return dialog("", m.policyDeleteModel.form.View(), w, true)
+			}
+			return loadingState("Loading policy", m.anim.frame, w)
 		},
 		update: (*model).updateDeletePolicy,
 	},
 	selectPolicyClient: {
 		crumbs: []string{"Home", "Access", "Policies", "Select Client"},
-		help:   []helpEntry{{"esc", "back"}, {"q", "quit"}},
-		body:   func(m *model) string { return m.renderClientSelectorView() },
+		title:  "Select Client",
+		meta: func(m *model) string {
+			if m.policyOperation == "" {
+				return ""
+			}
+			return "to " + m.policyOperation + " a policy"
+		},
+		help:   helpChoose,
+		body:   (*model).renderClientSelectorView,
 		update: (*model).updateSelectPolicyClient,
 	},
 	policyExport: {
 		crumbs: []string{"Home", "Access", "Policies", "Export"},
+		title:  "Export Policy",
+		meta:   selectedPolicyMeta,
 		help:   []helpEntry{{"j", "export JSON"}, {"y", "export YAML"}, {"esc", "cancel"}},
-		body:   func(m *model) string { return m.renderExportOptionsView() },
+		body:   (*model).renderExportOptionsView,
 		update: (*model).updatePolicyExport,
 	},
 	unlockScreen: {
 		crumbs:    []string{"Home", "Unlock"},
+		title:     "Unlock Gaia",
 		help:      []helpEntry{{"enter", "unlock"}, {"esc", "cancel"}},
-		body:      func(m *model) string { return m.unlockFormModel.View() },
+		body:      func(m *model, _, _ int) string { return m.unlockFormModel.View() },
 		update:    (*model).updateUnlockScreen,
 		textEntry: alwaysTextEntry,
 	},
 }
 
-// policyEditorBody renders the create/edit policy form or a loading hint.
-func policyEditorBody(m *model) string {
-	if m.policyEditorModel != nil && m.policyEditorModel.form != nil {
-		return m.policyEditorModel.form.View()
+// mainMenuMeta says, beside the main menu heading, what the daemon state
+// means for the menu.
+func mainMenuMeta(m *model) string {
+	switch {
+	case isDaemonLocked(m.daemonStatus):
+		return "locked: unlock to manage data"
+	case isOffline(m.daemonStatus):
+		return "daemon not running"
+	case m.daemonStatus == DaemonStatusUnlocked:
+		return "ready"
 	}
-	return "Loading..."
+	return ""
+}
+
+// selectedPolicyMeta names the policy in view and its size.
+func selectedPolicyMeta(m *model) string {
+	if m.selectedPolicy == nil {
+		return ""
+	}
+	pol := m.selectedPolicy.policy
+	return fmt.Sprintf("%s %s %s", pol.ClientName, glyphDot, countLabel(len(pol.Rules), "rule", "rules"))
+}
+
+// policyEditorMeta names the client being edited and how many rules the
+// policy has so far.
+func policyEditorMeta(m *model) string {
+	e := m.policyEditorModel
+	if e == nil {
+		return ""
+	}
+	if e.step != 2 {
+		return e.clientName
+	}
+	return fmt.Sprintf("%s %s %s", e.clientName, glyphDot, countLabel(len(e.rules), "rule", "rules"))
+}
+
+// policyEditorHelp returns the hints of the policy editor's current step. In
+// the rule step esc saves the policy, so the hint must not say "cancel".
+func policyEditorHelp(m *model) []helpEntry {
+	e := m.policyEditorModel
+	if e == nil {
+		return nil
+	}
+	if e.step == 2 {
+		return []helpEntry{{"tab", "next field"}, {"x", "toggle"}, {"enter", "add rule"}, {"esc", "save policy"}}
+	}
+	return []helpEntry{{"↑/↓", "choose"}, {"enter", "select"}, {"esc", "cancel"}}
+}
+
+// policyEditorBody renders the create/edit policy form. In the template step
+// it adds a guide to the template under the cursor.
+func policyEditorBody(m *model, w, _ int) string {
+	e := m.policyEditorModel
+	if e == nil || e.form == nil {
+		return loadingState("Loading policy", m.anim.frame, w)
+	}
+	body := e.form.View()
+	if guide := e.guide(min(w, formWidth)); guide != "" {
+		body += "\n\n" + guide
+	}
+	return body
 }
 
 // unknownScreenSpec is the fallback chrome for a screen missing from the
@@ -209,7 +361,8 @@ func policyEditorBody(m *model) string {
 func unknownScreenSpec(s screen) screenSpec {
 	return screenSpec{
 		crumbs: []string{"Home"},
+		title:  "Unknown Screen",
 		help:   []helpEntry{{"esc", "back"}, {"q", "quit"}},
-		body:   func(*model) string { return fmt.Sprintf("unknown screen: %v", s) },
+		body:   func(*model, int, int) string { return fmt.Sprintf("unknown screen: %v", s) },
 	}
 }

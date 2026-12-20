@@ -7,7 +7,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 )
 
 // nameRule mirrors the server-side validation regex.
@@ -57,31 +56,28 @@ func newAddRecordFormModel(clients []string) *addRecordFormModel {
 		clientOptions[i] = huh.NewOption(c, c)
 	}
 
-	form := huh.NewForm(
+	form := newForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Key("clientName").
-				Title(lipgloss.NewStyle().Bold(true).Render("Client")).
+				Title("Client").
 				Options(clientOptions...).
 				Value(&clientName),
 			huh.NewInput().
 				Key("namespace").
-				Title(lipgloss.NewStyle().Bold(true).Render("Namespace")).
-				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render("> ")).
+				Title("Namespace").
 				Placeholder("e.g., production or staging").
 				Value(&namespace).
 				Validate(validateNamespace),
 			huh.NewInput().
 				Key("key").
-				Title(lipgloss.NewStyle().Bold(true).Render("Key")).
-				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render("> ")).
+				Title("Key").
 				Placeholder("e.g., database-password").
 				Value(&key).
 				Validate(func(v string) error { return validateName("key", v) }),
 			huh.NewInput().
 				Key("value").
-				Title(lipgloss.NewStyle().Bold(true).Render("Value")).
-				Prompt(lipgloss.NewStyle().Foreground(colorKey).Render("> ")).
+				Title("Value").
 				Placeholder("the secret value").
 				Value(&value).
 				Validate(func(v string) error {
@@ -91,7 +87,7 @@ func newAddRecordFormModel(clients []string) *addRecordFormModel {
 					return nil
 				}),
 		),
-	).WithWidth(60).WithTheme(formTheme())
+	)
 
 	return &addRecordFormModel{
 		form:    form,
@@ -144,8 +140,8 @@ func (m *addRecordFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *addRecordFormModel) View() string {
 	if m.success {
-		return lipgloss.NewStyle().Bold(true).Foreground(colorSuccess).Render(
-			"Record successfully added!\n\nPress Enter to add another record.")
+		return itemSelectedTitleStyle.Foreground(colorSuccess).Render(glyphSuccess+" Record submitted") +
+			"\n\n" + emptyHintStyle.Render("Press Enter to add another record.")
 	}
 	return m.form.View()
 }
