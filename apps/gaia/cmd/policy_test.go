@@ -14,7 +14,7 @@ import (
 // TestLoadPolicyFile covers 01-08-PLAN.md Task 4's policy-file pre-flight
 // (UAT gap 4): an absent or blank client_name must be reported as a missing
 // required field, pointing at `gaia policy set --help`, rather than as a
-// value mismatch that renders as "file has ''".
+// value mismatch that renders as "file has ”".
 func TestLoadPolicyFile(t *testing.T) {
 	writeFile := func(t *testing.T, content string) string {
 		t.Helper()
