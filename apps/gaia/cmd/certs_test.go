@@ -755,8 +755,8 @@ func captureStdout(t *testing.T, fn func()) string {
 	return <-done
 }
 
-// runCAWriter runs generate or create-ca and returns its error and stdout.
-func runCAWriter(t *testing.T, which string) (error, string) {
+// runCAWriter runs generate or create-ca and returns its stdout and error.
+func runCAWriter(t *testing.T, which string) (string, error) {
 	t.Helper()
 	c := generateCmd
 	if which == "create-ca" {
@@ -764,7 +764,7 @@ func runCAWriter(t *testing.T, which string) (error, string) {
 	}
 	var err error
 	out := captureStdout(t, func() { err = c.RunE(c, []string{}) })
-	return err, out
+	return out, err
 }
 
 func assertNoDBRemedy(t *testing.T, err error, env caRefusalEnv) {
@@ -816,7 +816,7 @@ func TestGenerateRefusesExistingCANoDatabase(t *testing.T) {
 	writeCAFile(t, env.certsDir, "ca.crt")
 	before := snapshotDir(t, env.certsDir)
 
-	err, out := runCAWriter(t, "generate")
+	out, err := runCAWriter(t, "generate")
 
 	assertNoDBRemedy(t, err, env)
 	if strings.Contains(out, "Step 1") {
@@ -831,7 +831,7 @@ func TestGenerateRefusesExistingCAWithDatabase(t *testing.T) {
 	writeCAFile(t, env.certsDir, "ca.key")
 	before := snapshotDir(t, env.certsDir)
 
-	err, out := runCAWriter(t, "generate")
+	out, err := runCAWriter(t, "generate")
 
 	assertWithDBRemedy(t, err, env)
 	if strings.Contains(out, "Step 1") {
@@ -845,7 +845,7 @@ func TestGenerateRefusesCAKeyOnly(t *testing.T) {
 	writeCAFile(t, env.certsDir, "ca.key")
 	before := snapshotDir(t, env.certsDir)
 
-	err, out := runCAWriter(t, "generate")
+	out, err := runCAWriter(t, "generate")
 
 	assertNoDBRemedy(t, err, env)
 	if !strings.Contains(err.Error(), "ca.key") {
@@ -864,7 +864,7 @@ func TestCreateCaRefusesExistingCA(t *testing.T) {
 		writeCAFile(t, env.certsDir, "ca.key")
 		before := snapshotDir(t, env.certsDir)
 
-		err, out := runCAWriter(t, "create-ca")
+		out, err := runCAWriter(t, "create-ca")
 
 		assertNoDBRemedy(t, err, env)
 		if strings.Contains(out, "Generating new Certificate Authority") {
@@ -877,7 +877,7 @@ func TestCreateCaRefusesExistingCA(t *testing.T) {
 		writeCAFile(t, env.certsDir, "ca.crt")
 		before := snapshotDir(t, env.certsDir)
 
-		err, _ := runCAWriter(t, "create-ca")
+		_, err := runCAWriter(t, "create-ca")
 
 		assertWithDBRemedy(t, err, env)
 		assertSnapshotEqual(t, before, snapshotDir(t, env.certsDir))
@@ -896,7 +896,7 @@ func TestCARefusalStatError(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(env.certsDir, 0o755) })
 
 	for _, which := range []string{"generate", "create-ca"} {
-		err, out := runCAWriter(t, which)
+		out, err := runCAWriter(t, which)
 		if err == nil {
 			t.Fatalf("%s: expected a refusal for an uninspectable CA path", which)
 		}
@@ -923,7 +923,7 @@ func TestGenerateForceReplacesCA(t *testing.T) {
 	before := snapshotDir(t, env.certsDir)
 	setCAForce(t, true)
 
-	err, _ := runCAWriter(t, "generate")
+	_, err := runCAWriter(t, "generate")
 	if err != nil {
 		t.Fatalf("generate --force: %v", err)
 	}
@@ -943,7 +943,7 @@ func TestCreateCaForceReplacesCA(t *testing.T) {
 	before := snapshotDir(t, env.certsDir)
 	setCAForce(t, true)
 
-	err, _ := runCAWriter(t, "create-ca")
+	_, err := runCAWriter(t, "create-ca")
 	if err != nil {
 		t.Fatalf("create-ca --force: %v", err)
 	}
@@ -956,7 +956,7 @@ func TestCreateCaForceReplacesCA(t *testing.T) {
 func TestCARefusalIsNotRelabelled(t *testing.T) {
 	env := newCARefusalEnv(t, false)
 	writeCAFile(t, env.certsDir, "ca.crt")
-	err, _ := runCAWriter(t, "generate")
+	_, err := runCAWriter(t, "generate")
 	if err == nil {
 		t.Fatal("expected a refusal")
 	}
@@ -980,7 +980,7 @@ func TestCARefusalCommandsResolve(t *testing.T) {
 	for _, withDB := range []bool{false, true} {
 		env := newCARefusalEnv(t, withDB)
 		writeCAFile(t, env.certsDir, "ca.crt")
-		err, _ := runCAWriter(t, "generate")
+		_, err := runCAWriter(t, "generate")
 		if err == nil {
 			t.Fatalf("withDB=%v: expected a refusal", withDB)
 		}
