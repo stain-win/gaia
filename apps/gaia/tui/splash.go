@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"math"
 	"strings"
 	"time"
 
@@ -10,147 +9,85 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// The splash is a left-to-right gradient reveal of the GAIA wordmark followed
-// by a fade-in of the tagline and version. It has three layouts so it never
-// clips: a large block-letter wordmark, a compact mark-and-name, and a single
-// line for very small terminals.
+// The splash is a small braille globe (Gaia is the Earth) turning slowly above
+// a quiet lowercase wordmark. The globe dithers in first, then the letters of
+// the name, then the tagline and version. It has five layouts so it never
+// clips: two globe sizes above the name, a small globe above or beside the
+// name, and a single line for very small terminals.
 
-// splashTagline shown under the wordmark during the splash.
-const splashTagline = "Self-hosted Secret Manager"
-
-// gaiaLetters is the GAIA wordmark: chunky block letters, six rows of ten
-// columns each, drawn with full and half blocks.
-var gaiaLetters = [4][6]string{
-	{ // G
-		" ▄██████▄ ",
-		"███▀▀▀▀███",
-		"███       ",
-		"███  █████",
-		"███▄▄▄▄███",
-		" ▀██████▀ ",
-	},
-	{ // A
-		" ▄██████▄ ",
-		"███▀▀▀▀███",
-		"███    ███",
-		"██████████",
-		"███    ███",
-		"███    ███",
-	},
-	{ // I
-		"██████████",
-		"   ████   ",
-		"   ████   ",
-		"   ████   ",
-		"   ████   ",
-		"██████████",
-	},
-	{ // A
-		" ▄██████▄ ",
-		"███▀▀▀▀███",
-		"███    ███",
-		"██████████",
-		"███    ███",
-		"███    ███",
-	},
-}
-
-// gaiaWordmark is the assembled wordmark: the four letters side by side above
-// a shaded horizon line that gives it an earthy base.
-var gaiaWordmark = buildWordmark()
-
-func buildWordmark() []string {
-	var rows []string
-	for r := 0; r < len(gaiaLetters[0]); r++ {
-		parts := make([]string, len(gaiaLetters))
-		for i, letter := range gaiaLetters {
-			parts[i] = letter[r]
-		}
-		rows = append(rows, strings.Join(parts, " "))
-	}
-
-	// Horizon: shading deepens from the edges towards the centre.
-	width := len([]rune(rows[0]))
-	horizon := make([]rune, width)
-	for i := range horizon {
-		edge := min(i, width-1-i)
-		switch {
-		case edge < 3:
-			horizon[i] = '░'
-		case edge < 6:
-			horizon[i] = '▒'
-		case edge < 9:
-			horizon[i] = '▓'
-		default:
-			horizon[i] = '█'
-		}
-	}
-	return append(rows, string(horizon))
-}
+const (
+	// splashName is the wordmark; it is drawn letter-spaced.
+	splashName = "gaia"
+	// splashTagline is shown under the wordmark.
+	splashTagline = "self-hosted secret manager"
+	// splashMark stands in for the globe in the one-line layout.
+	splashMark = "●"
+)
 
 // splashLayout selects how much of the splash fits the terminal.
 type splashLayout int
 
 const (
-	splashLarge splashLayout = iota
-	splashCompact
-	splashMinimal
+	splashLarge   splashLayout = iota // 26x13 globe above the name
+	splashMedium                      // 22x11 globe above the name
+	splashCompact                     // 10x5 globe above the name
+	splashInline                      // 10x5 globe beside the name
+	splashMinimal                     // one line, no globe
 )
 
-// splashMarkRows returns the revealed rows (the "mark") for a layout.
-func splashMarkRows(l splashLayout) []string {
+// splashInlineGap separates the globe from the text in the inline layout.
+const splashInlineGap = 3
+
+// globeSize returns the globe's size in cells for a layout; the minimal
+// layout has no globe.
+func (l splashLayout) globeSize() (cols, rows int) {
 	switch l {
-	case splashCompact:
-		return []string{markGlyph + " gaia"}
-	case splashMinimal:
-		return []string{"gaia " + displayVersion()}
+	case splashLarge:
+		return 26, 13
+	case splashMedium:
+		return 22, 11
+	case splashCompact, splashInline:
+		return 10, 5
 	default:
-		return gaiaWordmark
+		return 0, 0
 	}
 }
 
-// splashCaptionRows returns the rows that fade in under the mark.
-func splashCaptionRows(l splashLayout) []string {
-	if l == splashMinimal {
-		return nil
-	}
-	return []string{splashTagline, displayVersion()}
+// splashTextWidth is the width the layouts reserve for the text rows. A
+// version longer than this is cut to fit rather than widening the block.
+func splashTextWidth() int {
+	return max(lipgloss.Width(splashWordmark()), lipgloss.Width(splashTagline))
 }
 
-// splashBlockRows is the full block for a layout, every row centred to the
-// block width: the mark, then (when there are captions) a blank row, the
-// tagline and the version.
-func splashBlockRows(l splashLayout) []string {
-	var rows []string
-	rows = append(rows, splashMarkRows(l)...)
-	if captions := splashCaptionRows(l); len(captions) > 0 {
-		rows = append(rows, "")
-		rows = append(rows, captions...)
-	}
-
-	width := 0
-	for _, r := range rows {
-		width = max(width, lipgloss.Width(r))
-	}
-	for i, r := range rows {
-		rows[i] = lipgloss.PlaceHorizontal(width, lipgloss.Center, r)
-	}
-	return rows
+// splashWordmark is the letter-spaced name, e.g. "g a i a".
+func splashWordmark() string {
+	return strings.Join(strings.Split(splashName, ""), " ")
 }
 
-// splashBlockSize measures the unstyled block for a layout.
+// splashBlockSize is the size in cells of the block a layout draws.
 func splashBlockSize(l splashLayout) (w, h int) {
-	rows := splashBlockRows(l)
-	return lipgloss.Width(strings.Join(rows, "\n")), len(rows)
+	cols, rows := l.globeSize()
+	switch l {
+	case splashLarge, splashMedium:
+		// Globe, blank, name, blank, tagline, version.
+		return max(cols, splashTextWidth()), rows + 5
+	case splashCompact:
+		// Globe, blank, name, tagline, version.
+		return max(cols, splashTextWidth()), rows + 4
+	case splashInline:
+		return cols + splashInlineGap + splashTextWidth(), rows
+	default:
+		return lipgloss.Width(splashMark + " " + splashName + " " + displayVersion()), 1
+	}
 }
 
-// splashLayoutFor picks the largest layout that fits with a 2-column and
-// 2-row margin. An unknown size (0x0, before the first resize) is large.
+// splashLayoutFor picks the first layout that fits with a one-cell margin on
+// every side. An unknown size (0x0, before the first resize) is large.
 func splashLayoutFor(w, h int) splashLayout {
 	if w <= 0 || h <= 0 {
 		return splashLarge
 	}
-	for _, l := range []splashLayout{splashLarge, splashCompact} {
+	for _, l := range []splashLayout{splashLarge, splashMedium, splashCompact, splashInline} {
 		bw, bh := splashBlockSize(l)
 		if bw+2 <= w && bh+2 <= h {
 			return l
@@ -159,48 +96,74 @@ func splashLayoutFor(w, h int) splashLayout {
 	return splashMinimal
 }
 
-// Animation timing
+// Animation timing. The splash is driven by a frame counter, not the wall
+// clock, so it is deterministic and never blocks.
 const (
-	splashFPS          = 60                      // Spring simulation / frame rate
-	splashTickInterval = time.Second / splashFPS // ~16ms per frame
-	splashHoldDuration = 500 * time.Millisecond  // Hold after the reveal completes
+	splashFPS          = 30                      // frame rate
+	splashTickInterval = time.Second / splashFPS // ~33ms per frame
+
+	splashWordmarkDelay = 450 * time.Millisecond  // the name starts once the globe is nearly in
+	splashCaptionDelay  = 850 * time.Millisecond  // tagline and version follow the name
+	splashDuration      = 1800 * time.Millisecond // total run before the main menu
+
+	// The globe turns eastwards (the surface moves left to right) at
+	// splashSpin degrees per second and ends with splashFinalLon facing the
+	// viewer: Africa and Europe centred, the Americas on the western limb.
+	splashSpin     = 30.0
+	splashFinalLon = 8.0
 )
 
-// Spring tuning. Both springs are critically damped: monotonic, never overshoot.
+// Spring tuning. Every spring is critically damped: an ease that starts
+// gently and settles without overshoot.
 const (
-	revealFrequency  = 7.0  // Left-to-right reveal speed
-	revealDamping    = 1.0  // Critically damped
-	taglineFrequency = 10.0 // Tagline fade-in speed
-	taglineDamping   = 1.0
+	globeFrequency    = 8.0
+	wordmarkFrequency = 10.0
+	captionFrequency  = 9.0
+	springDamping     = 1.0
+)
+
+const (
+	// splashTextFloor is the opacity below which fading text is left blank,
+	// so the stagger still shows on terminals without colour.
+	splashTextFloor = 0.08
+	// splashVersionTone is how much of the muted text colour the version
+	// keeps; the rest is background.
+	splashVersionTone = 0.7
 )
 
 // animationTickMsg drives the splash animation forward.
 type animationTickMsg time.Time
 
-// splashModel holds the spring-based animation state for the startup splash.
+// splashModel holds the animation state for the startup splash.
 type splashModel struct {
 	width  int
 	height int
 
-	// reveal: 0 -> 1, drives how many columns of the mark are visible.
-	revealSpring harmonica.Spring
-	revealPos    float64
-	revealVel    float64
+	frame int // frames elapsed since the splash started
 
-	// tagline: 0 -> 1, drives the fade-in once the reveal is nearly done.
-	taglineSpring harmonica.Spring
-	taglinePos    float64
-	taglineVel    float64
+	// Each spring runs 0 -> 1 and drives one stage of the entrance.
+	globeSpring    harmonica.Spring
+	globePos       float64
+	globeVel       float64
+	wordmarkSpring harmonica.Spring
+	wordmarkPos    float64
+	wordmarkVel    float64
+	captionSpring  harmonica.Spring
+	captionPos     float64
+	captionVel     float64
 
-	holdElapsed time.Duration
+	// globes caches the precomputed sphere per globe size.
+	globes map[[2]int]*globe
 }
 
 // newSplashModel creates a fresh splash animation model.
 func newSplashModel() *splashModel {
 	dt := harmonica.FPS(splashFPS)
 	return &splashModel{
-		revealSpring:  harmonica.NewSpring(dt, revealFrequency, revealDamping),
-		taglineSpring: harmonica.NewSpring(dt, taglineFrequency, taglineDamping),
+		globeSpring:    harmonica.NewSpring(dt, globeFrequency, springDamping),
+		wordmarkSpring: harmonica.NewSpring(dt, wordmarkFrequency, springDamping),
+		captionSpring:  harmonica.NewSpring(dt, captionFrequency, springDamping),
+		globes:         make(map[[2]int]*globe),
 	}
 }
 
@@ -216,27 +179,56 @@ func (s *splashModel) Init() tea.Cmd {
 	return s.tick()
 }
 
-// Update advances every spring by one frame.
-// Returns true when the animation has settled and the app should transition.
+// elapsed is the animation time at the current frame. It is computed from
+// the frame count so that frame n lands on exactly n/splashFPS seconds.
+func (s *splashModel) elapsed() time.Duration {
+	return time.Duration(s.frame) * time.Second / splashFPS
+}
+
+// Update advances the animation by one frame.
+// Returns true when the splash has run its course and the app should move on.
 func (s *splashModel) Update() (bool, tea.Cmd) {
-	s.revealPos, s.revealVel = s.revealSpring.Update(s.revealPos, s.revealVel, 1.0)
+	s.frame++
+	t := s.elapsed()
 
-	// The tagline only starts fading in once the mark is mostly revealed.
-	if s.revealPos > 0.85 {
-		s.taglinePos, s.taglineVel = s.taglineSpring.Update(s.taglinePos, s.taglineVel, 1.0)
+	s.globePos, s.globeVel = s.globeSpring.Update(s.globePos, s.globeVel, 1.0)
+	if t >= splashWordmarkDelay {
+		s.wordmarkPos, s.wordmarkVel = s.wordmarkSpring.Update(s.wordmarkPos, s.wordmarkVel, 1.0)
+	}
+	if t >= splashCaptionDelay {
+		s.captionPos, s.captionVel = s.captionSpring.Update(s.captionPos, s.captionVel, 1.0)
 	}
 
-	if s.revealPos >= 0.999 {
-		s.holdElapsed += splashTickInterval
-		if s.holdElapsed >= splashHoldDuration {
-			return true, nil // Animation complete
-		}
+	if t >= splashDuration {
+		return true, nil // Animation complete
 	}
-
 	return false, s.tick()
 }
 
-// View renders the current animation frame.
+// centerLon is the longitude facing the viewer at the current frame.
+func (s *splashModel) centerLon() float64 {
+	remaining := (splashDuration - s.elapsed()).Seconds()
+	return splashFinalLon + splashSpin*remaining
+}
+
+// globeReveal is the fade-in progress of the globe; it reaches 1 (every dot
+// shown) a little before the spring settles.
+func (s *splashModel) globeReveal() float64 {
+	return clamp01(s.globePos * 1.08)
+}
+
+// letterOpacity staggers the letters of the wordmark: each starts a little
+// after the one before it.
+func (s *splashModel) letterOpacity(i int) float64 {
+	return clamp01(s.wordmarkPos*2.5 - float64(i)*0.4)
+}
+
+// taglineOpacity and versionOpacity fade the captions in, tagline first.
+func (s *splashModel) taglineOpacity() float64 { return clamp01(s.captionPos * 1.6) }
+func (s *splashModel) versionOpacity() float64 { return clamp01(s.captionPos*1.6 - 0.5) }
+
+// View renders the current animation frame. With a known terminal size the
+// result is exactly width x height cells.
 func (s *splashModel) View() string {
 	block := s.renderBlock(splashLayoutFor(s.width, s.height))
 
@@ -250,52 +242,134 @@ func (s *splashModel) View() string {
 }
 
 // renderBlock draws the block for a layout at the current animation state.
+// The block keeps its size for the whole animation, so nothing shifts as the
+// text fades in.
 func (s *splashModel) renderBlock(l splashLayout) string {
-	rows := splashBlockRows(l)
-	markRows := len(splashMarkRows(l))
-	blockWidth, _ := splashBlockSize(l)
-	revealCol := int(math.Round(clamp01(s.revealPos) * float64(blockWidth)))
-
-	out := make([]string, len(rows))
-	for i, row := range rows {
-		switch {
-		case i < markRows:
-			out[i] = revealRow(row, revealCol, blockWidth)
-		case strings.TrimSpace(row) == "":
-			out[i] = row
-		default:
-			// markRows+1 is the tagline (after the blank spacer row).
-			out[i] = s.fadedRow(row, i == markRows+1)
-		}
+	if l == splashMinimal {
+		return s.renderMinimal()
 	}
-	return strings.Join(out, "\n")
+
+	cols, rows := l.globeSize()
+	globeRows := s.globeFor(cols, rows).render(s.centerLon(), s.globeReveal())
+	text := []string{s.renderWordmark(), s.renderTagline(), s.renderVersion()}
+
+	width, _ := splashBlockSize(l)
+	if l == splashInline {
+		// The three text rows sit beside the middle of the globe, left
+		// aligned. Every row is padded to the block width: lipgloss centres
+		// each line of a block on its own, so ragged rows would drift apart.
+		gap := strings.Repeat(" ", splashInlineGap)
+		first := (rows - len(text)) / 2
+		for i := range globeRows {
+			line := ""
+			if j := i - first; j >= 0 && j < len(text) {
+				line = text[j]
+			}
+			globeRows[i] = lipgloss.PlaceHorizontal(width, lipgloss.Left, globeRows[i]+gap+line)
+		}
+		return strings.Join(globeRows, "\n")
+	}
+
+	lines := append(globeRows, "", text[0])
+	if l != splashCompact {
+		lines = append(lines, "")
+	}
+	lines = append(lines, text[1], text[2])
+	for i, line := range lines {
+		lines[i] = lipgloss.PlaceHorizontal(width, lipgloss.Center, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
-// revealRow draws the first revealCol columns of row in the brand gradient and
-// blanks the rest.
-func revealRow(row string, revealCol, totalCols int) string {
+// globeFor returns the cached globe geometry for a size.
+func (s *splashModel) globeFor(cols, rows int) *globe {
+	if s.globes == nil {
+		s.globes = make(map[[2]int]*globe)
+	}
+	key := [2]int{cols, rows}
+	g, ok := s.globes[key]
+	if !ok {
+		g = newGlobe(cols, rows)
+		s.globes[key] = g
+	}
+	return g
+}
+
+// renderWordmark draws the letter-spaced name, each letter fading in on its
+// own. Letters that have not started yet are blank, so the row keeps its width.
+func (s *splashModel) renderWordmark() string {
+	letters := strings.Split(splashName, "")
+	for i, letter := range letters {
+		letters[i] = fadeText(letter, colorText, s.letterOpacity(i), true)
+	}
+	return strings.Join(letters, " ")
+}
+
+func (s *splashModel) renderTagline() string {
+	return fadeText(splashTagline, colorTextMuted, s.taglineOpacity(), false)
+}
+
+// renderVersion draws the version, cut to the text width of the block. It is
+// a step quieter than the tagline.
+func (s *splashModel) renderVersion() string {
+	version := truncateCells(displayVersion(), splashTextWidth())
+	return fadeText(version, fadeInColor(colorTextMuted, splashVersionTone), s.versionOpacity(), false)
+}
+
+// renderMinimal is the one-line splash: a dot for the globe, the name and the
+// version, cut to the terminal width.
+func (s *splashModel) renderMinimal() string {
+	budget := s.width
+	if budget <= 0 {
+		budget = lipgloss.Width(splashMark + " " + splashName + " " + displayVersion())
+	}
+	parts := []struct {
+		text  string
+		style lipgloss.Style
+	}{
+		{splashMark, lipgloss.NewStyle().Foreground(colorBrand)},
+		{" " + splashName, lipgloss.NewStyle().Foreground(colorText).Bold(true)},
+		{" " + displayVersion(), lipgloss.NewStyle().Foreground(colorTextMuted)},
+	}
+
 	var b strings.Builder
-	for i, r := range []rune(row) {
-		if i >= revealCol || r == ' ' {
-			b.WriteRune(' ')
-			continue
+	for _, p := range parts {
+		text := truncateCells(p.text, budget)
+		if text == "" {
+			break
 		}
-		t := 0.0
-		if totalCols > 1 {
-			t = float64(i) / float64(totalCols-1)
-		}
-		b.WriteString(lipgloss.NewStyle().Foreground(gradientColor(t)).Bold(true).Render(string(r)))
+		budget -= lipgloss.Width(text)
+		b.WriteString(p.style.Render(text))
 	}
 	return b.String()
 }
 
-// fadedRow draws a caption row fading in from the background colour. Until the
-// fade starts it is blank so the block never changes size.
-func (s *splashModel) fadedRow(row string, italic bool) string {
-	if s.taglinePos <= 0.01 {
-		return strings.Repeat(" ", lipgloss.Width(row))
+// fadeText draws text fading in from the background towards colour c. Below
+// splashTextFloor it is blank, at the same width.
+func fadeText(text string, c paletteColor, opacity float64, bold bool) string {
+	if opacity < splashTextFloor {
+		return strings.Repeat(" ", lipgloss.Width(text))
 	}
-	return lipgloss.NewStyle().Foreground(fadeColor(s.taglinePos)).Italic(italic).Render(row)
+	return lipgloss.NewStyle().Foreground(fadeInColor(c, opacity)).Bold(bold).Render(text)
+}
+
+// truncateCells cuts unstyled text to at most width cells, marking the cut
+// with an ellipsis when there is room for one.
+func truncateCells(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if lipgloss.Width(text) <= width {
+		return text
+	}
+	runes := []rune(text)
+	for len(runes) > 0 && lipgloss.Width(string(runes))+1 > width {
+		runes = runes[:len(runes)-1]
+	}
+	if len(runes) == 0 {
+		return "…"
+	}
+	return string(runes) + "…"
 }
 
 // clamp01 constrains v to the [0, 1] range.

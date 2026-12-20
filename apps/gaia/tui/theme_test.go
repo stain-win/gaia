@@ -81,41 +81,59 @@ func TestNoColourLiteralsOutsideTheme(t *testing.T) {
 	}
 }
 
-func TestGradientColorEndpointsAndClamping(t *testing.T) {
-	if got := gradientColor(0); got != colorBrand {
-		t.Errorf("gradientColor(0) = %v, want colorBrand", got)
+func TestGlobeColorEndpointsAndClamping(t *testing.T) {
+	if got := globeColor(1, 1); got != colorBrand {
+		t.Errorf("globeColor(1, 1) = %v, want colorBrand for lit land", got)
 	}
-	if got := gradientColor(1); got != colorBrandAlt {
-		t.Errorf("gradientColor(1) = %v, want colorBrandAlt", got)
+	if got := globeColor(0, 1); got != colorSea {
+		t.Errorf("globeColor(0, 1) = %v, want colorSea for lit sea", got)
 	}
-	if got := gradientColor(-3); got != colorBrand {
-		t.Errorf("gradientColor(-3) = %v, want clamp to colorBrand", got)
+	if got := globeColor(4, 9); got != colorBrand {
+		t.Errorf("globeColor(4, 9) = %v, want clamp to colorBrand", got)
 	}
-	if got := gradientColor(7); got != colorBrandAlt {
-		t.Errorf("gradientColor(7) = %v, want clamp to colorBrandAlt", got)
+	if got := globeColor(-2, 9); got != colorSea {
+		t.Errorf("globeColor(-2, 9) = %v, want clamp to colorSea", got)
+	}
+	if globeColor(1, -5) != globeColor(1, 0) {
+		t.Error("globeColor does not clamp light below 0")
 	}
 }
 
-func TestGradientColorMidpointIsBetweenEndpoints(t *testing.T) {
-	mid := gradientColor(0.5)
-	if mid == colorBrand || mid == colorBrandAlt {
-		t.Errorf("midpoint %v should differ from both endpoints", mid)
-	}
-	for _, s := range []string{mid.Dark, mid.Light} {
-		if !hexLiteral.MatchString(s) {
-			t.Errorf("midpoint component %q is not a hex colour", s)
+// TestGlobeColorNightSide: the night side is dimmer than the day side but
+// still coloured, and land and sea differ at every light level.
+func TestGlobeColorNightSide(t *testing.T) {
+	for _, land := range []float64{0, 0.5, 1} {
+		night, day := globeColor(land, 0), globeColor(land, 1)
+		if night == day || night == colorSurfaceAlt {
+			t.Errorf("land %.1f: night %v, day %v", land, night, day)
+		}
+		for _, s := range []string{night.Dark, night.Light, day.Dark, day.Light} {
+			if !hexLiteral.MatchString(s) {
+				t.Errorf("component %q is not a hex colour", s)
+			}
 		}
 	}
+	for _, light := range []float64{0, 0.5, 1} {
+		if globeColor(0, light) == globeColor(1, light) {
+			t.Errorf("light %.1f: land and sea share a colour", light)
+		}
+	}
+	if mid := globeColor(0.5, 1); mid == colorBrand || mid == colorSea {
+		t.Errorf("a half-land cell is %v, want a mix of land and sea", mid)
+	}
 }
 
-func TestFadeColorEndpoints(t *testing.T) {
-	if got := fadeColor(1); got != colorTextMuted {
-		t.Errorf("fadeColor(1) = %v, want colorTextMuted", got)
+func TestFadeInColorEndpoints(t *testing.T) {
+	if got := fadeInColor(colorTextMuted, 1); got != colorTextMuted {
+		t.Errorf("fadeInColor(c, 1) = %v, want c", got)
 	}
-	if got := fadeColor(0); got != colorSurfaceAlt {
-		t.Errorf("fadeColor(0) = %v, want colorSurfaceAlt", got)
+	if got := fadeInColor(colorTextMuted, 0); got != colorSurfaceAlt {
+		t.Errorf("fadeInColor(c, 0) = %v, want colorSurfaceAlt", got)
 	}
-	if got := fadeColor(2); got != colorTextMuted {
-		t.Errorf("fadeColor(2) = %v, want clamp to colorTextMuted", got)
+	if got := fadeInColor(colorText, 2); got != colorText {
+		t.Errorf("fadeInColor(c, 2) = %v, want clamp to c", got)
+	}
+	if mid := fadeInColor(colorText, 0.5); mid == colorText || mid == colorSurfaceAlt {
+		t.Errorf("midpoint %v should differ from both endpoints", mid)
 	}
 }

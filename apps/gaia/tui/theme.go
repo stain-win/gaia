@@ -11,13 +11,20 @@ import (
 // be re-themed here and reads well on both light and dark terminals.
 // theme_test.go fails the build if a colour literal appears anywhere else.
 
+// paletteColor is the type of every palette token, for the files that pass
+// tokens around but may not name a lipgloss colour type themselves.
+type paletteColor = lipgloss.AdaptiveColor
+
 // Semantic palette. Each token is an AdaptiveColor: lipgloss picks Light or
 // Dark depending on the terminal background.
 var (
-	// colorBrand is the earth green used for marks and the splash gradient start.
+	// colorBrand is the earth green used for marks and the land of the splash globe.
 	colorBrand = lipgloss.AdaptiveColor{Dark: "#10B981", Light: "#047857"}
-	// colorBrandAlt is the teal used for the splash gradient end and policy paths.
+	// colorBrandAlt is the teal used for policy paths.
 	colorBrandAlt = lipgloss.AdaptiveColor{Dark: "#14B8A6", Light: "#0F766E"}
+	// colorSea is the sea of the splash globe: bluer and quieter than the
+	// brand green, so land and water differ in hue as well as in dot density.
+	colorSea = lipgloss.AdaptiveColor{Dark: "#0EA5E9", Light: "#0369A1"}
 
 	// colorAccent is for titles, the active crumb and list selection.
 	colorAccent = lipgloss.AdaptiveColor{Dark: "#FF8C00", Light: "#C2410C"}
@@ -51,17 +58,23 @@ var (
 	colorDangerSurface  = lipgloss.AdaptiveColor{Dark: "#7F1D1D", Light: "#FEE2E2"}
 )
 
-// gradientColor blends colorBrand into colorBrandAlt; t is clamped to [0, 1].
-// Light and Dark values are blended separately so the result stays legible on
-// either terminal background.
-func gradientColor(t float64) lipgloss.AdaptiveColor {
-	return blendAdaptive(colorBrand, colorBrandAlt, t)
+// globeColor is the colour of a cell of the splash globe. land is the share of
+// the cell that is land (0 is open sea, 1 is all land) and light is how lit it
+// is (0 is the night side, 1 is full sun); both are clamped to [0, 1]. The
+// night side fades towards the background rather than to black, so it works
+// on light terminals too. Light and Dark values are blended separately.
+func globeColor(land, light float64) lipgloss.AdaptiveColor {
+	surface := blendAdaptive(colorSea, colorBrand, land)
+	return blendAdaptive(colorSurfaceAlt, surface, globeNightGlow+(1-globeNightGlow)*clamp01(light))
 }
 
-// fadeColor blends colorSurfaceAlt into colorTextMuted, for text that fades in
-// from the background; t is clamped to [0, 1].
-func fadeColor(t float64) lipgloss.AdaptiveColor {
-	return blendAdaptive(colorSurfaceAlt, colorTextMuted, t)
+// globeNightGlow is how much colour the night side of the globe keeps.
+const globeNightGlow = 0.38
+
+// fadeInColor blends colorSurfaceAlt into c, for text that fades in from the
+// background; t is clamped to [0, 1].
+func fadeInColor(c lipgloss.AdaptiveColor, t float64) lipgloss.AdaptiveColor {
+	return blendAdaptive(colorSurfaceAlt, c, t)
 }
 
 func blendAdaptive(a, b lipgloss.AdaptiveColor, t float64) lipgloss.AdaptiveColor {
