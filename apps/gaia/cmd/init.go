@@ -152,7 +152,7 @@ func runInit(_ *cobra.Command, _ []string) error {
 	fmt.Println(stepStyle.Render("Step 2/3: mTLS Certificate Setup"))
 	fmt.Println()
 
-	certState := certsStateNone
+	var certState certsState
 	if !skipCerts {
 		var err error
 		certState, err = handleCertificateSetup(cfg)
