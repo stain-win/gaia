@@ -420,6 +420,7 @@ screen still.
 - **Unlock Gaia** - Unlock the daemon with your passphrase (when locked)
 - **Manage Data** - Add, view, and manage secrets
 - **Manage Certificates** - Create and register client certificates
+- **Settings** - See how Gaia is configured and change what is safe to change
 - **Quit** - Exit the TUI
 
 #### Status Bar
@@ -445,6 +446,26 @@ screen still.
   - Generates mTLS certificate pair
   - Registers client in database
   - Certificates saved to disk
+
+#### Settings
+
+Shows each setting with its value and where the value comes from: `default`,
+`file` (your `gaia-config.yaml`) or `env` (a `GAIA_*` variable). It works while
+the daemon is locked or stopped, because it reads the configuration of the
+terminal you run it in; a daemon started with other flags or variables can
+differ.
+
+- **Editable** (marked `›`): refresh interval, request timeout, log level,
+  certificate validity and CA validity. `Enter` opens the editor, which changes
+  that one line of the config file and keeps your comments.
+- **Read-only**: listen address, file locations, extra admin names and
+  everything about auditing. `Enter` says why. Change these in the config file.
+- Secrets are never shown: the audit hashing key reads `set` or `not set`, and a
+  webhook is listed without its address.
+
+The refresh interval and the request timeout take effect at once. The log level,
+and the validity of certificates the daemon issues, need a daemon restart, after
+which Gaia is locked again unless it starts with a passphrase file.
 
 #### Keyboard Shortcuts
 

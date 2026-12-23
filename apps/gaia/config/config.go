@@ -264,9 +264,19 @@ func loadConfigFromFile(path string, cfg *Config, prov *Provenance) error {
 		return fmt.Errorf("failed to read config file '%s': %w", path, err)
 	}
 
+	if err := applyConfigData(data, cfg, prov); err != nil {
+		return fmt.Errorf("failed to unmarshal config from file '%s': %w", path, err)
+	}
+	return nil
+}
+
+// applyConfigData applies the content of a config file to cfg. It is the
+// single reading of a config document: loadConfigFromFile uses it to load one
+// and SetFileValue (edit.go) to check what an edited one means.
+func applyConfigData(data []byte, cfg *Config, prov *Provenance) error {
 	// First try the new nested config format
 	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return fmt.Errorf("failed to unmarshal config from file '%s': %w", path, err)
+		return err
 	}
 
 	if prov != nil {

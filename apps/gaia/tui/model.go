@@ -39,6 +39,7 @@ const (
 	selectPolicyClient // New: Select client for policy operations
 	policyExport       // New: Export policy
 	listClients        // List registered clients / certificates
+	settingsScreen     // View and edit the configuration
 	numScreens         // sentinel, keep last
 )
 
@@ -111,12 +112,20 @@ type model struct {
 	policyDeleteModel  *policyDeleteModel
 	selectedClientName string // For policy operations
 	policyOperation    string // Tracks pending operation: view, edit, create, delete, export
+	// configPath is the config file the TUI was started with; "" means the
+	// platform default. settings is nil until the screen is first opened.
+	configPath string
+	settings   *settingsModel
 }
+
+// settingsMenuDesc describes the Settings entry of the main menu.
+const settingsMenuDesc = "See how Gaia is configured and change what is safe to change"
 
 // menuItems defines the items for the main menu.
 var menuItems = []list.Item{
 	menuItem{title: "Manage Data", desc: "Add, view, or delete secret records"},
 	menuItem{title: "Manage Access", desc: "Manage certificates and authorization policies"},
+	menuItem{title: "Settings", desc: settingsMenuDesc},
 	menuItem{title: "Quit", desc: "Exit the Gaia application (q)"},
 }
 

@@ -8,9 +8,13 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/config"
 )
 
-// Run initializes and runs the TUI application.
-func Run(cfg *config.Config) error {
-	p := tea.NewProgram(initialModel(cfg), tea.WithAltScreen())
+// Run initializes and runs the TUI application. configPath is the config file
+// cfg was loaded from, or "" for the platform default; the Settings screen reads
+// and edits that file.
+func Run(cfg *config.Config, configPath string) error {
+	m := initialModel(cfg)
+	m.configPath = configPath
+	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err := p.Run()
 	return err
 }

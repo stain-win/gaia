@@ -117,6 +117,10 @@ func (m *model) resizeSubModels() {
 		m.selectedPolicy.setSize(col.colW, col.contentH)
 	}
 
+	if m.settings != nil {
+		m.settings.setSize(col.colW, col.contentH)
+	}
+
 	// A form's error rows are indented by the gutter after huh wraps them,
 	// so the form is always at least that much narrower than the column.
 	formW := max(min(col.colW-itemGutter, formWidth), 1)

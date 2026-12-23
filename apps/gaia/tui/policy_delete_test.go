@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
 	"github.com/stain-win/gaia/apps/gaia/config"
@@ -170,6 +171,10 @@ func cmdMsgs(cmd tea.Cmd) []tea.Msg {
 			out = append(out, cmdMsgs(c)...)
 		}
 		return out
+	}
+	// So is the cursor of a text field, which would blink forever.
+	if reflect.TypeOf(msg).PkgPath() == reflect.TypeOf(cursor.BlinkMsg{}).PkgPath() {
+		return nil
 	}
 	// tea.Sequence yields an unexported slice of commands.
 	cmdSlice := reflect.TypeOf([]tea.Cmd(nil))

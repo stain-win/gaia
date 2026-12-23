@@ -71,7 +71,7 @@ command's full "Use this when:" / "Use instead:" guidance.`,
 		// Default behavior: launch the interactive TUI if no command is given.
 		if len(args) == 0 {
 			cfg := gaiaDaemon.GetConfig()
-			err := tui.Run(cfg)
+			err := tui.Run(cfg, cfgFile)
 			if err != nil {
 				if strings.Contains(err.Error(), "open /dev/tty") {
 					fmt.Println("Error: Could not open a new TTY. Please run Gaia in a real terminal (not in an IDE or redirected environment).\nDetails:", err)

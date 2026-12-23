@@ -138,6 +138,9 @@ func (m *model) handleGlobal(msg tea.Msg) (handled bool, next tea.Model, cmd tea
 		// Rebuild main menu based on daemon state (locked/offline/unlocked)
 		m.rebuildMainMenu()
 		return true, m, nil
+	case settingSavedMsg:
+		m.settingSaved(msg)
+		return true, m, nil
 	case backToDataManagementMsg:
 		m.activeScreen = dataManagement
 		return true, m, nil
