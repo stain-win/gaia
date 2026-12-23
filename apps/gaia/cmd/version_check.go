@@ -26,10 +26,12 @@ import (
 const (
 	// GitHub API endpoint for releases
 	githubReleasesAPI = "https://api.github.com/repos/stain-win/gaia/releases/latest"
-	// GitHub releases download URL pattern
-	githubDownloadURL = "https://github.com/stain-win/gaia/releases/download/%s/gaia_%s_%s_%s.tar.gz"
+	// GitHub release download URL pattern: tag, then file name
+	githubDownloadURL = "https://github.com/stain-win/gaia/releases/download/%s/%s"
 	// Check timeout
 	versionCheckTimeout = 10 * time.Second
+	// Time allowed for downloading the release files (about 9 MB)
+	updateDownloadTimeout = 5 * time.Minute
 )
 
 // GitHubRelease represents a GitHub release
@@ -192,7 +194,7 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), versionCheckTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), updateDownloadTimeout)
 	defer cancel()
 
 	tmpDir, err := os.MkdirTemp("", "gaia-update-*")
@@ -249,7 +251,7 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 		if isPermissionError(err) {
 			return NewGaiaError(ErrCodePermission, "Permission denied while replacing Gaia executable", err).
 				WithHint(fmt.Sprintf("Run with elevated permissions: sudo %s update --install --yes", shellQuote(executablePath))).
-				WithHint(fmt.Sprintf("For Ansible-managed servers: ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars \"gaia_version=%s\"", release.TagName))
+				WithHint(fmt.Sprintf("For Ansible-managed servers: ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars \"gaia_version=%s\"", releaseFileVersion(release.TagName)))
 		}
 		return err
 	}
@@ -394,69 +396,51 @@ func offerUpdateInstructions(release *GitHubRelease) {
 	fmt.Println(versionTitleStyle.Render("📦 Update Instructions"))
 	fmt.Println()
 
-	// Determine the right asset name for this OS/arch
-	osName := getOSName()
-	archName := getArchName()
-	assetName := fmt.Sprintf("gaia_%s_%s_%s", release.TagName, osName, archName)
-
-	// Find download URL
-	var downloadURL string
-	for _, asset := range release.Assets {
-		if strings.Contains(asset.Name, osName) && strings.Contains(asset.Name, archName) {
-			downloadURL = asset.BrowserDownloadURL
-			break
-		}
-	}
-
-	if downloadURL == "" {
-		downloadURL = fmt.Sprintf(githubDownloadURL, release.TagName, release.TagName, osName, archName)
-	}
-
-	switch runtime.GOOS {
-	case "darwin":
-		printMacOSUpdateInstructions(release.TagName, downloadURL, assetName)
-	case "linux":
-		printLinuxUpdateInstructions(release.TagName, downloadURL, assetName)
-	case "windows":
-		printWindowsUpdateInstructions(release.TagName)
-	default:
-		printGenericUpdateInstructions(release.TagName, downloadURL)
-	}
+	fmt.Println(updateInstructions(release, runtime.GOOS, runtime.GOARCH))
 }
 
-func getOSName() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "Darwin"
-	case "linux":
-		return "Linux"
-	case "windows":
-		return "Windows"
-	default:
-		return runtime.GOOS
+// updateInstructions returns the manual update steps for one platform. A
+// platform without a release archive gets the generic steps.
+func updateInstructions(release *GitHubRelease, goos, goarch string) string {
+	if goos == "windows" {
+		return windowsUpdateInstructions()
 	}
+
+	archiveName, err := releaseArchiveName(release.TagName, goos, goarch)
+	if err != nil {
+		return genericUpdateInstructions()
+	}
+	downloadURL := fmt.Sprintf(githubDownloadURL, release.TagName, archiveName)
+
+	if goos == "darwin" {
+		return macOSUpdateInstructions(downloadURL, archiveName)
+	}
+	return linuxUpdateInstructions(downloadURL, archiveName)
 }
 
-func getArchName() string {
-	switch runtime.GOARCH {
-	case "amd64":
-		return "x86_64"
-	case "arm64":
-		return "arm64"
-	case "386":
-		return "i386"
-	default:
-		return runtime.GOARCH
+// releaseFileVersion is the version as release file names carry it: the tag
+// without its leading "v".
+func releaseFileVersion(tag string) string {
+	return strings.TrimPrefix(tag, "v")
+}
+
+// releaseArchiveName returns the name of the release archive for a platform.
+// It must match the archive name_template in .goreleaser.yaml;
+// TestReleaseArchiveNameMatchesGoReleaser compares the two.
+func releaseArchiveName(tag, goos, goarch string) (string, error) {
+	osName, archName, err := platformReleaseNames(goos, goarch)
+	if err != nil {
+		return "", err
 	}
+	return fmt.Sprintf("gaia_%s_%s_%s.tar.gz", releaseFileVersion(tag), osName, archName), nil
 }
 
 func findReleaseAsset(release *GitHubRelease, goos, goarch string) (GitHubAsset, error) {
-	osName, archName, err := platformReleaseNames(goos, goarch)
+	expectedName, err := releaseArchiveName(release.TagName, goos, goarch)
 	if err != nil {
 		return GitHubAsset{}, err
 	}
 
-	expectedName := fmt.Sprintf("gaia_%s_%s_%s.tar.gz", release.TagName, osName, archName)
 	for _, asset := range release.Assets {
 		if asset.Name == expectedName {
 			return asset, nil
@@ -670,13 +654,13 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
-func printMacOSUpdateInstructions(version, downloadURL, assetName string) {
-	instructions := fmt.Sprintf(`
+func macOSUpdateInstructions(downloadURL, archiveName string) string {
+	return fmt.Sprintf(`
 %s
 
 # Option 1: Download and install manually
-curl -LO %s.tar.gz
-tar -xzf %s.tar.gz
+curl -LO %s
+tar -xzf %s
 sudo mv gaia /usr/local/bin/
 
 # Option 2: If installed via Homebrew (future)
@@ -687,20 +671,19 @@ gaia --version
 `,
 		wizardInfoStyle.Render("For macOS:"),
 		downloadURL,
-		assetName,
+		archiveName,
 	)
-	fmt.Println(instructions)
 }
 
-func printLinuxUpdateInstructions(version, downloadURL, assetName string) {
-	instructions := fmt.Sprintf(`
+func linuxUpdateInstructions(downloadURL, archiveName string) string {
+	return fmt.Sprintf(`
 %s
 
 # Download the latest release
-wget %s.tar.gz
+wget %s
 
 # Extract
-tar -xzf %s.tar.gz
+tar -xzf %s
 
 # Install (may require sudo)
 sudo mv gaia /usr/local/bin/
@@ -713,13 +696,12 @@ sudo systemctl restart gaia
 `,
 		wizardInfoStyle.Render("For Linux:"),
 		downloadURL,
-		assetName,
+		archiveName,
 	)
-	fmt.Println(instructions)
 }
 
-func printWindowsUpdateInstructions(version string) {
-	instructions := fmt.Sprintf(`
+func windowsUpdateInstructions() string {
+	return fmt.Sprintf(`
 %s
 
 1. Download the latest release from:
@@ -734,11 +716,10 @@ func printWindowsUpdateInstructions(version string) {
 `,
 		wizardInfoStyle.Render("For Windows:"),
 	)
-	fmt.Println(instructions)
 }
 
-func printGenericUpdateInstructions(version, downloadURL string) {
-	instructions := fmt.Sprintf(`
+func genericUpdateInstructions() string {
+	return fmt.Sprintf(`
 %s
 
 1. Download the latest release for your platform:
@@ -751,7 +732,6 @@ func printGenericUpdateInstructions(version, downloadURL string) {
 `,
 		wizardInfoStyle.Render("Generic instructions:"),
 	)
-	fmt.Println(instructions)
 }
 
 // checkAndOfferUpdate is called during setup to check for updates
@@ -767,7 +747,7 @@ func checkAndOfferUpdate() {
 
 	if compareVersions(currentVersion, latestVersion) < 0 {
 		fmt.Println(wizardWarningStyle.Render(fmt.Sprintf("  ⬆ Update available: %s → %s", currentVersion, latestVersion)))
-		fmt.Println(wizardInfoStyle.Render("    Run 'gaia version check' after setup to update"))
+		fmt.Println(wizardInfoStyle.Render("    Run 'gaia update' after setup to update"))
 	} else {
 		fmt.Println(wizardSuccessStyle.Render("  ✓ You're running the latest version"))
 	}
