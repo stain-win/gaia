@@ -124,7 +124,7 @@ func runDev(_ *cobra.Command, _ []string) error {
 		if err := certs.GenerateServerCertificate(cfg, "localhost"); err != nil {
 			return fmt.Errorf("failed to generate server cert: %w", err)
 		}
-		if err := certs.GenerateClientCertificate(cfg, "gaia_client"); err != nil {
+		if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
 			return fmt.Errorf("failed to generate client cert: %w", err)
 		}
 

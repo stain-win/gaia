@@ -14,6 +14,11 @@
   vars:
     config_task_name: Deploy Gaia configuration file
     configure_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/gaia/tasks/configure.yml') | from_yaml }}"
+    backup_job_users: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/gaia/tasks/backup.yml') | from_yaml
+         | selectattr('name', 'equalto', 'Create cron job for daily backups')
+         | map('dict2items') | flatten | selectattr('key', 'equalto', 'ansible.builtin.cron')
+         | map(attribute='value.user') | list }}
     matching_tasks: "{{ configure_tasks | selectattr('name', 'equalto', config_task_name) | list }}"
 
   tasks:
@@ -34,3 +39,13 @@
         fail_msg: >-
           task "{{ config_task_name }}" must set diff: false (the file holds
           the audit HMAC key and --diff would print it)
+
+    # The log and backup directories belong to the service user, so a root job
+    # would follow a symlink planted there.
+    - name: The backup job runs as the service user and never as root
+      ansible.builtin.assert:
+        that:
+          - backup_job_users | length == 1
+          - backup_job_users[0] is search('gaia_user')
+        fail_msg: >-
+          task "Create cron job for daily backups" must run as the service user

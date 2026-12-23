@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -18,12 +19,22 @@ import (
 
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
 	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
+	"github.com/stain-win/gaia/apps/gaia/internal/secutil"
 	gaialog "github.com/stain-win/gaia/apps/gaia/log"
 	"go.etcd.io/bbolt"
 )
 
 // InitializeDB creates the encrypted BoltDB, derives the key, and stores a hash of the key for validation.
+//
+// Outside unsafe mode the passphrase must be strong, wherever it came from: it is
+// all that protects a stolen database.
 func (d *Daemon) InitializeDB(passphrase string) error {
+	if !d.unsafeMode && !d.ephemeralMode {
+		if err := CheckNewPassphrase(passphrase); err != nil {
+			return err
+		}
+	}
+
 	if d.ephemeralMode {
 		// Create a temporary file for the ephemeral database.
 		// The path is stored in d.config.Daemon.DBFile so openDB can find it.
@@ -55,6 +66,7 @@ func (d *Daemon) InitializeDB(passphrase string) error {
 	if err != nil {
 		return err
 	}
+	defer secutil.WipeBytes(key)
 
 	// Create a hash of the key for future validation.
 	keyHash := sha256.Sum256(key)
@@ -117,6 +129,15 @@ func (d *Daemon) InitializeDB(passphrase string) error {
 	return db.Close()
 }
 
+// CheckNewPassphrase refuses a master passphrase that is too weak for a new
+// database.
+func CheckNewPassphrase(passphrase string) error {
+	if _, err := encrypt.ValidatePassword(passphrase); err != nil {
+		return fmt.Errorf("the master passphrase is too weak: %w", err)
+	}
+	return nil
+}
+
 // LockDB closes the DB and wipes the in-memory key, returning to a locked state.
 func (d *Daemon) LockDB() {
 	d.dbLock.Lock()
@@ -131,6 +152,7 @@ func (d *Daemon) LockDB() {
 		d.key[i] = 0
 	}
 	d.key = nil
+	d.caCert, d.caKey = nil, nil
 	d.isLocked = true
 	gaialog.Get().Info("Daemon is now in a locked state.")
 }
@@ -217,11 +239,11 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 		if b == nil {
 			return gaiaerrors.ErrBucketNotFound
 		}
-		salt = b.Get([]byte(saltKey))
+		salt = bytes.Clone(b.Get([]byte(saltKey))) // valid only inside the transaction
 		if salt == nil {
 			return gaiaerrors.ErrSaltNotFound
 		}
-		storedHash = b.Get([]byte(keyHashKey))
+		storedHash = bytes.Clone(b.Get([]byte(keyHashKey)))
 		if storedHash == nil {
 			return gaiaerrors.ErrKeyHashNotFound
 		}
@@ -267,6 +289,7 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 	derivedKeyHash := sha256.Sum256(derivedKey)
 	if subtle.ConstantTimeCompare(derivedKeyHash[:], storedHash) != 1 {
 		_ = d.db.Close()
+		secutil.WipeBytes(derivedKey)
 		return gaiaerrors.ErrInvalidPassphrase
 	}
 
@@ -276,6 +299,7 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 	if err := d.loadCACredentials(); err != nil {
 		_ = d.db.Close()
 		d.db = nil
+		secutil.WipeBytes(d.key)
 		d.key = nil
 		return fmt.Errorf("failed to load CA credentials: %w", err)
 	}
@@ -290,6 +314,7 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 
 	d.isLocked = false
 	d.status = StatusRunning
+	d.warnPrivilegedClients()
 	gaialog.Get().Info("Daemon is now unlocked.")
 	return nil
 }
@@ -312,11 +337,11 @@ func (d *Daemon) RotatePassword(currentPassphrase, newPassphrase string) (int, s
 		if b == nil {
 			return gaiaerrors.ErrBucketNotFound
 		}
-		salt = b.Get([]byte(saltKey))
+		salt = bytes.Clone(b.Get([]byte(saltKey))) // valid only inside the transaction
 		if salt == nil {
 			return gaiaerrors.ErrSaltNotFound
 		}
-		storedHash = b.Get([]byte(keyHashKey))
+		storedHash = bytes.Clone(b.Get([]byte(keyHashKey)))
 		if storedHash == nil {
 			return gaiaerrors.ErrKeyHashNotFound
 		}
@@ -353,6 +378,7 @@ func (d *Daemon) RotatePassword(currentPassphrase, newPassphrase string) (int, s
 	if err != nil {
 		return 0, "", fmt.Errorf("failed to derive key: %w", err)
 	}
+	defer secutil.WipeBytes(derivedKey)
 	derivedKeyHash := sha256.Sum256(derivedKey)
 	if subtle.ConstantTimeCompare(derivedKeyHash[:], storedHash) != 1 {
 		return 0, "", gaiaerrors.ErrInvalidPassphrase
@@ -412,6 +438,7 @@ func (d *Daemon) RotatePassword(currentPassphrase, newPassphrase string) (int, s
 
 			// Re-encrypt with new key
 			newEncValue, err := encrypt.Encrypt(newKey, plaintext)
+			secutil.WipeBytes(plaintext)
 			if err != nil {
 				return fmt.Errorf("failed to re-encrypt secret during rotation (key=%s): %w", keyStr, err)
 			}

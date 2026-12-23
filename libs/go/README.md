@@ -133,7 +133,7 @@ apiKey := os.Getenv("THIRD_PARTY_API_KEY")
 
 ### Listing All Secrets ⭐ NEW
 
-The `ListSecrets` method fetches all secrets accessible to the authenticated client, including both the client's own namespaces and the common namespace. This is the most efficient way to fetch all secrets at once.
+The `ListSecrets` method fetches the secrets that the client's policy grants `list` and `read` on, from the client's own namespaces and the common namespace. This is the most efficient way to fetch all secrets at once.
 
 ```go
 // Get all secrets (client's own + common)

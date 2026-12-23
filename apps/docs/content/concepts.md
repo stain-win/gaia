@@ -25,7 +25,7 @@ common                      shared namespace
 
 Namespace names and record ids use lowercase letters, digits, hyphens and underscores. Each is 1 to 63 characters long and starts and ends with a letter or a digit. You choose the namespaces of your own client: `production` and `staging` above are names the application picked, not names Gaia defines.
 
-The `common` namespace is the one exception. It is reserved and shared: it holds secrets that every client may be allowed to read, and `common` cannot be used as a client name.
+The `common` namespace is the one exception. It is reserved and shared: it holds secrets that every client may be allowed to read, and `common` cannot be used as a client name. Neither can `gaia`, `gaia_client` and the names in `tls.admin_common_names`, which belong to administrators.
 
 ### Policy paths
 
@@ -73,11 +73,10 @@ The status code of a failure says which step stopped the call:
 | Code | Meaning | What to check |
 | --- | --- | --- |
 | `FAILED_PRECONDITION` | The daemon is locked. | Unlock it with the passphrase file or `gaia unlock`: [database.unlocked](/troubleshooting/database.unlocked). |
-| `PERMISSION_DENIED` | The policy does not allow the read, the namespace has no owner the caller can read, or the client is revoked (message "client has been revoked"). | Compare the path above with the client's rules: [policy.access](/troubleshooting/policy.access). |
+| `PERMISSION_DENIED` | The policy does not allow the read, the namespace has no owner the caller can read, or the caller is not an active client (message "client is not registered" or "client has been revoked"). | Compare the path above with the client's rules: [policy.access](/troubleshooting/policy.access). Register an unknown client with [`gaia clients register`](/reference/cli/clients-register); the certificate common name must be the registered name. |
 | `NOT_FOUND` | The policy allows the path, but no secret exists there. | Check the namespace and id for typos, and that the secret was imported for this client: [`gaia secrets`](/reference/cli/secrets). |
 | `UNAUTHENTICATED` | No usable client certificate was presented. | Check that the application loads `ca.crt`, `NAME.crt` and `NAME.key`, and that it can read them: [cert.valid](/troubleshooting/cert.valid) and [cert.permissions](/troubleshooting/cert.permissions). |
-| `INTERNAL` | The caller is not a registered, active client. The message is "internal server error". | Register the client with [`gaia clients register`](/reference/cli/clients-register), and make sure the certificate common name is the registered name. |
 
 A failure with no status code at all, such as a refused connection or a TLS handshake error, never reached the secret call. Start with [daemon.reachable](/troubleshooting/daemon.reachable) and the server-name rule above.
 
-`ListSecrets` and `gaia exec` behave differently from `GetSecret`. They return all of the caller's own secrets, and the `common` secrets, without a policy check, while `GetSecret` is checked against the policy on every call. A client that cannot `GetSecret` a path can still receive it through `ListSecrets`. Scope the secrets stored under a client to what that application is allowed to see, and do not rely on a policy rule to hide one of its own secrets from a `ListSecrets` call. [`gaia exec`](/reference/cli/exec) uses `ListSecrets` and exports each record as an environment variable named `GAIA_NAMESPACE_ID` in uppercase.
+`ListSecrets`, which `gaia exec` uses, is policy checked too. It returns the caller's own secrets and the `common` secrets that the policy grants both `list` and `read` on, and leaves out the rest without an error, so a policy that grants only `read` lists nothing. The daemon log counts what was left out. A client without a policy gets `PERMISSION_DENIED`. `GetSecret` needs only `read`. [`gaia exec`](/reference/cli/exec) exports each record as an environment variable named `GAIA_NAMESPACE_ID` in uppercase.

@@ -105,6 +105,7 @@ func (m *model) updateUnlockScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.unlockFormModel.Init()
 		}
 		m.setSuccess("Gaia unlocked successfully!")
+		m.unlockFormModel = newUnlockFormModel() // do not keep the passphrase
 		m.activeScreen = mainMenu
 		// Trigger a status check to update the daemon status
 		return m, checkStatusCmd(m.config)

@@ -56,11 +56,11 @@ func (d *Daemon) Start(cfg *config.Config) error {
 		}
 	}
 
-	d.status = StatusStarting
+	d.setStatus(StatusStarting)
 
 	creds, err := d.loadTLSCredentials()
 	if err != nil {
-		d.status = StatusStopped
+		d.setStatus(StatusStopped)
 		return fmt.Errorf("failed to load TLS credentials: %w", err)
 	}
 
@@ -68,23 +68,23 @@ func (d *Daemon) Start(cfg *config.Config) error {
 		// Auto-initialize and unlock the ephemeral database with a random session key.
 		randBytes := make([]byte, 32)
 		if _, err := rand.Read(randBytes); err != nil {
-			d.status = StatusStopped
+			d.setStatus(StatusStopped)
 			return fmt.Errorf("ephemeral: failed to generate session key: %w", err)
 		}
 		ephemeralPass := base64.StdEncoding.EncodeToString(randBytes)
 		if err := d.InitializeDB(ephemeralPass); err != nil {
-			d.status = StatusStopped
+			d.setStatus(StatusStopped)
 			return fmt.Errorf("ephemeral: failed to initialize DB: %w", err)
 		}
 		if err := d.UnlockDB(ephemeralPass); err != nil {
-			d.status = StatusStopped
+			d.setStatus(StatusStopped)
 			return fmt.Errorf("ephemeral: failed to unlock DB: %w", err)
 		}
 	} else {
 		d.dbLock.Lock()
 		if err := d.openDB(); err != nil {
 			d.dbLock.Unlock()
-			d.status = StatusStopped
+			d.setStatus(StatusStopped)
 			return fmt.Errorf("failed to open database: %w", err)
 		}
 
@@ -93,7 +93,7 @@ func (d *Daemon) Start(cfg *config.Config) error {
 			_ = d.db.Close()
 			d.db = nil
 			d.dbLock.Unlock()
-			d.status = StatusStopped
+			d.setStatus(StatusStopped)
 			return err
 		}
 		d.dbLock.Unlock()
@@ -117,9 +117,13 @@ func (d *Daemon) Start(cfg *config.Config) error {
 	if !d.ephemeralMode && d.config.PassphraseFile != "" {
 		if err := d.selfUnlockFromPassphraseFile(); err != nil {
 			d.auditLogger.Log(audit.NewResponseEntry("", "self-unlock", "", audit.Auth{ClientIdentity: "daemon", ClientType: "system"}, false, 0).WithError(err.Error(), ""))
-			_ = d.db.Close()
-			d.db = nil
-			d.status = StatusStopped
+			// Flush the entry above, then close the database. UnlockDB may have
+			// closed it already, and LockDB copes with that.
+			if closeErr := d.auditLogger.Close(); closeErr != nil {
+				gaialog.Get().Error("failed to close audit logger", "error", closeErr)
+			}
+			d.LockDB()
+			d.setStatus(StatusStopped)
 			return err
 		}
 		selfUnlocked = true
@@ -161,7 +165,7 @@ func (d *Daemon) Start(cfg *config.Config) error {
 			}
 		}
 		d.LockDB()
-		d.status = StatusStopped
+		d.setStatus(StatusStopped)
 		return ErrStartInterrupted
 	default:
 	}
@@ -170,14 +174,16 @@ func (d *Daemon) Start(cfg *config.Config) error {
 	if err != nil {
 		// LockDB closes the database and zeroes the master key.
 		d.LockDB()
-		d.status = StatusStopped
+		d.setStatus(StatusStopped)
 		return fmt.Errorf("failed to listen: %w", err)
 	}
 
-	d.status = StatusRunning
 	// Ephemeral mode starts fully unlocked; safe/unsafe modes start locked unless a
 	// self-unlock from a passphrase file already succeeded above (D-11).
+	d.dbLock.Lock()
+	d.status = StatusRunning
 	d.isLocked = !d.ephemeralMode && !selfUnlocked
+	d.dbLock.Unlock()
 
 	gaialog.Get().Info("Gaia daemon started successfully", "address", d.config.Daemon.ListenAddr)
 
@@ -210,12 +216,12 @@ func (d *Daemon) Start(cfg *config.Config) error {
 		}
 
 	case err := <-errChan:
-		d.status = StatusStopped
+		d.setStatus(StatusStopped)
 		d.LockDB()
 		return err
 	}
 
-	d.status = StatusStopped
+	d.setStatus(StatusStopped)
 
 	// Close audit logger first to flush any pending entries
 	if d.auditLogger != nil {
@@ -236,9 +242,8 @@ func (d *Daemon) stopDaemon(_ context.Context) error {
 		return gaiaerrors.ErrDaemonNotRunning
 	}
 	d.server.GracefulStop()
-	_ = d.db.Close()
-	d.status = StatusStopped
-	d.isLocked = true
+	d.LockDB() // closes the database and wipes the master key
+	d.setStatus(StatusStopped)
 	log.Println("Gaia daemon stopped")
 	return nil
 }

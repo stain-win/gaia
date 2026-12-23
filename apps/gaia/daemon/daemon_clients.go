@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"time"
 
@@ -15,6 +16,47 @@ import (
 	"go.etcd.io/bbolt"
 )
 
+// reservedClientNames can never be given to an application client: "common" owns
+// the shared secrets, "gaia_client" is the default admin name, and "gaia" was an
+// identity that skipped policy checks up to v0.0.1.
+var reservedClientNames = []string{commonNamespace, "gaia", "gaia_client"}
+
+// isReservedClientName reports whether registering name would give an
+// application the certificate name of an administrator. The certificates
+// RegisterClient issues carry only a Common Name, and every name in
+// tls.admin_common_names is authorized for GaiaAdmin.
+func (d *Daemon) isReservedClientName(name string) bool {
+	if slices.Contains(reservedClientNames, name) {
+		return true
+	}
+	return d.config != nil && slices.Contains(d.config.TLS.AdminCommonNames, name)
+}
+
+// warnPrivilegedClients logs every registered client whose name is reserved for
+// administrators. Up to v0.0.1 such a name could be registered, and the client's
+// certificate then works as an admin certificate. It cannot be told apart from an
+// admin certificate issued before the admin marker, so it is reported rather than
+// refused. Callers hold dbLock.
+func (d *Daemon) warnPrivilegedClients() {
+	names := append(slices.Clone(d.adminCommonNames()), reservedClientNames...)
+	slices.Sort(names)
+	err := d.db.View(func(tx *bbolt.Tx) error {
+		for _, name := range slices.Compact(names) {
+			if name == commonNamespace {
+				continue
+			}
+			if _, _, err := d.findClientByName(tx, name); err == nil {
+				gaialog.Get().Warn("a registered client has a name reserved for administrators, and its certificate may work as an admin certificate; register the application under another name, then issue a new admin certificate with 'gaia certs create-client <name> --admin' and take this name out of tls.admin_common_names",
+					slog.String("client_name", name))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		gaialog.Get().Warn("could not check client names", slog.String("error", err.Error()))
+	}
+}
+
 // RegisterClient creates a new client, assigns it a UUID, and stores it in the database.
 func (d *Daemon) RegisterClient(clientName string) error {
 	d.dbLock.Lock()
@@ -24,8 +66,8 @@ func (d *Daemon) RegisterClient(clientName string) error {
 		return gaiaerrors.ErrDaemonLocked
 	}
 
-	if clientName == commonNamespace {
-		return fmt.Errorf("%w: 'common' is a reserved client name", gaiaerrors.ErrReservedName)
+	if d.isReservedClientName(clientName) {
+		return fmt.Errorf("%w: '%s' is a reserved client name", gaiaerrors.ErrReservedName, clientName)
 	}
 
 	err := d.db.Update(func(tx *bbolt.Tx) error {

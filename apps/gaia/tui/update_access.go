@@ -231,7 +231,9 @@ func (m *model) generateCerts(outPath, caName, serverName, clientName string) {
 		err = fmt.Errorf("generating CA failed: %w", err)
 	} else if err = certs.GenerateServerCertificate(&cfg, serverName); err != nil {
 		err = fmt.Errorf("generating server certificate failed: %w", err)
-	} else if err = certs.GenerateClientCertificate(&cfg, clientName); err != nil {
+	} else if err = certs.GenerateAdminClientCertificate(&cfg, clientName); err != nil {
+		// As in 'gaia certs generate', the certificate made with a new CA is the
+		// administrator's; applications get theirs from Register Client.
 		err = fmt.Errorf("generating client certificate failed: %w", err)
 	}
 

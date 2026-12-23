@@ -86,11 +86,8 @@ func startExpectSelfUnlocked(t *testing.T, d *Daemon, cfg *config.Config) {
 
 	waitForStatus(t, d, "unlocked", startErr)
 
-	if d.isLocked {
-		t.Error("expected d.isLocked == false after self-unlock")
-	}
-	if d.status != StatusRunning {
-		t.Errorf("expected status %q, got %q", StatusRunning, d.status)
+	if d.locked() {
+		t.Error("expected an unlocked daemon after self-unlock")
 	}
 
 	stopAndWait(t, d, startErr)

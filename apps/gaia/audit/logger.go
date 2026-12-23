@@ -153,12 +153,13 @@ func (l *Logger) Log(entry *Entry) {
 		return
 	}
 
+	// Held across the send: Close closes the channel under the write lock, and a
+	// send on a closed channel panics. The send never blocks, so neither does this.
 	l.mu.RLock()
+	defer l.mu.RUnlock()
 	if l.closed {
-		l.mu.RUnlock()
 		return
 	}
-	l.mu.RUnlock()
 
 	// Non-blocking send with drop if buffer is full
 	select {
@@ -204,10 +205,8 @@ func (l *Logger) Close() error {
 	l.closeOnce.Do(func() {
 		l.mu.Lock()
 		l.closed = true
+		close(l.entryChan) // tells the workers to stop
 		l.mu.Unlock()
-
-		// Close the channel to signal workers to stop
-		close(l.entryChan)
 
 		// Wait for workers to finish processing
 		l.wg.Wait()

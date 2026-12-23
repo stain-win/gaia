@@ -7,7 +7,7 @@ description: "GaiaClient is the read-only API that application clients use to fe
 
 GaiaClient is the read-only API that application clients use to fetch their secrets.
 
-A caller authenticates with the mTLS client certificate issued by the daemon when the client was registered. The daemon identifies the client by the certificate's Common Name, which is the registered client name. A connection without a client certificate is rejected with UNAUTHENTICATED. A revoked client is rejected before the handler runs with PERMISSION\_DENIED ("client has been revoked"). While the daemon is locked, every method returns FAILED\_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
+A caller authenticates with the mTLS client certificate issued by the daemon when the client was registered. The daemon identifies the client by the certificate's Common Name, which is the registered client name. A connection without a client certificate is rejected with UNAUTHENTICATED. A client that is not registered or that was revoked is rejected before the handler runs with PERMISSION\_DENIED ("client is not registered", "client has been revoked"). While the daemon is locked, every method returns FAILED\_PRECONDITION. This service cannot create, change or delete secrets, clients or policies.
 
 Package: `gaia`
 
@@ -18,7 +18,7 @@ Source: `proto/gaia-client.proto`
 | RPC | Request | Response | Description |
 | --- | --- | --- | --- |
 | `GetSecret` | `GetSecretRequest` | `Secret` | GetSecret returns the plaintext value of one secret. |
-| `ListSecrets` | `ClientListSecretsRequest` | `ListSecretsResponse` | ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values. |
+| `ListSecrets` | `ClientListSecretsRequest` | `ListSecretsResponse` | ListSecrets returns the secrets the caller's policy lets it list and read, grouped by namespace, with plaintext values. |
 
 ### GetSecret
 
@@ -26,7 +26,7 @@ GetSecret returns the plaintext value of one secret.
 
 Requires the daemon to be unlocked. The request names the secret by namespace and id. The daemon resolves the namespace to its owner in this order: the caller's own namespace of that name, then the reserved "common" namespace, then the legacy rule of a registered client whose name equals the namespace; when none of these matches, the namespace is read as the caller's own path. It then checks the caller's policy for read access on the path "\<owner\>/\<namespace\>/\<id\>". For example, the client "my-app" reading the secret "database\_url" in its namespace "production" is checked as "my-app/production/database\_url". A client created with the default policy can read "common/\*" and "\<client name\>/\*".
 
-Failures: FAILED\_PRECONDITION when the daemon is locked; PERMISSION\_DENIED when the policy does not allow the read, including for a namespace that has no owner; NOT\_FOUND when the caller is permitted to read the path but the secret does not exist; UNAUTHENTICATED when no usable client certificate is presented. An unregistered or inactive caller is still reported as INTERNAL with the message "internal server error".
+Failures: FAILED\_PRECONDITION when the daemon is locked; PERMISSION\_DENIED when the policy does not allow the read, including for a namespace that has no owner; NOT\_FOUND when the caller is permitted to read the path but the secret does not exist; UNAUTHENTICATED when no usable client certificate is presented.
 
 - Request: `GetSecretRequest`
 - Response: `Secret`
@@ -35,11 +35,13 @@ Failures: FAILED\_PRECONDITION when the daemon is locked; PERMISSION\_DENIED whe
 
 ### ListSecrets
 
-ListSecrets returns the caller's own secrets grouped by namespace, with plaintext values.
+ListSecrets returns the secrets the caller's policy lets it list and read, grouped by namespace, with plaintext values.
 
-Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When the request namespace is empty, the response holds every namespace of the caller plus the "common" secrets. When it is "common", the response holds just the "common" namespace. When it names any other namespace, only that namespace of the caller is returned. If a namespace exists for both the caller and "common", the caller's version is returned. An unknown namespace yields an empty response, not an error. This method does not evaluate policy rules and does not return an error for a caller that has no secrets of its own.
+Requires the daemon to be unlocked. The caller is identified from its mTLS certificate. When the request namespace is empty, the response holds every namespace of the caller plus the "common" secrets. When it is "common", the response holds just the "common" namespace. When it names any other namespace, only that namespace of the caller is returned. If a namespace exists for both the caller and "common", the caller's version is returned. An unknown namespace yields an empty response, not an error.
 
-Failures: FAILED\_PRECONDITION when the daemon is locked; UNAUTHENTICATED when no usable client certificate is presented.
+Each secret is checked against the caller's policy on the path "\<owner\>/\<namespace\>/\<id\>", which must grant both list and read. A secret the policy does not grant is left out of the response, without an error. An admin certificate that is not a registered client receives the "common" secrets.
+
+Failures: FAILED\_PRECONDITION when the daemon is locked; PERMISSION\_DENIED when the caller has no policy; UNAUTHENTICATED when no usable client certificate is presented.
 
 - Request: `ClientListSecretsRequest`
 - Response: `ListSecretsResponse`

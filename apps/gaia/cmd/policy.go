@@ -283,9 +283,7 @@ Example:
 
 		// Validate policy
 		if err := policy.ValidatePolicy(pol); err != nil {
-			fmt.Printf("❌ Policy validation failed:\n")
-			fmt.Printf("   %s\n", err)
-			return nil
+			return fmt.Errorf("policy validation failed: %w", err)
 		}
 
 		fmt.Printf("✔ Policy is valid\n")

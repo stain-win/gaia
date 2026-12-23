@@ -5,9 +5,9 @@ on:
     tags:
       - 'v*'
 
+# Each job asks for what it needs beyond this.
 permissions:
-  id-token: write
-  contents: write
+  contents: read
 
 jobs:
   release:
@@ -115,6 +115,10 @@ jobs:
     needs: [release, check-libs-changes]
     if: needs.check-libs-changes.outputs.libs_changed == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required for npm trusted publishing (OIDC identity token).
+      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -126,22 +130,30 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
+      # A tag name can hold shell syntax, so later steps read the version from the
+      # environment and only a plain version gets that far.
       - name: Extract version from tag
         id: get_version
         run: |
           VERSION=${GITHUB_REF#refs/tags/v}
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+          if ! printf '%s\n' "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::The tag does not name a version."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
       - name: Install dependencies
         working-directory: ./libs/js
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Update package version
         working-directory: ./libs/js
+        env:
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
-          npm version ${{ steps.get_version.outputs.VERSION }} --no-git-tag-version --allow-same-version
-          echo "Updated package.json to version ${{ steps.get_version.outputs.VERSION }}"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          echo "Updated package.json to version $VERSION"
 
       - name: Build package
         working-directory: ./libs/js
@@ -149,8 +161,9 @@ jobs:
 
       - name: Determine npm dist-tag
         id: npm_tag
+        env:
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
-          VERSION="${{ steps.get_version.outputs.VERSION }}"
           if [[ "$VERSION" == *-* ]]; then
             echo "tag=next" >> $GITHUB_OUTPUT
           else
@@ -170,11 +183,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # A tag name can hold shell syntax, so later steps read the version from the
+      # environment and only a plain version gets that far.
       - name: Extract version from tag
         id: get_version
         run: |
           VERSION=${GITHUB_REF#refs/tags/v}
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+          if ! printf '%s\n' "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::The tag does not name a version."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
       - name: Install protoc
@@ -241,9 +260,11 @@ jobs:
 
       - name: Update Cargo.toml version
         working-directory: ./libs/rust
+        env:
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
-          sed -i 's/^version = ".*"/version = "${{ steps.get_version.outputs.VERSION }}"/' Cargo.toml
-          echo "Updated Cargo.toml to version ${{ steps.get_version.outputs.VERSION }}"
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
+          echo "Updated Cargo.toml to version $VERSION"
           grep "^version" Cargo.toml
 
       - name: Build package
@@ -256,6 +277,8 @@ jobs:
 
       - name: Commit release artifacts locally
         working-directory: ./libs/rust
+        env:
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
           # The version bump, proto sync, and Cargo.lock update above are
           # deliberate, expected changes for this release. `cargo publish`
@@ -268,12 +291,12 @@ jobs:
           if git diff --cached --quiet; then
             echo "No release artifacts changed, nothing to commit"
           else
-            git commit -m "chore(release): sync generated artifacts for v${{ steps.get_version.outputs.VERSION }}"
+            git commit -m "chore(release): sync generated artifacts for v$VERSION"
           fi
 
       - name: Publish to crates.io
         working-directory: ./libs/rust
-        run: cargo publish --token ${{ secrets.CARGO_TOKEN }}
+        run: cargo publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_TOKEN }}
 

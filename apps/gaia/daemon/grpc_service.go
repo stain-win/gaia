@@ -106,7 +106,7 @@ func getClientIdentity(ctx context.Context) (string, error) {
 // so no per-client policy check is needed here. Policy enforcement is handled by
 // the gaiaClientServer for application clients.
 func (s *gaiaAdminServer) AddSecret(_ context.Context, req *pb.AddSecretRequest) (*pb.AddSecretResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -130,7 +130,7 @@ func (s *gaiaAdminServer) AddSecret(_ context.Context, req *pb.AddSecretRequest)
 // DeleteSecret handles the gRPC request to delete a secret.
 // The admin service is fully trusted — no per-client policy check needed.
 func (s *gaiaAdminServer) DeleteSecret(_ context.Context, req *pb.DeleteSecretRequest) (*pb.DeleteSecretResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -170,8 +170,10 @@ func (s *gaiaClientServer) GetSecret(ctx context.Context, req *pb.GetSecretReque
 	return &pb.Secret{Id: req.Id, Value: value}, nil
 }
 
+// ListSecrets handles the ListSecrets RPC call of application clients. The
+// daemon checks the client's policy for every secret it returns.
 func (s *gaiaClientServer) ListSecrets(ctx context.Context, req *pb.ClientListSecretsRequest) (*pb.ListSecretsResponse, error) {
-	if s.daemon.isLocked {
+	if s.daemon.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -180,56 +182,24 @@ func (s *gaiaClientServer) ListSecrets(ctx context.Context, req *pb.ClientListSe
 		return nil, mapErrorToGRPCStatus(err)
 	}
 
-	// Initialize merged data map
-	allData := make(map[string]map[string]string)
-
-	// Always fetch the authenticated client's own secrets first
-	clientData, err := s.daemon.ListSecrets(clientName)
-	if err != nil && !errors.Is(err, gaiaerrors.ErrClientNotFound) {
+	secrets, err := s.daemon.ListClientSecrets(clientName, req.Namespace)
+	if errors.Is(err, gaiaerrors.ErrClientNotFound) && s.daemon.isAdminPeer(ctx) {
+		// 'gaia exec' with the admin certificate: an admin owns no secrets, so
+		// the listing is the common ones.
+		secrets, err = s.daemon.listCommonSecrets(req.Namespace)
+	}
+	if err != nil {
 		return nil, mapErrorToGRPCStatus(err)
 	}
-	// Copy client's secrets into allData
-	for ns, secrets := range clientData {
-		allData[ns] = secrets
-	}
 
-	// Always fetch common secrets (available to all clients) unless filtering for a specific non-common namespace
-	if req.Namespace == "" || req.Namespace == "common" {
-		commonData, err := s.daemon.ListSecrets("common")
-		if err == nil { // ignore errors for common to avoid blocking client secrets
-			for ns, secrets := range commonData {
-				if _, exists := allData[ns]; !exists {
-					// Common namespace doesn't conflict, add it
-					allData[ns] = secrets
-				}
-				// If namespace exists in both client and common, client's version takes precedence (already in allData)
-			}
-		}
-	}
-
-	var namespaces []*pb.Namespace
-	// Apply namespace filtering if requested
-	if req.Namespace != "" {
-		secretsMap, ok := allData[req.Namespace]
-		if !ok {
-			return &pb.ListSecretsResponse{Namespaces: []*pb.Namespace{}}, nil
-		}
-		ns := &pb.Namespace{Name: req.Namespace}
-		for key, value := range secretsMap {
-			ns.Secrets = append(ns.Secrets, &pb.Secret{Id: key, Value: value})
+	namespaces := []*pb.Namespace{}
+	for name, values := range secrets {
+		ns := &pb.Namespace{Name: name}
+		for id, value := range values {
+			ns.Secrets = append(ns.Secrets, &pb.Secret{Id: id, Value: value})
 		}
 		namespaces = append(namespaces, ns)
-	} else {
-		// No filter: return all namespaces (client's + common)
-		for nsName, secretsMap := range allData {
-			ns := &pb.Namespace{Name: nsName}
-			for key, value := range secretsMap {
-				ns.Secrets = append(ns.Secrets, &pb.Secret{Id: key, Value: value})
-			}
-			namespaces = append(namespaces, ns)
-		}
 	}
-
 	return &pb.ListSecretsResponse{Namespaces: namespaces}, nil
 }
 
@@ -262,7 +232,7 @@ func (s *gaiaAdminServer) Unlock(_ context.Context, req *pb.UnlockRequest) (*pb.
 // RotatePassword handles the RotatePassword RPC call.
 // Re-encrypts all secrets with a new key derived from the new passphrase.
 func (s *gaiaAdminServer) RotatePassword(_ context.Context, req *pb.RotatePasswordRequest) (*pb.RotatePasswordResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -304,7 +274,7 @@ func encodeCACertificatePEM(cert *x509.Certificate) (string, error) {
 }
 
 func (s *gaiaAdminServer) RegisterClient(_ context.Context, req *pb.RegisterClientRequest) (*pb.RegisterClientResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -312,7 +282,16 @@ func (s *gaiaAdminServer) RegisterClient(_ context.Context, req *pb.RegisterClie
 		return nil, mapErrorToGRPCStatus(err)
 	}
 
-	certPEM, keyPEM, err := certs.GenerateClientCertificateData(req.ClientName, s.d.caCert, s.d.caKey, s.d.config.TLS.CertExpiryDays)
+	if s.d.isReservedClientName(req.ClientName) {
+		return nil, mapErrorToGRPCStatus(fmt.Errorf("%w: '%s' is a reserved client name", gaiaerrors.ErrReservedName, req.ClientName))
+	}
+
+	caCert, caKey := s.d.caCredentials()
+	if caCert == nil || caKey == nil {
+		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
+	}
+
+	certPEM, keyPEM, err := certs.GenerateClientCertificateData(req.ClientName, caCert, caKey, s.d.config.TLS.CertExpiryDays)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to generate client certificate: %v", err)
 	}
@@ -321,7 +300,7 @@ func (s *gaiaAdminServer) RegisterClient(_ context.Context, req *pb.RegisterClie
 		return nil, mapErrorToGRPCStatus(err)
 	}
 
-	caPEM, err := encodeCACertificatePEM(s.d.caCert)
+	caPEM, err := encodeCACertificatePEM(caCert)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to encode CA certificate: %v", err)
 	}
@@ -334,7 +313,7 @@ func (s *gaiaAdminServer) RegisterClient(_ context.Context, req *pb.RegisterClie
 }
 
 func (s *gaiaAdminServer) ListClients(_ context.Context, _ *pb.ListClientsRequest) (*pb.ListClientsResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -356,7 +335,7 @@ func (s *gaiaAdminServer) ListClients(_ context.Context, _ *pb.ListClientsReques
 
 // RevokeClient handles the gRPC request to revoke a client.
 func (s *gaiaAdminServer) RevokeClient(_ context.Context, req *pb.RevokeClientRequest) (*pb.RevokeClientResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -372,7 +351,7 @@ func (s *gaiaAdminServer) RevokeClient(_ context.Context, req *pb.RevokeClientRe
 }
 
 func (s *gaiaAdminServer) ListNamespaces(_ context.Context, req *pb.ListNamespacesRequest) (*pb.ListNamespacesResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -432,7 +411,7 @@ func validateImportNames(items []*pb.ImportSecretItem) error {
 
 // ImportSecrets handles the client-streaming RPC for bulk secret import.
 func (s *gaiaAdminServer) ImportSecrets(stream pb.GaiaAdmin_ImportSecretsServer) error {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -481,7 +460,7 @@ func (s *gaiaAdminServer) ImportSecrets(stream pb.GaiaAdmin_ImportSecretsServer)
 }
 
 func (s *gaiaAdminServer) ListSecrets(_ context.Context, req *pb.ListSecretsRequest) (*pb.ListSecretsResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -509,11 +488,14 @@ func (s *gaiaAdminServer) ListSecrets(_ context.Context, req *pb.ListSecretsRequ
 // Policy management handlers
 
 func (s *gaiaAdminServer) ListPolicies(_ context.Context, _ *pb.ListPoliciesRequest) (*pb.ListPoliciesResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
-	policies, err := s.d.policyStore.ListPolicies()
+	policies, err := s.d.listPolicies()
+	if errors.Is(err, gaiaerrors.ErrDaemonLocked) {
+		return nil, mapErrorToGRPCStatus(err)
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to list policies: %v", err)
 	}
@@ -527,7 +509,7 @@ func (s *gaiaAdminServer) ListPolicies(_ context.Context, _ *pb.ListPoliciesRequ
 }
 
 func (s *gaiaAdminServer) GetPolicy(_ context.Context, req *pb.GetPolicyRequest) (*pb.GetPolicyResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -535,7 +517,10 @@ func (s *gaiaAdminServer) GetPolicy(_ context.Context, req *pb.GetPolicyRequest)
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
 
-	pol, err := s.d.policyStore.GetPolicy(req.ClientName)
+	pol, err := s.d.getPolicy(req.ClientName)
+	if errors.Is(err, gaiaerrors.ErrDaemonLocked) {
+		return nil, mapErrorToGRPCStatus(err)
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "policy not found for client '%s': %v", req.ClientName, err)
 	}
@@ -544,7 +529,7 @@ func (s *gaiaAdminServer) GetPolicy(_ context.Context, req *pb.GetPolicyRequest)
 }
 
 func (s *gaiaAdminServer) SetPolicy(_ context.Context, req *pb.SetPolicyRequest) (*pb.SetPolicyResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -561,7 +546,7 @@ func (s *gaiaAdminServer) SetPolicy(_ context.Context, req *pb.SetPolicyRequest)
 	}
 
 	// Set policy
-	if err := s.d.policyStore.SetPolicy(pol); err != nil {
+	if err := s.d.setPolicy(pol); err != nil {
 		return &pb.SetPolicyResponse{Success: false, Message: fmt.Sprintf("failed to set policy: %v", err)}, nil
 	}
 
@@ -569,7 +554,7 @@ func (s *gaiaAdminServer) SetPolicy(_ context.Context, req *pb.SetPolicyRequest)
 }
 
 func (s *gaiaAdminServer) DeletePolicy(_ context.Context, req *pb.DeletePolicyRequest) (*pb.DeletePolicyResponse, error) {
-	if s.d.isLocked {
+	if s.d.locked() {
 		return nil, status.Error(codes.FailedPrecondition, gaiaerrors.ErrDaemonLocked.Error())
 	}
 
@@ -577,7 +562,7 @@ func (s *gaiaAdminServer) DeletePolicy(_ context.Context, req *pb.DeletePolicyRe
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
 
-	if err := s.d.policyStore.DeletePolicy(req.ClientName); err != nil {
+	if err := s.d.deletePolicy(req.ClientName); err != nil {
 		return &pb.DeletePolicyResponse{Success: false, Message: fmt.Sprintf("failed to delete policy: %v", err)}, nil
 	}
 

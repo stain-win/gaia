@@ -33,13 +33,37 @@
     state: present
   when: ansible_os_family == 'RedHat'
 
+# The job runs as the service user. The log and backup directories belong to that
+# user, so a job running as root would follow any symlink planted in them and
+# overwrite the file it points to.
+- name: Remove the backup job that earlier versions of this role ran as root
+  ansible.builtin.cron:
+    name: "Gaia daily backup"
+    user: root
+    state: absent
+
+- name: Check for a backup log from an earlier version of this role
+  ansible.builtin.stat:
+    path: "{{ gaia_log_dir }}/backup.log"
+    follow: false
+  register: gaia_backup_log
+
+- name: Let the service user append to the existing backup log
+  ansible.builtin.file:
+    path: "{{ gaia_log_dir }}/backup.log"
+    owner: "{{ gaia_user }}"
+    group: "{{ gaia_group }}"
+    mode: "0640"
+    follow: false
+  when: gaia_backup_log.stat.exists and gaia_backup_log.stat.isreg
+
 - name: Create cron job for daily backups
   ansible.builtin.cron:
     name: "Gaia daily backup"
     minute: "0"
     hour: "2"
     job: "/usr/local/bin/gaia-backup.sh >> {{ gaia_log_dir }}/backup.log 2>&1"
-    user: root
+    user: "{{ gaia_user }}"
     state: present
 
 - name: Display backup configuration

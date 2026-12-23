@@ -64,6 +64,11 @@ func (d *Daemon) GetSecret(clientName, namespace, id string) (string, error) {
 		return "", fmt.Errorf("database not open")
 	}
 
+	// Read the policy before the transaction below opens. bbolt can deadlock when
+	// one goroutine nests read transactions while another grows the database, as
+	// an audit write can.
+	clientPolicy := d.clientPolicy(clientName)
+
 	var decryptedValue string
 	err := d.db.View(func(tx *bbolt.Tx) error {
 		// Verify client exists and is active
@@ -86,8 +91,8 @@ func (d *Daemon) GetSecret(clientName, namespace, id string) (string, error) {
 		// Check policy-based authorization before any key is read.
 		// Build path: owner/namespace/key
 		path := fmt.Sprintf("%s/%s/%s", ownerClientName, namespace, id)
-		if err := d.policyStore.CheckPermission(clientName, path, policy.CapabilityRead); err != nil {
-			return fmt.Errorf("%w: %w", gaiaerrors.ErrPermissionDenied, err)
+		if !clientPolicy.Allows(path, policy.CapabilityRead) {
+			return fmt.Errorf("%w: client %s cannot read %s", gaiaerrors.ErrPermissionDenied, clientName, path)
 		}
 
 		// Retrieve and decrypt the secret
@@ -136,11 +141,8 @@ func (d *Daemon) GetSecret(clientName, namespace, id string) (string, error) {
 // skips the check. It returns empty strings only when the common client is
 // missing from the database.
 func (d *Daemon) resolveSecretOwner(tx *bbolt.Tx, caller *Client, namespace string) (ownerID, ownerName string) {
-	if b := tx.Bucket([]byte(secretsBucket)); b != nil {
-		prefix := []byte(caller.ID + "\x00" + namespace + "\x00")
-		if k, _ := b.Cursor().Seek(prefix); k != nil && bytes.HasPrefix(k, prefix) {
-			return caller.ID, caller.Name
-		}
+	if ownsNamespace(tx, caller.ID, namespace) {
+		return caller.ID, caller.Name
 	}
 
 	if namespace == commonNamespace {
@@ -183,50 +185,177 @@ func (d *Daemon) DeleteSecret(clientName, namespace, id string) error {
 	})
 }
 
-// ListSecrets retrieves all namespaces and their secrets for a given client.
+// clientPolicy returns the stored policy of a client, or nil, which grants
+// nothing. Callers hold dbLock.
+func (d *Daemon) clientPolicy(clientName string) *policy.Policy {
+	clientPolicy, err := d.policyStore.GetPolicy(clientName)
+	if err != nil {
+		return nil
+	}
+	return clientPolicy
+}
+
+// ListSecrets retrieves all namespaces and their secrets for a given client. It
+// checks no policy: it serves GaiaAdmin.
 func (d *Daemon) ListSecrets(clientName string) (map[string]map[string]string, error) {
 	d.dbLock.RLock()
 	defer d.dbLock.RUnlock()
 
-	if d.isLocked {
+	if d.isLocked || d.db == nil {
 		return nil, gaiaerrors.ErrDaemonLocked
 	}
 
-	allSecrets := make(map[string]map[string]string)
+	var secrets map[string]map[string]string
+	err := d.db.View(func(tx *bbolt.Tx) error {
+		var err error
+		secrets, err = d.secretsOf(tx, clientName, nil)
+		return err
+	})
+	return secrets, err
+}
+
+// ListClientSecrets returns what clientName may list through GaiaClient: its own
+// secrets plus the common ones, or one namespace of those when namespace is set.
+// The response carries values, so the client's policy must grant both list and
+// read on "<owner>/<namespace>/<id>"; a secret it does not grant is left out and
+// counted in the daemon's log. A client without a policy gets an error. A policy
+// that only grants read does not: the Go client library lists once to test its
+// connection, and must go on working for a client that only calls GetSecret.
+//
+// A namespace the client owns hides the common namespace of the same name, as in
+// resolveSecretOwner, whether or not the policy grants it.
+func (d *Daemon) ListClientSecrets(clientName, namespace string) (map[string]map[string]string, error) {
+	d.dbLock.RLock()
+	defer d.dbLock.RUnlock()
+
+	if d.isLocked || d.db == nil {
+		return nil, gaiaerrors.ErrDaemonLocked
+	}
+
+	clientPolicy := d.clientPolicy(clientName) // before the transaction, as in GetSecret
+
+	withheld := 0
+	allowed := func(owner string) func(ns, id string) bool {
+		return func(ns, id string) bool {
+			if namespace != "" && ns != namespace {
+				return false
+			}
+			path := owner + "/" + ns + "/" + id
+			if clientPolicy.Allows(path, policy.CapabilityList) && clientPolicy.Allows(path, policy.CapabilityRead) {
+				return true
+			}
+			withheld++
+			return false
+		}
+	}
+
+	var secrets map[string]map[string]string
 	err := d.db.View(func(tx *bbolt.Tx) error {
 		client, _, err := d.findClientByName(tx, clientName)
 		if err != nil {
 			return err
 		}
+		if client.Status != ClientStatusActive {
+			return fmt.Errorf("%w: client %s is not active", gaiaerrors.ErrPermissionDenied, clientName)
+		}
+		if clientPolicy == nil {
+			return fmt.Errorf("%w: client %s has no policy", gaiaerrors.ErrPermissionDenied, clientName)
+		}
 
-		prefix := []byte(client.ID + "\x00")
-		c := tx.Bucket([]byte(secretsBucket)).Cursor()
-
-		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
-			// Use bytes.SplitN instead of converting to string for better performance
-			parts := bytes.SplitN(k, nullByte, 3)
-			if len(parts) != 3 {
-				continue
+		if secrets, err = d.secretsOf(tx, clientName, allowed(clientName)); err != nil {
+			return err
+		}
+		if namespace != "" && namespace != commonNamespace {
+			return nil
+		}
+		common, err := d.secretsOf(tx, commonNamespace, allowed(commonNamespace))
+		if err != nil {
+			return err
+		}
+		for ns, values := range common {
+			if !ownsNamespace(tx, client.ID, ns) {
+				secrets[ns] = values
 			}
-
-			namespace := string(parts[1])
-			secretKey := string(parts[2])
-
-			decryptedValue, err := encrypt.Decrypt(d.key, string(v))
-			if err != nil {
-				gaialog.Get().Warn("failed to decrypt secret, skipping", "key", string(k), "error", err)
-				continue
-			}
-
-			if _, ok := allSecrets[namespace]; !ok {
-				allSecrets[namespace] = make(map[string]string)
-			}
-			allSecrets[namespace][secretKey] = string(decryptedValue)
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
 
-	return allSecrets, err
+	if withheld > 0 {
+		gaialog.Get().Warn("secrets left out of a listing: the client's policy does not grant list and read on them",
+			slog.String("client_name", clientName),
+			slog.Int("count", withheld))
+	}
+	return secrets, nil
+}
+
+// listCommonSecrets returns the common secrets for a GaiaClient listing with an
+// admin certificate, which has no policy of its own.
+func (d *Daemon) listCommonSecrets(namespace string) (map[string]map[string]string, error) {
+	if namespace != "" && namespace != commonNamespace {
+		return nil, nil
+	}
+	secrets, err := d.ListSecrets(commonNamespace)
+	if err != nil || namespace == "" {
+		return secrets, err
+	}
+	only := map[string]map[string]string{}
+	if values, ok := secrets[commonNamespace]; ok {
+		only[commonNamespace] = values
+	}
+	return only, nil
+}
+
+// ownsNamespace reports whether the client holds any secret in namespace.
+func ownsNamespace(tx *bbolt.Tx, clientID, namespace string) bool {
+	b := tx.Bucket([]byte(secretsBucket))
+	if b == nil {
+		return false
+	}
+	prefix := constructDBKey(clientID, namespace, "")
+	k, _ := b.Cursor().Seek(prefix)
+	return k != nil && bytes.HasPrefix(k, prefix)
+}
+
+// secretsOf decrypts the secrets one client owns, by namespace and id. When
+// allowed is set, a secret it refuses is skipped without being decrypted.
+func (d *Daemon) secretsOf(tx *bbolt.Tx, clientName string, allowed func(namespace, id string) bool) (map[string]map[string]string, error) {
+	allSecrets := make(map[string]map[string]string)
+	client, _, err := d.findClientByName(tx, clientName)
+	if err != nil {
+		return nil, err
+	}
+
+	prefix := []byte(client.ID + "\x00")
+	c := tx.Bucket([]byte(secretsBucket)).Cursor()
+
+	for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
+		// Use bytes.SplitN instead of converting to string for better performance
+		parts := bytes.SplitN(k, nullByte, 3)
+		if len(parts) != 3 {
+			continue
+		}
+
+		namespace := string(parts[1])
+		secretKey := string(parts[2])
+		if allowed != nil && !allowed(namespace, secretKey) {
+			continue
+		}
+
+		decryptedValue, err := encrypt.Decrypt(d.key, string(v))
+		if err != nil {
+			gaialog.Get().Warn("failed to decrypt secret, skipping", "key", string(k), "error", err)
+			continue
+		}
+
+		if _, ok := allSecrets[namespace]; !ok {
+			allSecrets[namespace] = make(map[string]string)
+		}
+		allSecrets[namespace][secretKey] = string(decryptedValue)
+	}
+	return allSecrets, nil
 }
 
 // ListSecretsStream streams all secrets for a given client to the client.

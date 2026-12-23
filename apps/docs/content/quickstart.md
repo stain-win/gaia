@@ -203,7 +203,7 @@ database_url has 41 characters
 
 ## What this proved
 
-The last step proves that the client authenticated with its own certificate over mTLS and received its secrets from a locked-by-default daemon. `gaia exec` lists the client's secrets, and listing does not evaluate policy rules. Policy is evaluated when a client fetches a single secret, which is what the client libraries do. The `policy.access` line from `gaia doctor --client my-app` in step 10 is the check that the policy allows it.
+The last step proves that the client authenticated with its own certificate over mTLS and received its secrets from a locked-by-default daemon. `gaia exec` lists the client's secrets, and the daemon returns only the ones its policy grants `list` and `read` on. The same policy is checked when a client fetches a single secret.
 
 ## Stop the daemon
 

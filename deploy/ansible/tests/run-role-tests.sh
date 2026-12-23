@@ -23,7 +23,8 @@
 #   "false" from -e must switch a feature off in the template as in the guard.
 # Case I1: a second render with fresh facts and unchanged variables changes
 #   nothing (WR-11: no run-time timestamp in a template).
-# Case C1: the config template task sets diff: false (tests/task-attrs.yml).
+# Case C1: the config template task sets diff: false, and the backup job does not run
+#   as root (tests/task-attrs.yml).
 # Cases V1-V2: the installed-version check (roles/gaia/tasks/installed_version.yml):
 #   V1 installs when the versions differ, also when one is the start of the other
 #   (0.0.1 and 0.0.1-rc.17), and when there is no usable binary; V2 leaves an
@@ -761,7 +762,7 @@ new_dir c1
 printf 'c1_unused: true\n' >"$DIR/vars.yml"
 run_playbook "$here/task-attrs.yml" "$DIR/vars.yml"
 if [ "$RC" -ne 0 ]; then
-  c1_reason=$(grep -m1 -oE 'task "[^"]*" (must set diff: false|was not found exactly once)[^"]*' <<<"$OUT" || true)
+  c1_reason=$(grep -m1 -oE 'task "[^"]*" (must set diff: false|must run as the service user|was not found exactly once)[^"]*' <<<"$OUT" || true)
   fail C1 "${c1_reason:-the task-attrs play failed (exit $RC)}"
 else
   pass C1
