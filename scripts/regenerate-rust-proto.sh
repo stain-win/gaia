@@ -18,18 +18,19 @@ echo "✓ Proto file copied"
 # Regenerate proto code
 echo "⚙️  Regenerating proto code..."
 cd libs/rust
-REGENERATE_PROTO=1 cargo build --features regenerate-proto
+# Cargo's target/ layout is not a stable interface (it changed in 1.100), so
+# ask cargo where the build script wrote its output. Requires jq.
+BUILD_JSON=$(mktemp)
+trap 'rm -f "$BUILD_JSON"' EXIT
+REGENERATE_PROTO=1 cargo build --features regenerate-proto \
+    --message-format=json-render-diagnostics > "$BUILD_JSON"
 
 # Find and copy generated proto
 echo "📝 Copying generated code to src/proto.rs..."
-PROTO_FILE=$(find target/debug/build/gaia-client-*/out/gaia.rs -type f -newer ../../../proto/gaia-client.proto 2>/dev/null | head -1)
+OUT_DIR=$(jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("gaia-client"))) | .out_dir' "$BUILD_JSON")
+PROTO_FILE="$OUT_DIR/gaia.rs"
 
-if [ -z "$PROTO_FILE" ]; then
-    # Fallback: get the most recent one
-    PROTO_FILE=$(find target/debug/build/gaia-client-*/out/gaia.rs -type f | head -1)
-fi
-
-if [ -n "$PROTO_FILE" ]; then
+if [ -f "$PROTO_FILE" ]; then
     cp "$PROTO_FILE" src/proto.rs
     echo "✓ Generated proto copied from: $PROTO_FILE"
 else

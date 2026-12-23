@@ -371,17 +371,12 @@ If you need to regenerate the protobuf code (e.g., after updating the proto file
    # Or download from: https://github.com/protocolbuffers/protobuf/releases
    ```
 
-2. Regenerate the proto code:
+2. Regenerate the proto code and copy it to `src/proto.rs` (requires `jq`). From the repository root:
    ```bash
-   REGENERATE_PROTO=1 cargo build --features regenerate-proto
+   ./scripts/regenerate-rust-proto.sh
    ```
 
-3. Copy the generated code to source:
-   ```bash
-   cp target/debug/build/gaia-client-*/out/gaia.rs src/proto.rs
-   ```
-
-4. Commit the updated `src/proto.rs` file
+3. Commit the updated `src/proto.rs` file
 
 **Note**: The proto files are kept in sync with the main Gaia repository at `../../proto/gaia-client.proto` during development, and copied to `proto/` when publishing.
 
