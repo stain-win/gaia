@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ansible-playbook -i inventories/production/hosts.yml update.yml
-#   ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars "gaia_version=vX.Y.Z"
+#   ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars "gaia_version=X.Y.Z"
 
 - name: Update Gaia Secrets Management Daemon
   hosts: gaia_servers
