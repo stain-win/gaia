@@ -169,7 +169,7 @@ func runDev(_ *cobra.Command, _ []string) error {
 		if err := seedSecrets(gaiaDaemon, devSeedFile); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: seed failed: %v\n", err)
 		} else {
-			fmt.Println("Secrets seeded.")
+			fmt.Println("Secrets seeded from " + devSeedFile + ".")
 		}
 	}
 
@@ -224,6 +224,11 @@ func seedSecrets(d *daemon.Daemon, seedPath string) error {
 	if err := yaml.Unmarshal(data, &sc); err != nil {
 		return fmt.Errorf("failed to parse seed file: %w", err)
 	}
+	// An unknown shape (for example the nested JSON that 'secrets import' reads)
+	// parses to an empty list: say so instead of reporting a seeded database.
+	if len(sc.Secrets) == 0 {
+		return fmt.Errorf("%s has no entries under 'secrets:'; each entry needs namespace, key and value (client is optional)", seedPath)
+	}
 
 	for _, s := range sc.Secrets {
 		client := s.Client
@@ -260,7 +265,7 @@ func printDevConnectionInfo(cfg *config.Config) {
 	fmt.Printf("  CA cert:   %s/%s\n", cfg.TLS.CertsDirectory, cfg.TLS.CACert)
 	fmt.Println()
 	fmt.Println("  Example client connection:")
-	fmt.Printf("    gaia --config %s/gaia-config.yaml secrets list\n", cfg.UnsafeDir)
+	fmt.Printf("    gaia --config %s/gaia-config.yaml secrets export\n", cfg.UnsafeDir)
 	fmt.Println()
 	fmt.Println("  Press Ctrl+C to stop.")
 	fmt.Println()

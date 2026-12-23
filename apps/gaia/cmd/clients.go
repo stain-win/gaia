@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/stain-win/gaia/apps/gaia/certs"
+	"github.com/stain-win/gaia/apps/gaia/internal/validation"
 	"github.com/stain-win/gaia/apps/gaia/policy"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
 )
@@ -60,7 +61,41 @@ type bundleConflictError struct {
 }
 
 func (e *bundleConflictError) Error() string {
-	return fmt.Sprintf("%s already exists; use --force to overwrite", e.Path)
+	return fmt.Sprintf("%s already exists; choose another directory with --output-dir, or use --force to overwrite", e.Path)
+}
+
+// checkBundleConflict reports the first of the three bundle files that already
+// exists in dir, in the fixed order ca.crt, <name>.crt, <name>.key. It writes
+// nothing, and a directory that does not exist yet has no conflict.
+func checkBundleConflict(dir, clientName string) error {
+	for _, name := range []string{"ca.crt", clientName + ".crt", clientName + ".key"} {
+		p := filepath.Join(dir, name)
+		if _, statErr := os.Stat(p); statErr == nil {
+			return &bundleConflictError{Path: p}
+		} else if !os.IsNotExist(statErr) {
+			return fmt.Errorf("failed to check existing bundle file %q: %w", p, statErr)
+		}
+	}
+	return nil
+}
+
+// preflightClientBundle runs the checks of a registration that need no daemon.
+// It must run before the RegisterClient RPC: the daemon returns the private key
+// once and refuses a second registration of the same name, so a bundle refused
+// after the RPC leaves a registered client whose key nobody has.
+func preflightClientBundle(dir, clientName string, force bool) error {
+	// The name becomes a file name, so check it before looking for the files.
+	if err := validation.ValidateName(clientName); err != nil {
+		return fmt.Errorf("invalid client name: %w", err)
+	}
+	if force {
+		return nil
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("failed to resolve absolute path for %q: %w", dir, err)
+	}
+	return checkBundleConflict(absDir, clientName)
 }
 
 // writeClientBundle writes the three-file mTLS credential bundle (ca.crt,
@@ -88,14 +123,9 @@ func writeClientBundle(dir, clientName string, caPEM, certPEM, keyPEM []byte, fo
 	keyPath := filepath.Join(absDir, clientName+".key")
 
 	if !force {
-		// Conflict check runs before any write, in the fixed order ca.crt,
-		// <name>.crt, <name>.key, so a refusal is atomic (D-03).
-		for _, p := range []string{caPath, certPath, keyPath} {
-			if _, statErr := os.Stat(p); statErr == nil {
-				return bundlePaths{}, &bundleConflictError{Path: p}
-			} else if !os.IsNotExist(statErr) {
-				return bundlePaths{}, fmt.Errorf("failed to check existing bundle file %q: %w", p, statErr)
-			}
+		// Conflict check runs before any write, so a refusal is atomic (D-03).
+		if err := checkBundleConflict(absDir, clientName); err != nil {
+			return bundlePaths{}, err
 		}
 	}
 
@@ -220,7 +250,7 @@ func printRegisterSummary(clientName string, paths bundlePaths, policyRequested,
 	case policyRequested && policyApplied:
 		fmt.Println("\nPolicy applied.")
 	case !policyRequested:
-		fmt.Printf("\nThis client has no policy yet. Grant access with:\n  gaia policy set %s <policy-file>\n", clientName)
+		fmt.Printf("\nThe default policy applies: this client can read and list its own secrets and the common ones. Change it with:\n  gaia policy set %s <policy-file>\n", clientName)
 	}
 	// The policyRequested && !policyApplied case is reported by the caller as
 	// a distinct non-zero exit, after this summary is printed (D-07).
@@ -256,14 +286,15 @@ be located separately — it comes from the daemon's RegisterClient response,
 so this command works even when the CLI runs on a different host from the
 daemon.
 
-Re-running register against a directory that already holds any of the three
-bundle files refuses, naming the conflicting file, and writes nothing; pass
---force to overwrite. This protects a running service's certificate from
-being silently invalidated by a retrying caller.
+Running register against a directory that already holds any of the three
+bundle files refuses, naming the conflicting file, and neither registers the
+client nor writes anything. Give each client its own directory with
+--output-dir, or pass --force to overwrite. This protects a running service's
+certificate from being silently replaced. A name can be registered once.
 
-Registration confers no access on its own. Pass --policy <file> to apply a
-policy in the same call; without it the client has no policy until one is
-set separately with 'gaia policy set'.
+A new client gets the default policy: it can read and list its own secrets and
+the common ones. Pass --policy <file> to replace that policy in the same call,
+or change it later with 'gaia policy set'.
 
 Use this when: the normal path for granting an application access — it
 creates the client record AND writes the three-file bundle in one call. It
@@ -275,6 +306,11 @@ creating a client record.`,
 	Args: cobra.ExactArgs(1), // Enforce that the client name is provided as an argument.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
+
+		if err := preflightClientBundle(clientOutputDir, name, clientForce); err != nil {
+			return fmt.Errorf("nothing was registered: %w", err)
+		}
+
 		printRegisterProgress(cmd.ErrOrStderr(), name)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -296,7 +332,7 @@ creating a client record.`,
 
 		paths, err := writeClientBundle(clientOutputDir, name, []byte(res.CaCertificate), []byte(res.Certificate), []byte(res.PrivateKey), clientForce)
 		if err != nil {
-			return fmt.Errorf("failed to write client bundle: %w", err)
+			return fmt.Errorf("client %q is registered, but its bundle was not written: %w (issue a new certificate for it with 'gaia certs create-client %s' on the daemon's host)", name, err, name)
 		}
 
 		var policyErr error
@@ -321,7 +357,7 @@ creating a client record.`,
 		}
 
 		if policyRequested && !policyApplied {
-			return fmt.Errorf("client bundle was written but policy was NOT applied: %w (retry with 'gaia policy set %s %s', or re-run register with --force)", policyErr, name, clientPolicyFile)
+			return fmt.Errorf("client bundle was written but policy was NOT applied: %w (retry with 'gaia policy set %s %s')", policyErr, name, clientPolicyFile)
 		}
 
 		return nil

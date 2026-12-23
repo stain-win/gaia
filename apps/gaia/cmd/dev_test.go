@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
@@ -128,5 +129,17 @@ func writeSeedFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		t.Fatalf("failed to write seed file: %v", err)
+	}
+}
+
+// TestSeedSecrets_NoEntries asserts a file in another shape (here the nested one
+// that `gaia secrets import` reads) is refused, not reported as seeded.
+func TestSeedSecrets_NoEntries(t *testing.T) {
+	seedPath := filepath.Join(t.TempDir(), "seed.yaml")
+	if err := os.WriteFile(seedPath, []byte("common:\n  production:\n    api_key: abc\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedSecrets(nil, seedPath); err == nil || !strings.Contains(err.Error(), "no entries under 'secrets:'") {
+		t.Errorf("err = %v, want it to name the missing entries", err)
 	}
 }

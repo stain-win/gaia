@@ -241,3 +241,59 @@ func TestRegisterProgress_WritesToStderrOnly(t *testing.T) {
 		t.Errorf("stderr = %q, want it to contain the progress line", got)
 	}
 }
+
+// TestRegisterCmd_ConflictStopsBeforeTheDaemon asserts a bundle that cannot be
+// written is refused before the RegisterClient RPC. The daemon hands out the key
+// once and refuses the name a second time, so a refusal after the RPC would
+// leave a registered client with no key. gaiaDaemon is nil here: a run that got
+// as far as the connection would panic.
+func TestRegisterCmd_ConflictStopsBeforeTheDaemon(t *testing.T) {
+	origDaemon, origDir, origForce := gaiaDaemon, clientOutputDir, clientForce
+	t.Cleanup(func() { gaiaDaemon, clientOutputDir, clientForce = origDaemon, origDir, origForce })
+	gaiaDaemon, clientForce = nil, false
+
+	run := func(name string) error { return registerClientCmd.RunE(registerClientCmd, []string{name}) }
+
+	for _, existing := range []string{"ca.crt", "second-app.crt", "second-app.key"} {
+		t.Run(existing, func(t *testing.T) {
+			clientOutputDir = t.TempDir()
+			path := filepath.Join(clientOutputDir, existing)
+			if err := os.WriteFile(path, []byte("first client"), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			err := run("second-app")
+
+			var conflict *bundleConflictError
+			if !errors.As(err, &conflict) {
+				t.Fatalf("err = %v, want a bundle conflict", err)
+			}
+			if !strings.Contains(err.Error(), "nothing was registered") || !strings.Contains(err.Error(), "--output-dir") {
+				t.Errorf("the message does not say what happened and what to do: %v", err)
+			}
+			if data, readErr := os.ReadFile(path); readErr != nil || string(data) != "first client" {
+				t.Errorf("the existing file changed: %q, %v", data, readErr)
+			}
+		})
+	}
+
+	t.Run("a name that is not a file name", func(t *testing.T) {
+		clientOutputDir = t.TempDir()
+		if err := run("../second"); err == nil || !strings.Contains(err.Error(), "invalid client name") {
+			t.Errorf("err = %v, want an invalid name", err)
+		}
+	})
+}
+
+func TestPreflightClientBundle_Passes(t *testing.T) {
+	dir := t.TempDir()
+	if err := preflightClientBundle(filepath.Join(dir, "not-there-yet"), "my-app", false); err != nil {
+		t.Errorf("a new directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := preflightClientBundle(dir, "my-app", true); err != nil {
+		t.Errorf("--force: %v", err)
+	}
+}
