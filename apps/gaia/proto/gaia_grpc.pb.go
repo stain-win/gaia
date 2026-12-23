@@ -132,10 +132,11 @@ type GaiaAdminClient interface {
 	//
 	// Client-streaming: the first message must carry config and every following message must carry
 	// an item. Nothing is written until the stream is closed by the caller. The import fails as a
-	// whole, writing nothing, if any item names an unregistered client or if an item already exists
-	// and config.overwrite is false. Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT
-	// when the first message is not config or a later message is not an item; UNKNOWN when the
-	// import itself fails.
+	// whole, writing nothing, if any item has an invalid client name, namespace or id, if any item
+	// names an unregistered client, or if an item already exists and config.overwrite is false.
+	// Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT when the first message is not
+	// config, a later message is not an item, or a name breaks the naming rules (the message lists
+	// the offending secrets); UNKNOWN when the import itself fails.
 	ImportSecrets(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ImportSecretsRequest, ImportSecretsResponse], error)
 	// ListSecretsStream streams every secret of one client, one message per secret.
 	//
@@ -474,10 +475,11 @@ type GaiaAdminServer interface {
 	//
 	// Client-streaming: the first message must carry config and every following message must carry
 	// an item. Nothing is written until the stream is closed by the caller. The import fails as a
-	// whole, writing nothing, if any item names an unregistered client or if an item already exists
-	// and config.overwrite is false. Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT
-	// when the first message is not config or a later message is not an item; UNKNOWN when the
-	// import itself fails.
+	// whole, writing nothing, if any item has an invalid client name, namespace or id, if any item
+	// names an unregistered client, or if an item already exists and config.overwrite is false.
+	// Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT when the first message is not
+	// config, a later message is not an item, or a name breaks the naming rules (the message lists
+	// the offending secrets); UNKNOWN when the import itself fails.
 	ImportSecrets(grpc.ClientStreamingServer[ImportSecretsRequest, ImportSecretsResponse]) error
 	// ListSecretsStream streams every secret of one client, one message per secret.
 	//

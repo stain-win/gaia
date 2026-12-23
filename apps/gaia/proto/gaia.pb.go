@@ -1322,11 +1322,11 @@ func (x *ImportSecretsConfig) GetOverwrite() bool {
 // ImportSecretItem is one secret to import.
 type ImportSecretItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name of the registered client that owns the secret.
+	// Name of the registered client that owns the secret. Follows the naming rules.
 	ClientName string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
-	// Namespace to import the secret into.
+	// Namespace to import the secret into. Follows the naming rules.
 	Namespace string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	// Id of the secret within the namespace.
+	// Id of the secret within the namespace. Follows the naming rules.
 	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
 	// Plaintext value to encrypt and store. Never logged by the daemon.
 	Value         string `protobuf:"bytes,4,opt,name=value,proto3" json:"value,omitempty"`

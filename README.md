@@ -1152,6 +1152,10 @@ gaia secrets import backup.json
 gaia secrets import --overwrite backup.json
 ```
 
+Client names, namespaces and secret keys in the file must be 1-63 lowercase
+letters, digits, hyphens or underscores, starting and ending with a letter or
+digit. If one name breaks the rule, the import lists it and writes nothing.
+
 **Common Use Cases:**
 
 ```bash

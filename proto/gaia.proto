@@ -93,10 +93,11 @@ service GaiaAdmin {
   //
   // Client-streaming: the first message must carry config and every following message must carry
   // an item. Nothing is written until the stream is closed by the caller. The import fails as a
-  // whole, writing nothing, if any item names an unregistered client or if an item already exists
-  // and config.overwrite is false. Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT
-  // when the first message is not config or a later message is not an item; UNKNOWN when the
-  // import itself fails.
+  // whole, writing nothing, if any item has an invalid client name, namespace or id, if any item
+  // names an unregistered client, or if an item already exists and config.overwrite is false.
+  // Failures: FAILED_PRECONDITION when locked; INVALID_ARGUMENT when the first message is not
+  // config, a later message is not an item, or a name breaks the naming rules (the message lists
+  // the offending secrets); UNKNOWN when the import itself fails.
   rpc ImportSecrets(stream ImportSecretsRequest) returns (ImportSecretsResponse);
   // ListSecretsStream streams every secret of one client, one message per secret.
   //
@@ -371,11 +372,11 @@ message ImportSecretsConfig {
 
 // ImportSecretItem is one secret to import.
 message ImportSecretItem {
-  // Name of the registered client that owns the secret.
+  // Name of the registered client that owns the secret. Follows the naming rules.
   string client_name = 1;
-  // Namespace to import the secret into.
+  // Namespace to import the secret into. Follows the naming rules.
   string namespace = 2;
-  // Id of the secret within the namespace.
+  // Id of the secret within the namespace. Follows the naming rules.
   string id = 3;
   // Plaintext value to encrypt and store. Never logged by the daemon.
   string value = 4;

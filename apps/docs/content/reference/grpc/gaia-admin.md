@@ -97,7 +97,7 @@ Works whether the daemon is locked or unlocked and never fails for state reasons
 
 ImportSecrets bulk-imports secrets in one all-or-nothing transaction.
 
-Client-streaming: the first message must carry config and every following message must carry an item. Nothing is written until the stream is closed by the caller. The import fails as a whole, writing nothing, if any item names an unregistered client or if an item already exists and config.overwrite is false. Failures: FAILED\_PRECONDITION when locked; INVALID\_ARGUMENT when the first message is not config or a later message is not an item; UNKNOWN when the import itself fails.
+Client-streaming: the first message must carry config and every following message must carry an item. Nothing is written until the stream is closed by the caller. The import fails as a whole, writing nothing, if any item has an invalid client name, namespace or id, if any item names an unregistered client, or if an item already exists and config.overwrite is false. Failures: FAILED\_PRECONDITION when locked; INVALID\_ARGUMENT when the first message is not config, a later message is not an item, or a name breaks the naming rules (the message lists the offending secrets); UNKNOWN when the import itself fails.
 
 - Request: `ImportSecretsRequest`
 - Response: `ImportSecretsResponse`
@@ -340,9 +340,9 @@ ImportSecretItem is one secret to import.
 
 | Field | Number | Type | Description |
 | --- | --- | --- | --- |
-| `client_name` | 1 | `string` | Name of the registered client that owns the secret. |
-| `namespace` | 2 | `string` | Namespace to import the secret into. |
-| `id` | 3 | `string` | Id of the secret within the namespace. |
+| `client_name` | 1 | `string` | Name of the registered client that owns the secret. Follows the naming rules. |
+| `namespace` | 2 | `string` | Namespace to import the secret into. Follows the naming rules. |
+| `id` | 3 | `string` | Id of the secret within the namespace. Follows the naming rules. |
 | `value` | 4 | `string` | Plaintext value to encrypt and store. Never logged by the daemon. |
 
 ### ImportSecretsConfig
