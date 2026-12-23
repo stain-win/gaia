@@ -34,8 +34,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .build_server(false)
                 .compile(&[proto_path], &[proto_dir])?;
 
-            println!("cargo:warning=Protobuf code regenerated in target/*/build/gaia-client-*/out/gaia.rs");
-            println!("cargo:warning=Copy it to src/proto.rs: cp target/debug/build/gaia-client-*/out/gaia.rs src/proto.rs");
+            // Cargo's target/ layout is not a stable interface, so print the real path.
+            let generated = std::path::Path::new(&std::env::var("OUT_DIR")?).join("gaia.rs");
+            println!("cargo:warning=Protobuf code regenerated in {}", generated.display());
+            println!("cargo:warning=Copy it to src/proto.rs: cp {} src/proto.rs", generated.display());
         }
 
         #[cfg(not(feature = "regenerate-proto"))]

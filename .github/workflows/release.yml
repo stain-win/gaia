@@ -208,15 +208,19 @@ jobs:
         working-directory: ./libs/rust
         run: |
           echo "Regenerating Rust proto code..."
-          REGENERATE_PROTO=1 cargo build --features regenerate-proto
+          # Cargo's target/ layout is not a stable interface (it changed in
+          # 1.100), so ask cargo where the build script wrote its output.
+          REGENERATE_PROTO=1 cargo build --features regenerate-proto \
+            --message-format=json-render-diagnostics > "$RUNNER_TEMP/cargo-build.json"
           echo "✓ Proto code generated"
 
       - name: Copy generated proto to source
         working-directory: ./libs/rust
         run: |
           echo "Copying generated proto code to src/proto.rs..."
-          PROTO_FILE=$(find target/debug/build/gaia-client-*/out/gaia.rs -type f | head -1)
-          if [ -n "$PROTO_FILE" ]; then
+          OUT_DIR=$(jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("gaia-client"))) | .out_dir' "$RUNNER_TEMP/cargo-build.json")
+          PROTO_FILE="$OUT_DIR/gaia.rs"
+          if [ -f "$PROTO_FILE" ]; then
             cp "$PROTO_FILE" src/proto.rs
             echo "✓ Generated proto copied to src/proto.rs"
           else
