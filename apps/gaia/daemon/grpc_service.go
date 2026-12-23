@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
@@ -382,6 +384,52 @@ func (s *gaiaAdminServer) ListNamespaces(_ context.Context, req *pb.ListNamespac
 	return &pb.ListNamespacesResponse{Namespaces: namespaces}, nil
 }
 
+// maxReportedImportNames caps how many invalid names one import error lists, so
+// a large file of bad names cannot outgrow the gRPC status message.
+const maxReportedImportNames = 10
+
+// validateImportNames applies the AddSecret name checks to a whole import. It
+// reports every offending secret (up to the cap) by path, never by value, so a
+// file can be corrected in one pass.
+func validateImportNames(items []*pb.ImportSecretItem) error {
+	var invalid []string
+	var rule error
+	for _, item := range items {
+		err := errors.Join(
+			validation.ValidateName(item.GetClientName()),
+			validation.ValidateName(item.GetNamespace()),
+			validation.ValidateKey(item.GetId()),
+		)
+		if err == nil {
+			continue
+		}
+		rule = err
+		// %.200q escapes control characters and bounds an overlong name.
+		invalid = append(invalid, fmt.Sprintf("%.200q", item.GetClientName()+"/"+item.GetNamespace()+"/"+item.GetId()))
+	}
+	if len(invalid) == 0 {
+		return nil
+	}
+
+	// The CLI sends the file's entries in map order; sort for a stable message.
+	sort.Strings(invalid)
+	listed := invalid
+	more := ""
+	if len(listed) > maxReportedImportNames {
+		more = fmt.Sprintf(" and %d more", len(listed)-maxReportedImportNames)
+		listed = listed[:maxReportedImportNames]
+	}
+
+	reason := "invalid name"
+	var valErr *gaiaerrors.ValidationError
+	if errors.As(rule, &valErr) {
+		reason = valErr.Message
+	}
+	return status.Errorf(codes.InvalidArgument,
+		"nothing was imported, %d secret(s) have an invalid client name, namespace or key: %s%s (each name %s)",
+		len(invalid), strings.Join(listed, ", "), more, reason)
+}
+
 // ImportSecrets handles the client-streaming RPC for bulk secret import.
 func (s *gaiaAdminServer) ImportSecrets(stream pb.GaiaAdmin_ImportSecretsServer) error {
 	if s.d.isLocked {
@@ -415,6 +463,10 @@ func (s *gaiaAdminServer) ImportSecrets(stream pb.GaiaAdmin_ImportSecretsServer)
 			return status.Error(codes.InvalidArgument, "expected subsequent messages to be secret items")
 		}
 		receivedSecrets = append(receivedSecrets, itemPayload.Item)
+	}
+
+	if err := validateImportNames(receivedSecrets); err != nil {
+		return err
 	}
 
 	count, err := s.d.ImportSecrets(receivedSecrets, overwrite)

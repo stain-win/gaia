@@ -48,6 +48,10 @@ Example JSON structure:
   }
 }
 
+Client names, namespaces and secret keys must be 1-63 lowercase letters, digits,
+hyphens or underscores, starting and ending with a letter or digit. If one name
+breaks the rule, the import lists it and writes nothing.
+
 The import is additive. By default, it will fail if any secret in the file
 already exists in the database. Use the --overwrite flag to update existing
 secrets with the values from the file.

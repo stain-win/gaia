@@ -30,6 +30,13 @@ Flags:
   --namespace  Only inject secrets from a specific namespace
   --dry-run    Preview injected variable names without running the command
   --strip-prefix  Remove the GAIA_ prefix from variable names
+  --no-namespace  Leave the namespace out of variable names
+
+With --strip-prefix and --no-namespace together, production/database_url becomes
+DATABASE_URL, the name the client libraries use by default. A secret then
+replaces an inherited variable of the same name. If two secrets would get the
+same name, --no-namespace refuses to run the command; choose one namespace with
+--namespace.
 
 Example:
   gaia exec -- node server.js
@@ -37,6 +44,7 @@ Example:
   gaia exec -n production -- ./my-binary --flag value
   gaia exec --dry-run -- echo hello
   gaia exec --strip-prefix -- docker compose up
+  gaia exec -n production --strip-prefix --no-namespace -- node server.js
 
 You can override the daemon address:
   gaia exec --address 10.0.0.5:50051 -- node server.js`,
@@ -48,6 +56,46 @@ func init() {
 	execCmd.Flags().StringP("namespace", "n", "", "Only inject secrets from this namespace")
 	execCmd.Flags().Bool("dry-run", false, "Preview injected variable names without running the command")
 	execCmd.Flags().Bool("strip-prefix", false, "Remove the GAIA_ prefix from variable names")
+	execCmd.Flags().Bool("no-namespace", false, "Leave the namespace out of variable names")
+}
+
+// secretEnvVar is one secret as it appears in the child's environment.
+type secretEnvVar struct {
+	name  string
+	value string
+}
+
+// secretEnvVars names every secret GAIA_NAMESPACE_KEY, without the GAIA_ part
+// when stripPrefix is set and without the namespace when noNamespace is set.
+//
+// Without the namespace, two secrets can end up with one name, and the daemon
+// returns them in no fixed order, so which value won would change from run to
+// run. That is an error naming both secrets.
+func secretEnvVars(namespaces []*pb.Namespace, stripPrefix, noNamespace bool) ([]secretEnvVar, error) {
+	var vars []secretEnvVar
+	sources := map[string]string{}
+	for _, ns := range namespaces {
+		for _, secret := range ns.Secrets {
+			var parts []string
+			if !stripPrefix {
+				parts = append(parts, "GAIA")
+			}
+			if !noNamespace {
+				parts = append(parts, ns.Name)
+			}
+			name := strings.ToUpper(strings.Join(append(parts, secret.Id), "_"))
+			name = envVarSanitizer.ReplaceAllString(name, "_")
+
+			source := ns.Name + "/" + secret.Id
+			if other, taken := sources[name]; taken && noNamespace {
+				first, second := min(other, source), max(other, source)
+				return nil, fmt.Errorf("%s and %s would both be named %s: choose one namespace with --namespace, or drop --no-namespace", first, second, name)
+			}
+			sources[name] = source
+			vars = append(vars, secretEnvVar{name: name, value: secret.Value})
+		}
+	}
+	return vars, nil
 }
 
 func runExec(cmd *cobra.Command, args []string) error {
@@ -99,33 +147,26 @@ func runExec(cmd *cobra.Command, args []string) error {
 	}
 
 	stripPrefix, _ := cmd.Flags().GetBool("strip-prefix")
+	noNamespace, _ := cmd.Flags().GetBool("no-namespace")
 
 	// Build environment variables from secrets
+	secretVars, err := secretEnvVars(resp.Namespaces, stripPrefix, noNamespace)
+	if err != nil {
+		return err
+	}
 	env := os.Environ()
-	secretCount := 0
-	namespaceCount := 0
-
-	for _, ns := range resp.Namespaces {
-		if len(ns.Secrets) == 0 {
-			continue
+	for _, v := range secretVars {
+		if dryRun {
+			fmt.Fprintf(os.Stderr, "  %s\n", v.name)
+		} else {
+			env = append(env, fmt.Sprintf("%s=%s", v.name, v.value))
 		}
-		namespaceCount++
-		for _, secret := range ns.Secrets {
-			var envVarName string
-			if stripPrefix {
-				envVarName = fmt.Sprintf("%s_%s", ns.Name, secret.Id)
-			} else {
-				envVarName = fmt.Sprintf("GAIA_%s_%s", ns.Name, secret.Id)
-			}
-			envVarName = strings.ToUpper(envVarName)
-			envVarName = envVarSanitizer.ReplaceAllString(envVarName, "_")
-
-			if dryRun {
-				fmt.Fprintf(os.Stderr, "  %s\n", envVarName)
-			} else {
-				env = append(env, fmt.Sprintf("%s=%s", envVarName, secret.Value))
-			}
-			secretCount++
+	}
+	secretCount := len(secretVars)
+	namespaceCount := 0
+	for _, ns := range resp.Namespaces {
+		if len(ns.Secrets) > 0 {
+			namespaceCount++
 		}
 	}
 
