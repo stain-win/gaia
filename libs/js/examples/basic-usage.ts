@@ -27,21 +27,6 @@ async function main() {
   });
 
   try {
-    // Check daemon status
-    console.log('\n📊 Checking daemon status...');
-    const status = await client.getStatus();
-    console.log(`   Status: ${status}`);
-
-    if (status === 'locked') {
-      console.log('   ⚠️  Daemon is locked. Please unlock it first.');
-      return;
-    }
-
-    // List available namespaces
-    console.log('\n📂 Available namespaces:');
-    const namespaces = await client.getNamespaces();
-    namespaces.forEach(ns => console.log(`   - ${ns}`));
-
     // Fetch a specific secret
     console.log('\n🔑 Fetching specific secret...');
     try {
@@ -51,11 +36,11 @@ async function main() {
       console.log(`   ❌ Error: ${error.message}`);
     }
 
-    // Get all common secrets
-    console.log('\n🌍 Fetching common secrets...');
-    const commonSecrets = await client.getCommonSecrets();
+    // Get all secrets of this client, and the common ones
+    console.log('\n🌍 Fetching all secrets...');
+    const allSecrets = await client.listSecrets();
 
-    for (const [namespace, secrets] of Object.entries(commonSecrets)) {
+    for (const [namespace, secrets] of Object.entries(allSecrets)) {
       console.log(`\n   Namespace: ${namespace}`);
       for (const [key, value] of Object.entries(secrets)) {
         // Mask the value for security
@@ -66,7 +51,7 @@ async function main() {
 
     // Load secrets into environment
     console.log('\n🌐 Loading secrets into environment...');
-    await client.loadEnv();
+    await client.loadEnv({ prefix: 'GAIA', useNamespace: true });
     console.log('   ✓ Secrets loaded into process.env');
 
     // Show some environment variables (masked)

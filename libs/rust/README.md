@@ -14,13 +14,13 @@ A Rust client library for interacting with the [Gaia](https://github.com/stain-w
 
 ## Installation
 
-Add this to your `Cargo.toml`:
-
-```toml
-[dependencies]
-gaia-client = "0.0.1"
-tokio = { version = "1.0", features = ["full"] }
+```bash
+cargo add gaia-client
+cargo add tokio --features full
 ```
+
+`cargo add` picks the newest release. While Gaia is at 0.0.x, Cargo treats every
+release as incompatible with the last, so run it again to upgrade.
 
 **No additional build tools required!** The library ships with pre-generated protobuf code, so you don't need to install `protoc` or any other external dependencies.
 
@@ -41,12 +41,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Connect to the Gaia daemon
     let mut client = GaiaClient::connect(config).await?;
-
-    // Check if daemon is ready
-    if !client.is_unlocked().await? {
-        eprintln!("Daemon is locked. Please unlock it first.");
-        return Ok(());
-    }
 
     // Fetch a secret
     let secret = client.get_secret("production", "database_url").await?;
@@ -107,25 +101,6 @@ Connects to the Gaia daemon using the provided configuration.
 let mut client = GaiaClient::connect(config).await?;
 ```
 
-#### `get_status() -> Result<StatusResponse>`
-
-Retrieves the daemon status ("locked" or "unlocked").
-
-```rust
-let status = client.get_status().await?;
-println!("Status: {}", status.status);
-```
-
-#### `is_unlocked() -> Result<bool>`
-
-Checks if the daemon is unlocked and ready to serve secrets.
-
-```rust
-if client.is_unlocked().await? {
-    println!("Daemon is ready!");
-}
-```
-
 #### `get_secret(namespace: &str, id: &str) -> Result<Secret>`
 
 Retrieves a specific secret from a namespace.
@@ -133,40 +108,6 @@ Retrieves a specific secret from a namespace.
 ```rust
 let secret = client.get_secret("production", "database_url").await?;
 println!("Secret: {}", secret.value);
-```
-
-#### `get_namespaces() -> Result<NamespaceResponse>`
-
-Lists all namespaces accessible to this client.
-
-```rust
-let namespaces = client.get_namespaces().await?;
-for ns in namespaces.namespaces {
-    println!("Namespace: {}", ns);
-}
-```
-
-#### `get_common_secrets(namespace: Option<String>) -> Result<Vec<Namespace>>`
-
-Retrieves all secrets from the common area, optionally filtered by namespace.
-
-```rust
-// Get all common secrets
-let all_common = client.get_common_secrets(None).await?;
-
-// Get common secrets from specific namespace
-let production_common = client.get_common_secrets(Some("production".to_string())).await?;
-```
-
-#### `get_common_namespace_secrets(namespace: &str) -> Result<Vec<Secret>>`
-
-Retrieves secrets from a specific namespace in the common area.
-
-```rust
-let secrets = client.get_common_namespace_secrets("production").await?;
-for secret in secrets {
-    println!("{}: {}", secret.id, secret.value);
-}
 ```
 
 #### `list_secrets(namespace: Option<String>) -> Result<Vec<Namespace>>` ⭐ NEW
@@ -216,7 +157,7 @@ The library includes several examples in the `examples/` directory:
 
 ### Simple Client
 
-Demonstrates basic connection and status checking:
+Connects and lists the namespaces the client can see:
 
 ```bash
 cargo run --example simple_client

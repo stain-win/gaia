@@ -5,8 +5,8 @@ Example Python application demonstrating gaia exec usage
 
 Usage:
   1. Add some common secrets:
-     gaia secrets add common production database-url "postgres://localhost:5432/mydb"
-     gaia secrets add common production api-key "secret123"
+     echo '{"common":{"production":{"database-url":"postgres://localhost:5432/mydb","api-key":"secret123"}}}' > secrets.json
+     gaia secrets import secrets.json
 
   2. Run this app with gaia exec:
      gaia exec -- python examples/exec-demo.py

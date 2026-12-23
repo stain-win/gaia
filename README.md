@@ -207,6 +207,13 @@ passphrase? Use **unsafe local dev mode** — it auto-initialises, auto-unlocks,
 and (optionally) seeds secrets into a throwaway `./gaia-dev` directory:
 
 ```bash
+cat > seed.yaml <<'EOF'
+secrets:
+  - namespace: production
+    key: api_key
+    value: dev-key-123
+EOF
+
 # One command: init + unlock + seed, all in ./gaia-dev
 GAIA_PASSPHRASE=devpass gaia dev --seed seed.yaml
 ```
@@ -246,7 +253,7 @@ gaia init
 # Enter your master passphrase when prompted
 
 # Start the daemon
-gaia daemon start
+gaia start
 ```
 
 </details>
@@ -380,7 +387,7 @@ cosign verify-blob \
   checksums.txt
 
 # 2. Verify the archive against the authenticated checksums (Linux/macOS)
-sha256sum -c checksums.txt 2>&1 | grep gaia
+sha256sum -c --ignore-missing checksums.txt
 ```
 
 > Releases published before signing was introduced only have checksums.
@@ -565,20 +572,21 @@ func main() {
     gaiaClient, _ := client.NewClient(cfg)
     defer gaiaClient.Close()
 
-    // Load ALL secrets from common namespace into environment
+    // Load every secret this client can list into the environment
     if err := gaiaClient.LoadEnv(context.Background()); err != nil {
         log.Fatalf("Failed to load environment: %v", err)
     }
 
     // Now use standard environment variables
-    dbURL := os.Getenv("GAIA_PRODUCTION_DATABASE_URL")
-    apiKey := os.Getenv("GAIA_PRODUCTION_API_KEY")
+    dbURL := os.Getenv("DATABASE_URL")
+    apiKey := os.Getenv("API_KEY")
     
     // Your app continues normally...
 }
 ```
 
-Environment variables are formatted as: `GAIA_NAMESPACE_KEY` (uppercase, hyphens → underscores)
+Variables are named after the secret key (uppercase, hyphens → underscores). Pass
+`client.LoadEnvOptions{Prefix: "GAIA", UseNamespace: true}` for `GAIA_NAMESPACE_KEY`.
 
 #### API Reference
 
@@ -589,17 +597,11 @@ func NewClient(cfg Config) (*Client, error)
 // Get a single secret
 func (c *Client) GetSecret(ctx context.Context, namespace, id string) (string, error)
 
-// Get all secrets from common area
-func (c *Client) GetCommonSecrets(ctx context.Context, namespace ...string) (map[string]map[string]string, error)
+// Get all secrets of this client and the common ones (optionally one namespace)
+func (c *Client) ListSecrets(ctx context.Context, namespace ...string) (map[string]map[string]string, error)
 
 // Load secrets into environment
-func (c *Client) LoadEnv(ctx context.Context) error
-
-// Check daemon status
-func (c *Client) GetStatus(ctx context.Context) (string, error)
-
-// List available namespaces
-func (c *Client) GetNamespaces(ctx context.Context) ([]string, error)
+func (c *Client) LoadEnv(ctx context.Context, opts ...LoadEnvOptions) error
 
 // Close connection
 func (c *Client) Close() error
@@ -632,8 +634,8 @@ async function main() {
     const apiKey = await client.getSecret('production', 'api_key');
     console.log('API Key:', apiKey);
 
-    // Get all common secrets
-    const secrets = await client.getCommonSecrets();
+    // Get all secrets of this client, and the common ones
+    const secrets = await client.listSecrets();
     console.log('Secrets:', secrets);
 
   } finally {
@@ -655,8 +657,11 @@ const client = await createClient({ /* config */ });
 await client.loadEnv();
 
 // Access as environment variables
-const dbUrl = process.env.GAIA_PRODUCTION_DATABASE_URL;
-const apiKey = process.env.GAIA_PRODUCTION_API_KEY;
+const dbUrl = process.env.DATABASE_URL;
+const apiKey = process.env.API_KEY;
+
+// Or keep the names `gaia exec` uses: GAIA_PRODUCTION_DATABASE_URL
+await client.loadEnv({ prefix: 'GAIA', useNamespace: true });
 ```
 
 #### Express.js Integration
@@ -680,7 +685,7 @@ await gaiaClient.loadEnv();
 
 // Use in routes
 app.get('/api/data', async (req, res) => {
-  const dbUrl = process.env.GAIA_PRODUCTION_DATABASE_URL;
+  const dbUrl = process.env.DATABASE_URL;
   // ... use the secret
 });
 
@@ -706,17 +711,11 @@ class GaiaClient {
   // Get a single secret
   async getSecret(namespace: string, id: string): Promise<string>
   
-  // Get common secrets (all or specific namespace)
-  async getCommonSecrets(namespace?: string): Promise<SecretsMap>
+  // Get all secrets of this client and the common ones (all or one namespace)
+  async listSecrets(namespace?: string): Promise<SecretsMap>
   
   // Load secrets into process.env
-  async loadEnv(): Promise<void>
-  
-  // Check daemon status
-  async getStatus(): Promise<string>
-  
-  // List namespaces
-  async getNamespaces(): Promise<string[]>
+  async loadEnv(options?: LoadEnvOptions): Promise<void>
   
   // Close connection
   async close(): Promise<void>
@@ -742,13 +741,13 @@ interface GaiaClientConfig {
 
 #### Installation
 
-Add to your `Cargo.toml`:
-
-```toml
-[dependencies]
-gaia-client = "0.0.1"
-tokio = { version = "1.0", features = ["full"] }
+```bash
+cargo add gaia-client
+cargo add tokio --features full
 ```
+
+`cargo add` picks the newest release. While Gaia is at 0.0.x, Cargo treats every
+release as incompatible with the last, so run it again to upgrade.
 
 #### Basic Usage
 
@@ -768,19 +767,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Connect to Gaia daemon
     let mut client = GaiaClient::connect(config).await?;
 
-    // Check if daemon is ready
-    if !client.is_unlocked().await? {
-        eprintln!("Daemon is locked. Please unlock it first.");
-        return Ok(());
-    }
-
     // Fetch a secret
     let secret = client.get_secret("production", "database_url").await?;
     println!("Database URL: {}", secret.value);
 
-    // Get all common secrets
-    let common_secrets = client.get_common_secrets(None).await?;
-    for namespace in common_secrets {
+    // Get all secrets of this client, and the common ones
+    let secrets = client.list_secrets(None).await?;
+    for namespace in secrets {
         println!("Namespace: {}", namespace.name);
         for secret in namespace.secrets {
             println!("  {}: {}", secret.id, secret.value);
@@ -810,21 +803,17 @@ let mut client = GaiaClient::connect(config).await?;
 
 ```rust
 use gaia_client::GaiaError;
+use tonic::Code; // cargo add tonic@0.11
 
 match client.get_secret("production", "api_key").await {
     Ok(secret) => println!("API Key: {}", secret.value),
-    Err(GaiaError::DaemonLocked) => {
-        eprintln!("Daemon is locked. Unlock it first.");
-    }
-    Err(GaiaError::SecretNotFound(ns, id)) => {
-        eprintln!("Secret {}/{} not found", ns, id);
-    }
-    Err(GaiaError::DaemonOffline) => {
-        eprintln!("Daemon is offline. Start it first.");
-    }
-    Err(e) => {
-        eprintln!("Error: {}", e);
-    }
+    Err(GaiaError::StatusError(status)) => match status.code() {
+        Code::FailedPrecondition => eprintln!("Daemon is locked. Unlock it first."),
+        Code::NotFound => eprintln!("No such secret in that namespace"),
+        Code::PermissionDenied => eprintln!("The client's policy does not allow it"),
+        _ => eprintln!("Error: {}", status),
+    },
+    Err(e) => eprintln!("Error: {}", e),
 }
 ```
 
@@ -834,23 +823,14 @@ match client.get_secret("production", "api_key").await {
 // Connect to Gaia daemon
 pub async fn connect(config: GaiaClientConfig) -> Result<GaiaClient>
 
-// Get daemon status
-pub async fn get_status(&mut self) -> Result<StatusResponse>
-
-// Check if daemon is unlocked
-pub async fn is_unlocked(&mut self) -> Result<bool>
-
 // Get a single secret
 pub async fn get_secret(&mut self, namespace: &str, id: &str) -> Result<Secret>
 
-// List all namespaces
-pub async fn get_namespaces(&mut self) -> Result<NamespaceResponse>
+// Get all secrets of this client and the common ones (optionally one namespace)
+pub async fn list_secrets(&mut self, namespace: Option<String>) -> Result<Vec<Namespace>>
 
-// Get all common secrets (optionally filtered by namespace)
-pub async fn get_common_secrets(&mut self, namespace: Option<String>) -> Result<Vec<Namespace>>
-
-// Get secrets from a specific common namespace
-pub async fn get_common_namespace_secrets(&mut self, namespace: &str) -> Result<Vec<Secret>>
+// Load them into the environment
+pub async fn load_env(&mut self, options: Option<LoadEnvOptions>) -> Result<()>
 ```
 
 #### Actix Web Integration
@@ -924,23 +904,23 @@ gaia version
 
 ```bash
 # Start daemon (foreground)
-gaia daemon start
+gaia start
 
 # Start with custom config
-gaia daemon start --config /etc/gaia/gaia-config.yaml
+gaia start --config /etc/gaia/gaia-config.yaml
 
 # Check daemon status
-gaia daemon status
+gaia status
 
 # Lock daemon
-gaia daemon lock
+gaia lock
 
 # Unlock daemon
-gaia daemon unlock
+gaia unlock
 # Enter passphrase when prompted
 
 # Stop daemon
-gaia daemon stop
+gaia stop
 ```
 
 ### Initialization
@@ -979,15 +959,13 @@ gaia certs create-client gaia_client --admin
 ### Client Management
 
 ```bash
-# Register a new client
-gaia clients register <client-name>
-
-# List all clients
-gaia clients list
-
-# Remove a client
-gaia clients remove <client-name>
+# Register a new client; give each client its own directory for its certificates
+gaia clients register <client-name> -o ./<client-name>-creds
 ```
+
+`gaia policy list` shows the registered clients that have a policy. There is no command to
+revoke a client yet: an admin does it with the `RevokeClient` call of the
+[admin API](proto/gaia.proto).
 
 ### Policy Management
 
@@ -1070,7 +1048,7 @@ gaia exec -- npm run start
 
 **How It Works:**
 
-1. Gaia fetches all secrets from the **common** namespace
+1. Gaia fetches the **common** secrets, and the own secrets of the client whose certificate the configuration names
 2. Converts them to environment variables with the format: `GAIA_NAMESPACE_KEY`
 3. Replaces the current process with your command
 
@@ -1102,8 +1080,10 @@ If two secrets would get the same name, the command does not run.
 # node app.js
 
 # Use gaia exec:
-gaia secrets add common production database-url "postgres://..."
-gaia secrets add common production api-key "secret123"
+cat > secrets.json <<'EOF'
+{"common":{"production":{"database-url":"postgres://...","api-key":"secret123"}}}
+EOF
+gaia secrets import secrets.json && rm secrets.json
 gaia exec -- node app.js
 
 # Your app.js can now use:
@@ -1174,7 +1154,9 @@ gaia secrets export > /backup/gaia-backup-$(date +%Y%m%d).json
 # Migrate to new instance
 gaia secrets export > export.json
 scp export.json new-server:/tmp/
-# On new server:
+# On new server: register each client in the file first, then import.
+# The export holds secrets only, not clients, certificates or policies; to move
+# everything, copy the database and the certificates directory instead.
 gaia secrets import /tmp/export.json
 
 # Clone environment (production → staging)
@@ -1203,7 +1185,7 @@ gpg -d backup.json.gpg | gaia secrets import /dev/stdin
 
 ```bash
 # Get current status
-gaia state
+gaia status
 
 # Backup database
 cp /var/lib/gaia/gaia.db /backup/gaia-$(date +%Y%m%d).db
@@ -1306,7 +1288,7 @@ Use `--config` flag with any command:
 
 ```bash
 # Use custom config
-gaia --config /path/to/config.yaml daemon start
+gaia --config /path/to/config.yaml start
 gaia --config /path/to/config.yaml certs generate
 gaia --config /path/to/config.yaml init
 ```
@@ -1550,10 +1532,13 @@ sudo useradd --system --gid gaia --no-create-home --shell /bin/false gaia
 # Create directories
 sudo mkdir -p /etc/gaia/certs
 sudo mkdir -p /var/lib/gaia
+sudo mkdir -p /var/log/gaia
 
 # Set ownership
 sudo chown -R gaia:gaia /etc/gaia
 sudo chown -R gaia:gaia /var/lib/gaia
+sudo chown -R gaia:gaia /var/log/gaia
+sudo chmod 0750 /etc/gaia /var/lib/gaia /var/log/gaia
 ```
 
 #### 2. Create Configuration
@@ -1608,7 +1593,7 @@ After=network.target
 Type=simple
 User=gaia
 Group=gaia
-ExecStart=/usr/local/bin/gaia daemon start --config /etc/gaia/gaia-config.yaml
+ExecStart=/usr/local/bin/gaia start --config /etc/gaia/gaia-config.yaml
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/var/lib/gaia
@@ -1633,7 +1618,9 @@ WantedBy=multi-user.target
 > **Tip:** the repository ships a fully hardened unit (capability bounding,
 > syscall filtering, kernel protections, and more) at
 > [`deploy/systemd/gaia.service`](deploy/systemd/gaia.service) — prefer copying
-> that file over typing the abridged version above:
+> that file over typing the abridged version above. It unlocks the daemon from
+> `/etc/gaia/passphrase` at every start, so write the master passphrase to that file
+> first (owner `gaia`, mode `0600`):
 >
 > ```bash
 > sudo cp deploy/systemd/gaia.service /etc/systemd/system/gaia.service
@@ -1655,19 +1642,19 @@ sudo journalctl -u gaia -f
 
 ### Unlocking on Boot
 
-**Important:** The daemon starts in a **locked state** for security. You must unlock it after each restart.
+**Important:** The daemon starts in a **locked state** for security. You must unlock it after each restart,
+unless it reads the passphrase from a file.
 
 **Option 1: Manual Unlock**
 ```bash
 # After boot
-sudo -u gaia gaia daemon unlock
+sudo -u gaia gaia unlock --config /etc/gaia/gaia-config.yaml
 ```
 
-**Option 2: Unlock Script** (less secure, use with caution)
-```bash
-# Create unlock script with passphrase
-# Store securely, run after daemon starts
-```
+**Option 2: Passphrase file** (unattended; the file is as sensitive as the passphrase)
+
+Set `GAIA_PASSPHRASE_FILE` in the unit, as [`deploy/systemd/gaia.service`](deploy/systemd/gaia.service) does.
+The file must belong to the service user with mode `0600`.
 
 **Option 3: Auto-unlock via TUI**
 ```bash
@@ -1685,7 +1672,7 @@ BACKUP_DIR="/backup/gaia"
 mkdir -p $BACKUP_DIR
 
 # Lock daemon (optional, for consistency)
-gaia daemon lock
+gaia lock
 
 # Backup encrypted database
 cp /var/lib/gaia/gaia.db "$BACKUP_DIR/gaia-$(date +%Y%m%d).db"
@@ -1694,7 +1681,7 @@ cp /var/lib/gaia/gaia.db "$BACKUP_DIR/gaia-$(date +%Y%m%d).db"
 tar -czf "$BACKUP_DIR/certs-$(date +%Y%m%d).tar.gz" /etc/gaia/certs
 
 # Unlock daemon
-gaia daemon unlock
+gaia unlock
 
 # Keep only last 30 days
 find $BACKUP_DIR -name "gaia-*.db" -mtime +30 -delete
@@ -1705,7 +1692,7 @@ find $BACKUP_DIR -name "certs-*.tar.gz" -mtime +30 -delete
 
 ```bash
 # Check daemon health
-watch -n 5 'gaia daemon status'
+watch -n 5 'gaia status'
 
 # Monitor logs
 sudo journalctl -u gaia -f

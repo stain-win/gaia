@@ -50,12 +50,13 @@ func main() {
 	defer gaiaClient.Close()
 
 	// You can now use the client to interact with Gaia.
-	status, err := gaiaClient.GetStatus(context.Background())
+	secret, err := gaiaClient.GetSecret(context.Background(), "production", "database_url")
 	if err != nil {
-		log.Fatalf("Failed to get status: %v", err)
+		log.Fatalf("Failed to get secret: %v", err)
 	}
 
-	fmt.Printf("Gaia daemon status: %s\n", status)
+	// Report the length, never the secret itself.
+	fmt.Printf("database_url has %d characters\n", len(secret))
 }
 ```
 
@@ -130,24 +131,6 @@ apiKey := os.Getenv("THIRD_PARTY_API_KEY")
 // envVar := os.Getenv("GAIA_PRODUCTION_THIRD_PARTY_API_KEY")
 ```
 
-### Fetching Common Secrets
-
-You can also fetch all common secrets as a map, which gives you more control over how you use them.
-
-```go
-// Fetch all common secrets
-allSecrets, err := gaiaClient.GetCommonSecrets(context.Background())
-if err != nil {
-    log.Fatalf("Failed to get common secrets: %v", err)
-}
-
-// Fetch secrets for a specific common namespace
-specificSecrets, err := gaiaClient.GetCommonSecrets(context.Background(), "billing-service")
-if err != nil {
-    log.Fatalf("Failed to get specific common secrets: %v", err)
-}
-```
-
 ### Listing All Secrets ⭐ NEW
 
 The `ListSecrets` method fetches all secrets accessible to the authenticated client, including both the client's own namespaces and the common namespace. This is the most efficient way to fetch all secrets at once.
@@ -186,21 +169,9 @@ Creates a new Gaia client with the provided configuration.
 
 Closes the client's connection to the Gaia daemon.
 
-#### `GetStatus(ctx context.Context) (string, error)`
-
-Checks the current operational status of the Gaia daemon ("locked" or "unlocked").
-
 #### `GetSecret(ctx context.Context, namespace, id string) (string, error)`
 
 Fetches a single secret for the authenticated client from a specific namespace.
-
-#### `GetCommonSecrets(ctx context.Context, namespace ...string) (map[string]map[string]string, error)`
-
-Fetches secrets from the "common" area. If a namespace is provided, filters to that namespace only.
-
-#### `GetNamespaces(ctx context.Context) ([]string, error)`
-
-Lists all namespaces the authenticated client has access to.
 
 #### `ListSecrets(ctx context.Context, namespace ...string) (map[string]map[string]string, error)` ⭐ NEW
 

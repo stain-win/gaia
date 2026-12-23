@@ -15,7 +15,7 @@ cd /path/to/gaia
 make build-js-client
 ```
 
-### From npm (Once Published)
+### From npm
 
 ```bash
 npm install @stain-win/gaia-client
@@ -54,8 +54,8 @@ try {
   const secret = await client.getSecret('production', 'database_url');
   console.log(secret);
 
-  // Get all common secrets
-  const secrets = await client.getCommonSecrets();
+  // Get all secrets of this client, and the common ones
+  const secrets = await client.listSecrets();
   console.log(secrets);
 
   // Load into environment
@@ -82,13 +82,6 @@ async function main() {
   });
 
   try {
-    // Check if daemon is unlocked
-    const status = await client.getStatus();
-    if (status === 'locked') {
-      console.log('Daemon is locked!');
-      return;
-    }
-
     // Fetch a secret
     const dbUrl = await client.getSecret('production', 'database_url');
     
@@ -183,13 +176,6 @@ Expected output:
 
 Connecting to Gaia daemon...
 
-📊 Checking daemon status...
-   Status: unlocked
-
-📂 Available namespaces:
-   - common
-   - production
-
 🔑 Fetching specific secret...
    production/database_url: postgres://...
 
@@ -200,7 +186,7 @@ Connecting to Gaia daemon...
 
 ### "Failed to connect to Gaia daemon"
 
-- Check if daemon is running: `./gaia daemon status`
+- Check if daemon is running: `./gaia status`
 - Verify address is correct (default: localhost:50051)
 - Check firewall settings
 
@@ -214,12 +200,12 @@ Connecting to Gaia daemon...
 ### "Permission denied"
 
 - Verify client has access to the namespace
-- Check client registration: `./gaia clients list`
+- Check the client and its policy: `./gaia doctor --client <client-name>`
 - Ensure client certificate CN matches registered client
 
 ### "Daemon is locked"
 
-- Unlock the daemon: `./gaia daemon unlock`
+- Unlock the daemon: `./gaia unlock`
 - Or unlock from TUI: `./gaia` and select "Unlock Gaia"
 
 ## Next Steps
