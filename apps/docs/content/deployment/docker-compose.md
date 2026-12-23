@@ -60,7 +60,7 @@ The stack runs a Linux build of `gaia`. The block asks Docker which architecture
 cd ~/gaia-compose
 # Requires: curl, tar, docker
 # step: download gaia-linux=./bin/gaia
-VERSION=0.0.1-rc.17
+VERSION=0.0.2
 case "$(docker info --format '{{.Architecture}}')" in
   x86_64|amd64) ARCH=x86_64 ;;
   aarch64|arm64) ARCH=arm64 ;;

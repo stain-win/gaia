@@ -27,7 +27,7 @@ The block downloads the release archive and its checksum file, checks the archiv
 cd ~/gaia-quickstart
 # Requires: curl, tar
 # step: download gaia=./gaia
-VERSION=0.0.1-rc.17
+VERSION=0.0.2
 case "$(uname -s)" in
   Linux) OS=Linux ;;
   Darwin) OS=Darwin ;;
@@ -63,7 +63,7 @@ cd ~/gaia-quickstart
 ```
 
 ```text
-Gaia 0.0.1-rc.17
+Gaia 0.0.2
 ```
 
 ## 4. Create the passphrase file
@@ -126,7 +126,7 @@ Gaia daemon status: unlocked
 
 ## 8. Register a client with a policy
 
-A client is an identity for one application. Registering it issues a certificate whose common name is the client name. Registration alone grants no access, so the policy file names what the client may do: read and list the secrets under `my-app/production`.
+A client is an identity for one application. Registering it issues a certificate whose common name is the client name. Registration alone lets a client read all of its own secrets and the common ones, so the policy file narrows what this client may do: read and list the secrets under `my-app/production`.
 
 `-o ./creds` writes the client's certificate bundle to `./creds`: `ca.crt`, `my-app.crt` and `my-app.key`, with the key readable by you only.
 

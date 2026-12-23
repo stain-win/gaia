@@ -1,0 +1,24 @@
+---
+# Finds the SHA-256 of the archive to install in the release checksums file: sets
+# gaia_archive_checksum, or stops the play. Imported by install.yml; split out so
+# deploy/ansible/tests/archive-checksum.yml can run exactly these tasks.
+#
+# A line is "<sha256>  <file name>". It is split on whitespace, with no regular
+# expression: Ansible keeps a doubled backslash as it is in a block scalar, so a
+# pattern written '\\s' never matched and every download was refused.
+
+- name: Extract expected archive checksum
+  ansible.builtin.set_fact:
+    gaia_archive_checksum: >-
+      {{ (gaia_checksums_file.content | b64decode).splitlines()
+         | select('search', '  ' ~ (gaia_download_url | basename | regex_escape) ~ '$')
+         | map('split')
+         | map('first')
+         | first
+         | default('') }}
+
+- name: Verify a checksum was found for this platform
+  ansible.builtin.assert:
+    that:
+      - gaia_archive_checksum | length == 64
+    fail_msg: "No SHA-256 entry for {{ gaia_download_url | basename }} in checksums.txt — refusing to install an unverified binary"

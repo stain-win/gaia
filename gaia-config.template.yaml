@@ -9,7 +9,7 @@
 #   - Windows: %APPDATA%\Gaia\gaia-config.yaml
 #
 # Or specify a custom path when starting Gaia:
-#   gaia daemon start --config /path/to/gaia-config.yaml
+#   gaia start --config /path/to/gaia-config.yaml
 
 # =============================================================================
 # Daemon Configuration
@@ -293,7 +293,7 @@ audit:
 #   export GAIA_LISTEN_ADDR="127.0.0.1:50052"
 #   export GAIA_DB_FILE="/tmp/test-gaia.db"
 #   export GAIA_LOG_LEVEL="debug"
-#   gaia daemon start
+#   gaia start
 #
 # Environment variables take precedence over config file settings.
 

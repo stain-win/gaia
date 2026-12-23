@@ -280,6 +280,14 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 		return fmt.Errorf("failed to load CA credentials: %w", err)
 	}
 
+	// Unlocking opened the database again: the internal audit backend still
+	// holds the closed handle.
+	if d.auditLogger != nil {
+		if err := d.auditLogger.SetDB(d.db); err != nil {
+			gaialog.Get().Error("audit entries are not stored in the database", "error", err)
+		}
+	}
+
 	d.isLocked = false
 	d.status = StatusRunning
 	gaialog.Get().Info("Daemon is now unlocked.")

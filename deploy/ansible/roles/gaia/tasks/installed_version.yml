@@ -1,0 +1,29 @@
+---
+# Decides whether the requested release has to be installed: sets
+# gaia_needs_install. Imported by install.yml; split out so
+# deploy/ansible/tests/installed-version.yml can run exactly these tasks.
+#
+# The first line of `gaia version` is "Gaia <version>". The whole version is
+# compared, not a part of the output: 0.0.1 is also the start of 0.0.1-rc.17 and
+# of 0.0.10, so a substring match would skip those upgrades without a word.
+
+- name: Check if Gaia is already installed
+  ansible.builtin.stat:
+    path: "{{ gaia_binary_path }}"
+  register: gaia_binary_stat
+
+- name: Get installed Gaia version
+  ansible.builtin.command: "{{ gaia_binary_path }} version"
+  register: gaia_installed_version
+  changed_when: false
+  failed_when: false
+  when: gaia_binary_stat.stat.exists
+
+# A binary that does not run or prints no version line is replaced.
+- name: Determine if installation/upgrade is needed
+  ansible.builtin.set_fact:
+    gaia_needs_install: >-
+      {{ (gaia_installed_version.stdout | default('')).splitlines()
+         | map('trim')
+         | select('in', ['Gaia ' ~ gaia_file_version, 'Gaia v' ~ gaia_file_version])
+         | list | length == 0 }}

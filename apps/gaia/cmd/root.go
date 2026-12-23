@@ -4,7 +4,10 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -53,6 +56,9 @@ command's full "Use this when:" / "Use instead:" guidance.`,
 		}
 
 		cfg, err := config.Load(cfgFile)
+		if canRunWithoutConfig(cmd, err) {
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("failed to load configuration: %w", err)
 		}
@@ -88,10 +94,30 @@ command's full "Use this when:" / "Use instead:" guidance.`,
 	},
 }
 
+// canRunWithoutConfig reports whether cmd can go on after loading the
+// configuration failed with err. Only `gaia version` can, and only when the file
+// may not be read: on a server /etc/gaia is closed to everyone but the service
+// account, and any other user can still ask which version is installed.
+func canRunWithoutConfig(cmd *cobra.Command, err error) bool {
+	return err != nil && errors.Is(err, fs.ErrPermission) && cmd.CommandPath() == "gaia version"
+}
+
+// reportError prints err after Cobra has printed its message. A GaiaError also
+// carries the cause and what to do about it, which the message leaves out, so
+// that goes to stderr; any other error is repeated on stdout, as before.
+func reportError(stdout, stderr io.Writer, err error) {
+	var gaiaErr *GaiaError
+	if errors.As(err, &gaiaErr) {
+		_, _ = fmt.Fprintln(stderr, FormatError(gaiaErr))
+		return
+	}
+	_, _ = fmt.Fprintln(stdout, err)
+}
+
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Println(err)
+		reportError(os.Stdout, os.Stderr, err)
 		os.Exit(1)
 	}
 }

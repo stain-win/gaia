@@ -17,11 +17,13 @@ gaia start
 # Unlock with your master passphrase
 gaia unlock
 
-# Add a secret
-gaia secrets add my-app production database-url
+# Register a client, then import its secrets
+gaia clients register my-app -o ./my-app-creds
+echo '{"my-app":{"production":{"database-url":"postgres://localhost/app"}}}' > secrets.json
+gaia secrets import secrets.json && rm secrets.json
 
-# Read it back
-gaia secrets get my-app production database-url
+# Read them back
+gaia secrets export --client my-app
 ```
 
 ---
@@ -54,32 +56,30 @@ make cross-build    # all platforms   → bin/cross-build/
 | `gaia stop` | Gracefully stop the running daemon |
 | `gaia restart` | Send stop signal (re-run `gaia start` to start again) |
 | `gaia status` | Print the current daemon status (`locked` / `unlocked` / `stopped`) |
-| `gaia rotate` | Re-encrypt all secrets under a new master passphrase |
+| `gaia rotate-password` | Re-encrypt all secrets under a new master passphrase |
 
 ### Secrets
 
 ```bash
-gaia secrets add    <client> <namespace> <key>        # add / update a secret
-gaia secrets get    <client> <namespace> <key>        # read a secret
-gaia secrets delete <client> <namespace> <key>        # delete a secret
-gaia secrets list   [client]                          # list all secrets
-gaia secrets import <file>                            # bulk import (YAML/JSON)
-gaia secrets export [client]                          # bulk export
+gaia secrets import <file.json>                      # bulk import (JSON; --overwrite to replace)
+gaia secrets export [--client <client>] [--format yaml]   # export as JSON or YAML
 ```
+
+Add, view and delete single secrets in the TUI (`gaia` → **Manage Data**).
 
 ### Clients
 
 ```bash
-gaia clients register <name>    # register a client and issue mTLS certificates
-gaia clients list               # list all registered clients
-gaia clients revoke  <name>     # revoke a client's access
+gaia clients register <name> -o <dir>    # register a client and write its mTLS certificates to <dir>
 ```
+
+There is no command to revoke a client yet: an admin does it with the `RevokeClient` call of the admin API.
 
 ### Policy
 
 ```bash
 gaia policy get    <client>                     # show access policy
-gaia policy set    <client> <rule>              # set an access policy
+gaia policy set    <client> <policy-file>       # set an access policy from a JSON file
 gaia policy delete <client>                     # remove a policy
 gaia policy list                               # list all policies
 ```
@@ -87,9 +87,9 @@ gaia policy list                               # list all policies
 ### Certificates
 
 ```bash
-gaia certs generate    # generate CA + server + admin-client certificates
-gaia certs list        # list existing certificates
-gaia certs renew       # renew expiring certificates
+gaia certs generate                        # generate CA + server + admin-client certificates
+gaia certs create-server <name>            # issue a new server certificate from the CA
+gaia certs create-client <name> [--admin]  # issue a new client certificate from the CA
 ```
 
 ### TUI
@@ -155,10 +155,10 @@ gaia dev [--dir ./gaia-dev] [--passphrase "mypass"] [--seed ./seed.yaml]
 ```yaml
 secrets:
   - namespace: app
-    key: DATABASE_URL
+    key: database_url
     value: postgres://localhost/devdb
   - namespace: app
-    key: API_KEY
+    key: api_key
     value: dev-api-key-123
 ```
 

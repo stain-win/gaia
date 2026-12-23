@@ -1,17 +1,17 @@
-# '@stain-win/gaia-client'
+# @stain-win/gaia-client
 
 TypeScript/JavaScript client library for [Gaia](https://github.com/stain-win/gaia) - a secure, self-hosted secret management daemon.
 
 ## Installation
 
 ```bash
-npm install '@stain-win/gaia-client'
+npm install @stain-win/gaia-client
 ```
 
 ## Quick Start
 
 ```typescript
-import { createClient } from @stain-win/gaia-client';
+import { createClient } from '@stain-win/gaia-client';
 
 // Connect to Gaia daemon
 const client = await createClient({
@@ -26,13 +26,13 @@ try {
   const dbUrl = await client.getSecret('production', 'database_url');
   console.log('Database URL:', dbUrl);
 
-  // Get all common secrets
-  const secrets = await client.getCommonSecrets();
+  // Get all secrets of this client, and the common ones
+  const secrets = await client.listSecrets();
   console.log('All secrets:', secrets);
 
   // Load secrets into environment variables
   await client.loadEnv();
-  // Now accessible as: process.env.GAIA_PRODUCTION_DATABASE_URL
+  // Now accessible as: process.env.DATABASE_URL
 
 } finally {
   await client.close();
@@ -106,26 +106,6 @@ Fetches a single secret from a specific namespace.
 const apiKey = await client.getSecret('production', 'api_key');
 ```
 
-##### `getCommonSecrets(namespace?: string): Promise<SecretsMap>`
-
-Fetches secrets from the "common" area.
-
-**Parameters:**
-- `namespace` (optional): If provided, returns secrets only for this namespace
-
-**Returns:** Map of namespace names to their secrets (key-value pairs)
-
-**Example:**
-```typescript
-// Get all common secrets
-const allSecrets = await client.getCommonSecrets();
-// { production: { api_key: '...', db_url: '...' }, staging: { ... } }
-
-// Get secrets from specific namespace
-const prodSecrets = await client.getCommonSecrets('production');
-// { production: { api_key: '...', db_url: '...' } }
-```
-
 ##### `loadEnv(options?: LoadEnvOptions): Promise<void>`
 
 Loads all accessible secrets into `process.env`.
@@ -148,31 +128,6 @@ console.log(process.env.API_KEY);
 // To load with a custom prefix and namespace included:
 // await client.loadEnv({ prefix: 'GAIA', useNamespace: true });
 // console.log(process.env.GAIA_PRODUCTION_DATABASE_URL);
-```
-
-##### `getStatus(): Promise<string>`
-
-Checks the current operational status of the Gaia daemon.
-
-**Returns:** Status string (e.g., "locked", "unlocked", "offline")
-
-**Example:**
-```typescript
-const status = await client.getStatus();
-console.log('Daemon status:', status);
-```
-
-##### `getNamespaces(): Promise<string[]>`
-
-Lists all namespaces the authenticated client has access to.
-
-**Returns:** Array of namespace names
-
-**Example:**
-```typescript
-const namespaces = await client.getNamespaces();
-console.log('Available namespaces:', namespaces);
-// ['common', 'production', 'staging']
 ```
 
 ##### `listSecrets(namespace?: string): Promise<SecretsMap>` ⭐ NEW
@@ -251,7 +206,7 @@ type SecretsMap = Record<string, Record<string, string>>;
 ### Manual Connection Management
 
 ```typescript
-import { GaiaClient } from ''@stain-win/gaia-client'';
+import { GaiaClient } from '@stain-win/gaia-client';
 
 const client = new GaiaClient({
   address: 'localhost:50051',
@@ -322,7 +277,7 @@ try {
 
 ```typescript
 import express from 'express';
-import { createClient } from ''@stain-win/gaia-client'';
+import { createClient } from '@stain-win/gaia-client';
 
 const app = express();
 
@@ -337,7 +292,7 @@ const client = await createClient({
 await client.loadEnv();
 
 // Access secrets via environment variables
-const dbUrl = process.env.GAIA_PRODUCTION_DATABASE_URL;
+const dbUrl = process.env.DATABASE_URL;
 
 app.listen(3000, () => {
   console.log('Server started');

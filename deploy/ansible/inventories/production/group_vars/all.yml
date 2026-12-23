@@ -4,9 +4,9 @@
 # These variables apply to all hosts in the production inventory.
 # Override in host_vars for individual server customization.
 
-# Gaia version to install, WITHOUT a leading "v" (for example 0.0.1-rc.17).
-# Required: there is no "latest" lookup.
-gaia_version: "0.0.1-rc.17"
+# Gaia version to install, WITHOUT a leading "v" (for example 1.2.3).
+# Required: there is no "latest" lookup. `make release-pins` sets it at release time.
+gaia_version: "0.0.2"
 
 # Master passphrase. Never write the value here. Keep it in an Ansible Vault
 # file and reference it, for example:

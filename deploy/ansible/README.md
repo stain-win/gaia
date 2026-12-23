@@ -80,7 +80,7 @@ Required:
 
 | Variable | Description |
 |----------|-------------|
-| `gaia_version` | Release to install, WITHOUT a leading `v` (for example `0.0.1-rc.17`). The inventories set it. |
+| `gaia_version` | Release to install, WITHOUT a leading `v` (for example `1.2.3`). The inventories set it. |
 | `gaia_passphrase` | The master passphrase. Supply it from Ansible Vault. Needed on the first run, when the database does not exist yet, and again whenever the passphrase file is missing or empty. Never commit the value. |
 | `gaia_audit_hmac_key` | Audit-log HMAC key. While audit logging is on, the play refuses any key shorter than 32 characters, any key built from fewer than 8 distinct characters, the role default, the inventory placeholders, and any key containing "change", "placeholder", "example" or "test-key" (any letter case). Generate one with `openssl rand -hex 32`. |
 
@@ -117,7 +117,7 @@ ansible-playbook -i inventories/production/hosts.yml site.yml --ask-vault-pass
 
 # Another version
 ansible-playbook -i inventories/production/hosts.yml site.yml \
-  --extra-vars "gaia_version=0.0.1-rc.17"
+  --extra-vars "gaia_version=1.2.3"
 
 # Dry run
 ansible-playbook -i inventories/production/hosts.yml site.yml --check
@@ -264,7 +264,7 @@ Set the new `gaia_version` and run the install and service tags:
 ```bash
 ansible-playbook -i inventories/production/hosts.yml site.yml \
   --tags install,service \
-  --extra-vars "gaia_version=0.0.2"
+  --extra-vars "gaia_version=1.2.3"
 ```
 
 The playbook downloads and verifies the new binary, stops the service,

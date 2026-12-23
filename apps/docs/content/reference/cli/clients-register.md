@@ -50,14 +50,15 @@ be located separately — it comes from the daemon's RegisterClient response,
 so this command works even when the CLI runs on a different host from the
 daemon.
 
-Re-running register against a directory that already holds any of the three
-bundle files refuses, naming the conflicting file, and writes nothing; pass
---force to overwrite. This protects a running service's certificate from
-being silently invalidated by a retrying caller.
+Running register against a directory that already holds any of the three
+bundle files refuses, naming the conflicting file, and neither registers the
+client nor writes anything. Give each client its own directory with
+--output-dir, or pass --force to overwrite. This protects a running service's
+certificate from being silently replaced. A name can be registered once.
 
-Registration confers no access on its own. Pass --policy <file> to apply a
-policy in the same call; without it the client has no policy until one is
-set separately with 'gaia policy set'.
+A new client gets the default policy: it can read and list its own secrets and
+the common ones. Pass --policy <file> to replace that policy in the same call,
+or change it later with 'gaia policy set'.
 
 Use this when: the normal path for granting an application access — it
 creates the client record AND writes the three-file bundle in one call. It

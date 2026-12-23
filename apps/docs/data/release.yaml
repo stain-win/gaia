@@ -2,6 +2,8 @@
 # Every pinned version on a guide page must equal this tag (Plan 16's
 # release-pin test), and `make guide-binary` stamps the binary the runner
 # substitutes for the download step with it, so the page's `./gaia version`
-# check passes verbatim. Flipped at release time (Plan 14) together with
-# data/since.yaml.
-tag: v0.0.1-rc.17
+# check passes verbatim. Flipped at release time together with data/since.yaml:
+# run `make release-pins VERSION=<x.y.z>` in the commit you are about to tag. It
+# sets this tag, the guide pages and the Ansible inventories, and the release-pin
+# test fails when one of them differs.
+tag: v0.0.2

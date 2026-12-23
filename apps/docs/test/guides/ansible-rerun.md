@@ -87,7 +87,7 @@ The same inventory and extra variables as step 4 of the guide, but with the chan
 cd ~/gaia-ansible
 # Requires: ./inventory.ini, ~/ansible-venv/bin/ansible-playbook, ~/.gaia/ansible-vars-changed.yml, sudo
 ~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml \
-  -e gaia_version=0.0.1-rc.17 \
+  -e gaia_version=0.0.2 \
   -e gaia_listen_addr=127.0.0.1:50051 \
   -e "@$HOME/.gaia/ansible-vars-changed.yml" | tee ~/rerun-play.log
 grep -q 'failed=0' ~/rerun-play.log

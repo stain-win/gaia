@@ -6,8 +6,8 @@
 // loadSpecs and runnableBlocks, never a second list of pages), the committed
 // skill, the reference Compose file, the systemd unit and the Ansible unit
 // template. The command-existence check also reads every page under
-// apps/docs/content (fenced blocks and inline code spans), the deploy READMEs and
-// the three client-library READMEs (WR-09). The shell-level mirror of this check
+// apps/docs/content (fenced blocks and inline code spans), the deploy READMEs,
+// the client-library READMEs (WR-09) and the repository's own. The shell-level mirror of this check
 // for the CLI's own hints is apps/gaia/cmd/hints_test.go.
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
@@ -256,15 +256,15 @@ async function walk(dir, keep) {
 }
 
 // The surfaces of the command-existence check only: every docs page, the deploy
-// READMEs and the library READMEs. Separate from surfaces() on purpose: the
+// READMEs, the library READMEs and the repository's own. Separate from surfaces() on purpose: the
 // generated reference documents --unsafe and `gaia dev`, so this set must not
-// feed the forbidden-pattern test. The repository root README.md is out of scope
-// (its reduction is Phase 5 work).
+// feed the forbidden-pattern test, and neither must the READMEs that show dev mode.
 async function commandSurfaces() {
   const files = [
     ...(await walk(path.join(appDir, 'content'), (n) => n.endsWith('.md') || n.endsWith('.mdx'))),
     ...(await walk(path.join(repoRoot, 'deploy'), (n) => n === 'README.md')),
-    ...['go', 'js', 'rust'].map((lib) => path.join(repoRoot, 'libs', lib, 'README.md'))
+    ...['go', 'js', 'rust'].map((lib) => path.join(repoRoot, 'libs', lib, 'README.md')),
+    ...['README.md', 'apps/gaia/README.md', 'libs/js/QUICKSTART.md'].map((rel) => path.join(repoRoot, rel))
   ]
   const out = []
   for (const file of files) {
@@ -349,7 +349,7 @@ test('every command in every docs page, deploy README and library README is a pa
   const known = await cliCommands()
   const docs = await commandSurfaces()
   assert.ok(docs.length >= FLOOR_FILES, `read only ${docs.length} files: the walk is broken`)
-  for (const must of ['deploy/docker/README.md', 'deploy/ansible/README.md', 'libs/go/README.md', 'libs/js/README.md', 'libs/rust/README.md', 'apps/docs/content/deployment/docker-compose.md']) {
+  for (const must of ['README.md', 'apps/gaia/README.md', 'libs/js/QUICKSTART.md', 'deploy/docker/README.md', 'deploy/ansible/README.md', 'libs/go/README.md', 'libs/js/README.md', 'libs/rust/README.md', 'apps/docs/content/deployment/docker-compose.md']) {
     assert.ok(docs.some((d) => d.name === must), `${must} is read`)
   }
   const { problems, seen } = checkCommands(docs, known)

@@ -1,0 +1,25 @@
+---
+# Role test: the archive-checksum tasks of the gaia role. Driven by
+# run-role-tests.sh (cases D1-D2), which passes checksums (the text of a
+# checksums.txt), gaia_download_url and want_checksum.
+
+- name: Role test - archive checksum
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Provide the file the way slurp returns it
+      ansible.builtin.set_fact:
+        gaia_checksums_file:
+          content: "{{ checksums | b64encode }}"
+
+    - name: Run the role's archive-checksum tasks
+      ansible.builtin.import_tasks: ../roles/gaia/tasks/archive_checksum.yml
+
+    - name: The checksum is the archive's own
+      ansible.builtin.assert:
+        that:
+          - gaia_archive_checksum == want_checksum
+        fail_msg: "wrong checksum: {{ gaia_archive_checksum }}"

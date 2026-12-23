@@ -4,7 +4,8 @@
 # Less strict settings for development/testing
 
 # Gaia version to install, WITHOUT a leading "v". Required: there is no "latest".
-gaia_version: "0.0.1-rc.17"
+# `make release-pins` sets it at release time.
+gaia_version: "0.0.2"
 
 # Master passphrase. Never write the value here. Keep it in an Ansible Vault
 # file and reference it, for example:

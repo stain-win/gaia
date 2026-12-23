@@ -41,7 +41,7 @@ The role lives in the `deploy/ansible` directory of the Gaia repository. The blo
 cd ~
 # Requires: curl, tar
 # step: download ansible=./gaia-ansible gaia=/usr/local/bin/gaia
-VERSION=0.0.1-rc.17
+VERSION=0.0.2
 curl -fsSLo gaia-source.tar.gz "https://github.com/stain-win/gaia/archive/refs/tags/v${VERSION}.tar.gz"
 mkdir -p gaia-ansible
 tar -xzf gaia-source.tar.gz --strip-components=3 -C gaia-ansible "gaia-${VERSION}/deploy/ansible"
@@ -78,7 +78,7 @@ Never write either value on the `ansible-playbook` command line, where it lands 
 
 ```text
 ~/ansible-venv/bin/ansible-vault encrypt ~/.gaia/ansible-vars.yml
-~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml -e gaia_version=0.0.1-rc.17 -e "@$HOME/.gaia/ansible-vars.yml" --ask-vault-pass
+~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml -e gaia_version=0.0.2 -e "@$HOME/.gaia/ansible-vars.yml" --ask-vault-pass
 ```
 
 ## 4. Run the play
@@ -99,7 +99,7 @@ cat > inventory.ini <<'EOF'
 localhost ansible_connection=local
 EOF
 ~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml \
-  -e gaia_version=0.0.1-rc.17 \
+  -e gaia_version=0.0.2 \
   -e gaia_listen_addr=127.0.0.1:50051 \
   -e "@$HOME/.gaia/ansible-vars.yml"
 ```
@@ -146,7 +146,7 @@ Re-running is how you apply any other changed variable to every host. The second
 cd ~/gaia-ansible
 # Requires: ./inventory.ini, ~/ansible-venv/bin/ansible-playbook, ~/.gaia/ansible-vars.yml, sudo
 ~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml \
-  -e gaia_version=0.0.1-rc.17 \
+  -e gaia_version=0.0.2 \
   -e gaia_listen_addr=127.0.0.1:50051 \
   -e "@$HOME/.gaia/ansible-vars.yml"
 sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
@@ -180,7 +180,7 @@ Gaia daemon status: unlocked
 
 ## 8. Register a client with a policy
 
-A client is an identity for one application. Registering it issues a certificate whose common name is the client name, and registration alone grants no access, so the policy file names what the client may do: read and list the secrets under `my-app/production`. The block writes the policy and registers the client as `gaia`, with its certificate bundle going to `/var/lib/gaia/bundles/my-app`.
+A client is an identity for one application. Registering it issues a certificate whose common name is the client name, and registration alone lets a client read all of its own secrets and the common ones, so the policy file narrows what this client may do: read and list the secrets under `my-app/production`. The block writes the policy and registers the client as `gaia`, with its certificate bundle going to `/var/lib/gaia/bundles/my-app`.
 
 ```sh
 cd ~
