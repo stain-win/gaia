@@ -185,8 +185,9 @@ This design minimizes the window for memory-scraping attacks.
 
 ```bash
 # Download the latest release (Linux amd64)
-VERSION=$(curl -s https://api.github.com/repos/stain-win/gaia/releases/latest | grep tag_name | cut -d '"' -f 4)
-wget https://github.com/stain-win/gaia/releases/download/${VERSION}/gaia_${VERSION}_Linux_x86_64.tar.gz
+TAG=$(curl -s "https://api.github.com/repos/stain-win/gaia/releases?per_page=1" | grep '"tag_name":' | cut -d '"' -f 4)
+VERSION=${TAG#v}
+wget https://github.com/stain-win/gaia/releases/download/${TAG}/gaia_${VERSION}_Linux_x86_64.tar.gz
 
 # Extract and install
 tar -xzf gaia_${VERSION}_Linux_x86_64.tar.gz
@@ -272,12 +273,18 @@ In the TUI:
 
 Download from the [releases page](https://github.com/stain-win/gaia/releases).
 
+The commands below pick the newest release, release candidates included. The tag
+starts with `v` (`v1.2.3`) and the file names leave it out
+(`gaia_1.2.3_Linux_x86_64.tar.gz`), so they use `TAG` for one and `VERSION` for
+the other.
+
 #### Linux (amd64)
 
 ```bash
 # Download the latest version
-VERSION=$(curl -s https://api.github.com/repos/stain-win/gaia/releases/latest | grep tag_name | cut -d '"' -f 4)
-wget https://github.com/stain-win/gaia/releases/download/${VERSION}/gaia_${VERSION}_Linux_x86_64.tar.gz
+TAG=$(curl -s "https://api.github.com/repos/stain-win/gaia/releases?per_page=1" | grep '"tag_name":' | cut -d '"' -f 4)
+VERSION=${TAG#v}
+wget https://github.com/stain-win/gaia/releases/download/${TAG}/gaia_${VERSION}_Linux_x86_64.tar.gz
 
 # Extract
 tar -xzf gaia_${VERSION}_Linux_x86_64.tar.gz
@@ -294,8 +301,9 @@ gaia version
 
 ```bash
 # Download the latest version
-VERSION=$(curl -s https://api.github.com/repos/stain-win/gaia/releases/latest | grep tag_name | cut -d '"' -f 4)
-wget https://github.com/stain-win/gaia/releases/download/${VERSION}/gaia_${VERSION}_Linux_arm64.tar.gz
+TAG=$(curl -s "https://api.github.com/repos/stain-win/gaia/releases?per_page=1" | grep '"tag_name":' | cut -d '"' -f 4)
+VERSION=${TAG#v}
+wget https://github.com/stain-win/gaia/releases/download/${TAG}/gaia_${VERSION}_Linux_arm64.tar.gz
 
 # Extract and install
 tar -xzf gaia_${VERSION}_Linux_arm64.tar.gz
@@ -307,8 +315,9 @@ sudo mv gaia /usr/local/bin/
 
 ```bash
 # Download the latest version
-VERSION=$(curl -s https://api.github.com/repos/stain-win/gaia/releases/latest | grep tag_name | cut -d '"' -f 4)
-curl -LO https://github.com/stain-win/gaia/releases/download/${VERSION}/gaia_${VERSION}_Darwin_arm64.tar.gz
+TAG=$(curl -s "https://api.github.com/repos/stain-win/gaia/releases?per_page=1" | grep '"tag_name":' | cut -d '"' -f 4)
+VERSION=${TAG#v}
+curl -LO https://github.com/stain-win/gaia/releases/download/${TAG}/gaia_${VERSION}_Darwin_arm64.tar.gz
 
 # Extract and install
 tar -xzf gaia_${VERSION}_Darwin_arm64.tar.gz
@@ -320,8 +329,9 @@ sudo mv gaia /usr/local/bin/
 
 ```bash
 # Download the latest version
-VERSION=$(curl -s https://api.github.com/repos/stain-win/gaia/releases/latest | grep tag_name | cut -d '"' -f 4)
-curl -LO https://github.com/stain-win/gaia/releases/download/${VERSION}/gaia_${VERSION}_Darwin_x86_64.tar.gz
+TAG=$(curl -s "https://api.github.com/repos/stain-win/gaia/releases?per_page=1" | grep '"tag_name":' | cut -d '"' -f 4)
+VERSION=${TAG#v}
+curl -LO https://github.com/stain-win/gaia/releases/download/${TAG}/gaia_${VERSION}_Darwin_x86_64.tar.gz
 
 # Extract and install
 tar -xzf gaia_${VERSION}_Darwin_x86_64.tar.gz
@@ -337,10 +347,11 @@ Or using PowerShell:
 
 ```powershell
 # Get latest version
-$VERSION = (Invoke-RestMethod -Uri "https://api.github.com/repos/stain-win/gaia/releases/latest").tag_name
+$TAG = @(Invoke-RestMethod -Uri "https://api.github.com/repos/stain-win/gaia/releases?per_page=1")[0].tag_name
+$VERSION = $TAG -replace '^v', ''
 
 # Download
-Invoke-WebRequest -Uri "https://github.com/stain-win/gaia/releases/download/$VERSION/gaia_${VERSION}_Windows_x86_64.zip" -OutFile "gaia.zip"
+Invoke-WebRequest -Uri "https://github.com/stain-win/gaia/releases/download/$TAG/gaia_${VERSION}_Windows_x86_64.zip" -OutFile "gaia.zip"
 
 # Extract
 Expand-Archive -Path gaia.zip -DestinationPath .
@@ -354,12 +365,12 @@ Move-Item gaia.exe C:\Windows\System32\
 All releases include checksums, and `checksums.txt` itself is signed with
 [cosign](https://github.com/sigstore/cosign) (keyless, via the repository's
 GitHub Actions identity). `gaia update --install` performs both verifications
-automatically; to verify a manual download:
+automatically; to verify a manual download, with `TAG` still set from the commands above:
 
 ```bash
 # Download checksums and their signature bundle
-wget https://github.com/stain-win/gaia/releases/download/${VERSION}/checksums.txt
-wget https://github.com/stain-win/gaia/releases/download/${VERSION}/checksums.txt.sigstore.json
+wget https://github.com/stain-win/gaia/releases/download/${TAG}/checksums.txt
+wget https://github.com/stain-win/gaia/releases/download/${TAG}/checksums.txt.sigstore.json
 
 # 1. Authenticate the checksums file (proves it came from this repo's release workflow)
 cosign verify-blob \
