@@ -1084,6 +1084,15 @@ common/staging/api_key          →  GAIA_STAGING_API_KEY
 common/third-party/stripe_key   →  GAIA_THIRD_PARTY_STRIPE_KEY
 ```
 
+For a program that expects plain names, drop both parts. This runs `app.js` with
+`DATABASE_URL` instead of `GAIA_PRODUCTION_DATABASE_URL`:
+
+```bash
+gaia exec -n production --strip-prefix --no-namespace -- node app.js
+```
+
+If two secrets would get the same name, the command does not run.
+
 **Example Use Case:**
 
 ```bash

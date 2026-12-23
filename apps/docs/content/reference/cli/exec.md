@@ -20,6 +20,7 @@ Available since: v0.0.1-rc.7
 | `--address` |  | Override Gaia daemon address (host:port) |
 | `--dry-run` | `false` | Preview injected variable names without running the command |
 | `--namespace`, `-n` |  | Only inject secrets from this namespace |
+| `--no-namespace` | `false` | Leave the namespace out of variable names |
 | `--strip-prefix` | `false` | Remove the GAIA\_ prefix from variable names |
 
 ## Inherited flags
@@ -40,6 +41,13 @@ Flags:
   --namespace  Only inject secrets from a specific namespace
   --dry-run    Preview injected variable names without running the command
   --strip-prefix  Remove the GAIA_ prefix from variable names
+  --no-namespace  Leave the namespace out of variable names
+
+With --strip-prefix and --no-namespace together, production/database_url becomes
+DATABASE_URL, the name the client libraries use by default. A secret then
+replaces an inherited variable of the same name. If two secrets would get the
+same name, --no-namespace refuses to run the command; choose one namespace with
+--namespace.
 
 Example:
   gaia exec -- node server.js
@@ -47,6 +55,7 @@ Example:
   gaia exec -n production -- ./my-binary --flag value
   gaia exec --dry-run -- echo hello
   gaia exec --strip-prefix -- docker compose up
+  gaia exec -n production --strip-prefix --no-namespace -- node server.js
 
 You can override the daemon address:
   gaia exec --address 10.0.0.5:50051 -- node server.js
