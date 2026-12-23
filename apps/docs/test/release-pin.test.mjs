@@ -2,9 +2,12 @@
 // data/release.yaml, the same tag `make guide-binary` stamps into the binary the
 // runner substitutes for the download step. A page that says one version while
 // the stamped binary says another fails the page's own `./gaia version` check;
-// this test fails earlier and names the page.
+// this test fails earlier and names the page. The Ansible inventories install the
+// same version; `make release-pins` moves all of them together.
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +25,8 @@ const readTag = async () => parseYaml(await readFile(path.join(APP_DIR, 'data', 
 
 /**
  * Every version a set of blocks states: the `VERSION=` assignments inside a
- * download block and the `Gaia <version>` lines of any expected output.
+ * download block, the `gaia_version=` an Ansible command passes, and the
+ * `Gaia <version>` lines of any expected output.
  *
  * @returns {{where: string, what: string, value: string}[]}
  */
@@ -34,6 +38,9 @@ export function statedVersions(blocks) {
       for (const m of b.code.matchAll(/^\s*VERSION=(\S+)/gm)) {
         out.push({ where, what: 'VERSION= assignment', value: m[1].replace(/^["']|["']$/g, '') })
       }
+    }
+    for (const m of b.code.matchAll(/\bgaia_version=(\S+)/g)) {
+      out.push({ where, what: 'gaia_version=', value: m[1] })
     }
     for (const m of (b.expected ?? '').matchAll(/^Gaia (\S+)\s*$/gm)) {
       out.push({ where, what: 'expected Gaia line', value: m[1] })
@@ -62,6 +69,12 @@ test('the helper finds a stale VERSION= in a download block and a stale Gaia lin
   assert.match(versionMismatches(blocks, '0.0.9')[0], /^p\.md:20: expected Gaia line says 0\.0\.1-rc\.17/)
 })
 
+test('the helper finds a stale gaia_version= in an Ansible command', () => {
+  const blocks = [{ file: 'p.md', line: 5, code: 'cd ~\n# Requires: none\nansible-playbook site.yml \\\n  -e gaia_version=0.0.9 \\\n  -e x=1', expected: undefined }]
+  assert.deepEqual(versionMismatches(blocks, '1.2.3'), ['p.md:5: gaia_version= says 0.0.9, release.yaml says 1.2.3'])
+  assert.deepEqual(versionMismatches(blocks, '0.0.9'), [])
+})
+
 test('the helper accepts blocks that all agree and blocks that state no version', () => {
   const blocks = [
     { file: 'p.md', line: 5, code: 'cd ~\n# Requires: none\n# step: download gaia=./gaia\nVERSION="1.2.3"', expected: undefined },
@@ -88,6 +101,49 @@ test('every guide spec source states only the release.yaml version', async () =>
     problems.push(...versionMismatches(blocks, version))
   }
   assert.deepEqual(problems, [])
+})
+
+test('the Ansible inventories install the release.yaml version', async () => {
+  const version = (await readTag()).replace(/^v/, '')
+  for (const name of ['production', 'staging']) {
+    const vars = parseYaml(await readFile(path.join(REPO_ROOT, 'deploy', 'ansible', 'inventories', name, 'group_vars', 'all.yml'), 'utf8'))
+    assert.equal(vars.gaia_version, version, `the ${name} inventory: run make release-pins VERSION=${version}`)
+  }
+})
+
+test('make release-pins moves every pin, and only the pins', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'gaia-pins-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  for (const p of ['apps/docs/data', 'apps/docs/content', 'apps/docs/test/guides', 'deploy/ansible/inventories']) {
+    await cp(path.join(REPO_ROOT, p), path.join(root, p), { recursive: true })
+  }
+  const script = path.join(REPO_ROOT, 'scripts', 'set-release-pins.sh')
+  const run = (version) => spawnSync('bash', [script, version], { env: { ...process.env, RELEASE_PINS_ROOT: root }, encoding: 'utf8' })
+  const read = (p) => readFile(path.join(root, p), 'utf8')
+
+  for (const bad of ['', 'v9.8.7', '9.8', 'latest', '9.8.7; id']) assert.notEqual(run(bad).status, 0, `accepted ${JSON.stringify(bad)}`)
+
+  const old = (await readTag()).replace(/^v/, '')
+  const since = await read('apps/docs/data/since.yaml')
+  const result = run('9.8.7-rc.6')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(parseYaml(await read('apps/docs/data/release.yaml')).tag, 'v9.8.7-rc.6')
+  for (const name of ['production', 'staging']) {
+    assert.equal(parseYaml(await read(`deploy/ansible/inventories/${name}/group_vars/all.yml`)).gaia_version, '9.8.7-rc.6')
+  }
+  let stated = 0
+  for (const { sourcePath } of await runner.loadSpecs()) {
+    const rel = path.relative(REPO_ROOT, sourcePath)
+    if (!rel.startsWith('apps/docs/')) continue // the skill states no version
+    const blocks = runnableBlocks(await read(rel), rel)
+    stated += statedVersions(blocks).length
+    assert.deepEqual(versionMismatches(blocks, '9.8.7-rc.6'), [])
+  }
+  assert.ok(stated >= 9, `only ${stated} pins found in the guides`)
+  assert.equal(await read('apps/docs/data/since.yaml'), since, 'since.yaml is history, not a pin')
+  // and back again: nothing but the version changed
+  assert.equal(run(old).status, 0)
+  assert.equal(await read('apps/docs/content/deployment/ansible.md'), await readFile(path.join(REPO_ROOT, 'apps/docs/content/deployment/ansible.md'), 'utf8'))
 })
 
 test('the guide-binary recipe reads apps/docs/data/release.yaml', async () => {

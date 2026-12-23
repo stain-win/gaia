@@ -29,7 +29,7 @@ The block downloads the Linux release archive for this machine's architecture an
 cd ~/gaia-systemd
 # Requires: curl, tar
 # step: download gaia=./gaia
-VERSION=0.0.1-rc.17
+VERSION=0.0.2
 case "$(uname -m)" in
   x86_64) ARCH=x86_64 ;;
   aarch64|arm64) ARCH=arm64 ;;
@@ -57,7 +57,7 @@ sudo install -m 0755 gaia /usr/local/bin/gaia
 ```
 
 ```text
-Gaia 0.0.1-rc.17
+Gaia 0.0.2
 ```
 
 ## 4. Create the service user and directories
@@ -252,7 +252,7 @@ Gaia daemon status: unlocked
 
 ## 9. Register a client with a policy
 
-A client is an identity for one application. Registering it issues a certificate whose common name is the client name, and registration alone grants no access, so the policy file names what the client may do: read and list the secrets under `my-app/production`. The first block writes the policy and registers the client as `gaia`, with its certificate bundle going to `/var/lib/gaia/bundles/my-app`.
+A client is an identity for one application. Registering it issues a certificate whose common name is the client name, and registration alone lets a client read all of its own secrets and the common ones, so the policy file narrows what this client may do: read and list the secrets under `my-app/production`. The first block writes the policy and registers the client as `gaia`, with its certificate bundle going to `/var/lib/gaia/bundles/my-app`.
 
 ```sh
 cd ~
