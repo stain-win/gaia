@@ -610,7 +610,7 @@ func (c *Client) Close() error
 #### Installation
 
 ```bash
-npm install @stain-win/gaia
+npm install @stain-win/gaia-client
 ```
 
 #### Basic Usage (TypeScript)
@@ -746,7 +746,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gaia-client = "0.1"
+gaia-client = "0.0.1"
 tokio = { version = "1.0", features = ["full"] }
 ```
 

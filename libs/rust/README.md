@@ -18,7 +18,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gaia-client = "0.1"
+gaia-client = "0.0.1"
 tokio = { version = "1.0", features = ["full"] }
 ```
 
