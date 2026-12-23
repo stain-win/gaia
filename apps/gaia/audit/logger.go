@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+
+	"go.etcd.io/bbolt"
 )
 
 const (
@@ -93,6 +95,19 @@ func NewLogger(cfg LoggerConfig, backends ...Backend) *Logger {
 	}
 
 	return l
+}
+
+// SetDB passes a newly opened daemon database to the backends that store entries
+// in it. The daemon calls it after every unlock.
+func (l *Logger) SetDB(db *bbolt.DB) error {
+	for _, backend := range l.backends {
+		if internal, ok := backend.(*InternalBackend); ok {
+			if err := internal.SetDB(db); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // worker processes entries from the channel and writes to all backends.
