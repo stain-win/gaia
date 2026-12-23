@@ -283,6 +283,21 @@ var screenSpecs = map[screen]screenSpec{
 		body:   (*model).renderExportOptionsView,
 		update: (*model).updatePolicyExport,
 	},
+	settingsScreen: {
+		crumbs: []string{"Home", "Settings"},
+		title:  "Settings",
+		meta:   settingsMeta,
+		help:   []helpEntry{{"↑/↓", "navigate"}, {"enter", "edit"}, {"b/esc", "back"}},
+		helpFn: settingsHelp,
+		body: func(m *model, w, _ int) string {
+			if m.settings == nil {
+				return loadingState("Reading the configuration", m.anim.frame, w)
+			}
+			return m.settings.view(w, m.anim.frame)
+		},
+		update:    (*model).updateSettings,
+		textEntry: func(m *model) bool { return m.settings != nil && m.settings.form != nil },
+	},
 	unlockScreen: {
 		crumbs:    []string{"Home", "Unlock"},
 		title:     "Unlock Gaia",
