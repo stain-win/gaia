@@ -24,6 +24,13 @@
 # Case I1: a second render with fresh facts and unchanged variables changes
 #   nothing (WR-11: no run-time timestamp in a template).
 # Case C1: the config template task sets diff: false (tests/task-attrs.yml).
+# Cases V1-V2: the installed-version check (roles/gaia/tasks/installed_version.yml):
+#   V1 installs when the versions differ, also when one is the start of the other
+#   (0.0.1 and 0.0.1-rc.17), and when there is no usable binary; V2 leaves an
+#   equal version alone.
+# Cases D1-D2: the archive checksum lookup (roles/gaia/tasks/archive_checksum.yml):
+#   D1 finds the archive's own SHA-256 in a checksums.txt, D2 stops the play when the
+#   file has no entry for the archive.
 # Case W1: the guard is wired into site.yml for --tags service (--list-tasks).
 set -euo pipefail
 
@@ -758,6 +765,84 @@ if [ "$RC" -ne 0 ]; then
   fail C1 "${c1_reason:-the task-attrs play failed (exit $RC)}"
 else
   pass C1
+fi
+
+# ---------------------------------------------------------------- V1-V2 ----
+
+# version_case INSTALLED REQUESTED WANT: a stub binary reports INSTALLED the way
+# `gaia version` does ("none": no binary, "broken": it exits 1 and prints nothing).
+# Sets OUT and RC; RC is 0 when the role decides WANT (true: install).
+version_case() {
+  new_dir "v-$1-$2"
+  local stub="$DIR/gaia"
+  case "$1" in
+    none) ;;
+    broken) printf '#!/bin/sh\nexit 1\n' >"$stub" ;;
+    *) printf '#!/bin/sh\nprintf "Gaia %%s\\n  Commit:  abc\\n  Go:      go1.26.12\\n" "%s"\n' "$1" >"$stub" ;;
+  esac
+  if [ -f "$stub" ]; then chmod 0755 "$stub"; fi
+  {
+    printf 'gaia_binary_path: "%s"\n' "$stub"
+    printf 'gaia_file_version: "%s"\n' "$2"
+    printf 'want_install: %s\n' "$3"
+  } >"$DIR/vars.yml"
+  run_playbook "$here/installed-version.yml" "$DIR/vars.yml"
+}
+
+v1_bad=""
+for pair in 0.0.1-rc.17:0.0.1 0.0.1:0.0.1-rc.17 0.0.10:0.0.1 0.0.1:0.0.10 0.0.1:0.0.2 1.26.1:1.26.12 none:0.0.1 broken:0.0.1; do
+  version_case "${pair%%:*}" "${pair##*:}" true
+  if [ "$RC" -ne 0 ]; then v1_bad="$v1_bad installed ${pair%%:*}, requested ${pair##*:};"; fi
+done
+if [ -n "$v1_bad" ]; then
+  fail V1 "no install for:$v1_bad"
+else
+  pass V1
+fi
+
+v2_bad=""
+for pair in 0.0.1:0.0.1 v0.0.1:0.0.1 0.0.1-rc.17:0.0.1-rc.17; do
+  version_case "${pair%%:*}" "${pair##*:}" false
+  if [ "$RC" -ne 0 ]; then v2_bad="$v2_bad installed ${pair%%:*}, requested ${pair##*:};"; fi
+done
+if [ -n "$v2_bad" ]; then
+  fail V2 "an equal version is installed again for:$v2_bad"
+else
+  pass V2
+fi
+
+# ---------------------------------------------------------------- D1-D2 ----
+
+sum_linux="$(gen_secret)$(gen_secret | cut -c1-16)"
+sum_other="$(gen_secret)$(gen_secret | cut -c1-16)"
+checksum_case() { # checksum_case ARCHIVE; sets OUT and RC
+  {
+    printf 'checksums: |\n'
+    printf '  %s  gaia_1.2.3_Darwin_arm64.tar.gz\n' "$sum_other"
+    printf '  %s  gaia_1.2.3_Linux_x86_64.tar.gz\n' "$sum_linux"
+    printf '  %s  gaia_1.2.3_Linux_x86_64.tar.gz.sbom\n' "$sum_other"
+    printf 'gaia_download_url: "https://example.test/v1.2.3/%s"\n' "$1"
+    printf 'want_checksum: "%s"\n' "$sum_linux"
+  } >"$DIR/vars.yml"
+  run_playbook "$here/archive-checksum.yml" "$DIR/vars.yml"
+}
+
+new_dir d1
+checksum_case gaia_1.2.3_Linux_x86_64.tar.gz
+if [ "$RC" -ne 0 ]; then
+  fail D1 "the archive's checksum was not found (exit $RC)"
+else
+  pass D1
+fi
+
+new_dir d2
+checksum_case gaia_1.2.3_Linux_arm64.tar.gz
+if [ "$RC" -eq 0 ]; then
+  fail D2 "an archive with no checksum was accepted"
+elif ! grep -qF 'refusing to install an unverified binary' <<<"$OUT"; then
+  fail D2 "the play failed, but not with the checksum message"
+else
+  pass D2
 fi
 
 # ------------------------------------------------------------------- W1 ----

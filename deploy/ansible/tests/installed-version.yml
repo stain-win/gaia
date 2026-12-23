@@ -1,0 +1,21 @@
+---
+# Role test: the installed-version tasks of the gaia role. Driven by
+# run-role-tests.sh (cases V1-V2), which passes gaia_binary_path (a stub that
+# prints a version, or a path that does not exist), gaia_file_version and
+# want_install.
+
+- name: Role test - installed version
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Run the role's installed-version tasks
+      ansible.builtin.import_tasks: ../roles/gaia/tasks/installed_version.yml
+
+    - name: The decision is the expected one
+      ansible.builtin.assert:
+        that:
+          - (gaia_needs_install | bool) == (want_install | bool)
+        fail_msg: "gaia_needs_install is {{ gaia_needs_install }}, want {{ want_install }}"

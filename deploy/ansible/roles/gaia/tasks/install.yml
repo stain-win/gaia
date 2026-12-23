@@ -10,34 +10,18 @@
       - gaia_version | string != 'latest'
     fail_msg: >-
       gaia_version is required and must be a release version without a leading
-      "v", for example 0.0.1-rc.17 (set it in the inventory or with
-      -e gaia_version=0.0.1-rc.17). The role builds the release tag "v<version>"
-      itself and does not look up "latest": every release so far is a
-      pre-release, which GitHub's "latest" endpoint does not return.
+      "v", for example 1.2.3 (set it in the inventory or with
+      -e gaia_version=1.2.3). The role builds the release tag "v<version>"
+      itself and does not look up "latest", so a run installs only the version
+      you name.
     success_msg: "Gaia version {{ gaia_version }} (tag {{ gaia_tag }})"
 
 - name: Display version to be installed
   ansible.builtin.debug:
     msg: "Installing Gaia {{ gaia_file_version }} from release tag {{ gaia_tag }}"
 
-- name: Check if Gaia is already installed
-  ansible.builtin.stat:
-    path: "{{ gaia_binary_path }}"
-  register: gaia_binary_stat
-
-- name: Get installed Gaia version
-  ansible.builtin.command: "{{ gaia_binary_path }} version"
-  register: gaia_installed_version
-  changed_when: false
-  failed_when: false
-  when: gaia_binary_stat.stat.exists
-
-- name: Determine if installation/upgrade is needed
-  ansible.builtin.set_fact:
-    gaia_needs_install: >-
-      {{ not gaia_binary_stat.stat.exists or
-         (gaia_installed_version.stdout is defined and 
-          gaia_file_version not in gaia_installed_version.stdout) }}
+- name: Compare the installed version with the requested one
+  ansible.builtin.import_tasks: installed_version.yml
 
 - name: Download and install Gaia
   when: gaia_needs_install | bool
@@ -68,20 +52,8 @@
         src: "{{ gaia_temp_dir.path }}/checksums.txt"
       register: gaia_checksums_file
 
-    - name: Extract expected archive checksum
-      ansible.builtin.set_fact:
-        gaia_archive_checksum: >-
-          {{ (gaia_checksums_file.content | b64decode).splitlines()
-             | select('search', (gaia_download_url | basename | regex_escape) ~ '$')
-             | map('regex_replace', '\\s.*$', '')
-             | first }}
-
-    - name: Verify a checksum was found for this platform
-      ansible.builtin.assert:
-        that:
-          - gaia_archive_checksum is defined
-          - gaia_archive_checksum | length == 64
-        fail_msg: "No SHA-256 entry for {{ gaia_download_url | basename }} in checksums.txt — refusing to install an unverified binary"
+    - name: Find the archive's expected checksum
+      ansible.builtin.import_tasks: archive_checksum.yml
 
     - name: Download Gaia release archive (checksum-verified)
       ansible.builtin.get_url:
