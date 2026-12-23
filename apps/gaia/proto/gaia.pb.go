@@ -712,7 +712,7 @@ func (x *LockResponse) GetSuccess() bool {
 type RegisterClientRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of the new client; it becomes the Common Name of the issued certificate and the name by
-	// which the client is identified. Follows the naming rules and must not be "common".
+	// which the client is identified. Follows the naming rules and must not be a reserved name.
 	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

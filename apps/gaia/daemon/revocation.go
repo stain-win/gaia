@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"strings"
 
+	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
 	gaialog "github.com/stain-win/gaia/apps/gaia/log"
 	"go.etcd.io/bbolt"
 	"google.golang.org/grpc/codes"
@@ -14,16 +16,15 @@ import (
 // application-facing GaiaClient service.
 const clientServicePrefix = "/gaia.GaiaClient/"
 
-// checkPeerRevocation rejects GaiaClient calls from clients whose registration
-// has been revoked. Revocation flips a status flag in the database rather than
-// invalidating the certificate at the TLS layer, so without this check a revoked
-// client's certificate would still pass the mTLS handshake and reach any handler
-// that forgets to re-verify status. Enforcing it here, before any handler runs,
-// closes that gap for the whole service.
+// checkPeerRevocation rejects GaiaClient calls from certificates whose Common
+// Name is not an active registered client. The transport only proves that the
+// Gaia CA signed the certificate. A certificate made with 'gaia certs
+// create-client', one from before the database was created again, and one of a
+// revoked client all pass the mTLS handshake, so the registration is checked
+// here, before any handler runs.
 //
-// Certificates whose CN is not a registered client (e.g. the admin CLI cert)
-// pass through: the handlers already reject unknown clients, and the GaiaAdmin
-// service is gated separately by authorizeAdmin.
+// Admin certificates pass: 'gaia exec' lists the common secrets with one, and an
+// admin can read every secret through GaiaAdmin anyway.
 func (d *Daemon) checkPeerRevocation(ctx context.Context, fullMethod string) error {
 	if !strings.HasPrefix(fullMethod, clientServicePrefix) {
 		return nil
@@ -43,19 +44,30 @@ func (d *Daemon) checkPeerRevocation(ctx context.Context, fullMethod string) err
 		return nil
 	}
 
-	var revoked bool
+	var client *Client
 	viewErr := d.db.View(func(tx *bbolt.Tx) error {
-		client, _, err := d.findClientByName(tx, clientName)
-		if err == nil && client.Status == ClientStatusRevoked {
-			revoked = true
+		found, _, err := d.findClientByName(tx, clientName)
+		if errors.Is(err, gaiaerrors.ErrClientNotFound) {
+			return nil
 		}
-		return nil
+		client = found
+		return err
 	})
 	if viewErr != nil {
 		return status.Error(codes.Internal, "failed to verify client status")
 	}
 
-	if revoked {
+	if client == nil {
+		if d.isAdminPeer(ctx) {
+			return nil
+		}
+		gaialog.Get().Warn("request rejected: client is not registered",
+			"method", fullMethod,
+			"client_name", clientName)
+		return status.Error(codes.PermissionDenied, "client is not registered")
+	}
+
+	if client.Status != ClientStatusActive {
 		gaialog.Get().Warn("request rejected: client is revoked",
 			"method", fullMethod,
 			"client_name", clientName)

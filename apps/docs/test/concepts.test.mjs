@@ -96,12 +96,11 @@ test('the status codes in "When a fetch fails" equal the GetSecret codes in gaia
   assert.deepEqual(fromPage, fromProto)
 })
 
-test('the page says ListSecrets and gaia exec are not policy checked while GetSecret is', () => {
+test('the page says ListSecrets and gaia exec are policy checked', () => {
   const failing = section(page(), 'When a fetch fails') ?? ''
-  assert.match(failing, /ListSecrets/)
-  assert.match(failing, /`gaia exec`/)
-  assert.match(failing, /without a policy check/)
-  assert.match(failing, /GetSecret[^.]*(is|are) (policy[- ])?checked/)
+  assert.match(failing, /`ListSecrets`[^.]*`gaia exec`[^.]*policy checked/)
+  assert.match(failing, /both `list` and `read`/)
+  assert.doesNotMatch(failing, /without a policy check/)
 })
 
 test('the page explains --server-name and that certificate verification stays on', () => {

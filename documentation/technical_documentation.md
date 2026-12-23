@@ -149,7 +149,7 @@ A minimal, read-only service intended for application use. Available even when t
 | RPC           | Description                                                                                          |
 |---------------|------------------------------------------------------------------------------------------------------|
 | `GetSecret`   | Retrieves a single secret by namespace and key                                                       |
-| `ListSecrets` | Returns all secrets for the authenticated client; optionally filtered by namespace. Always includes the `common` namespace when not filtered |
+| `ListSecrets` | Returns the secrets that the authenticated client's policy grants `list` and `read` on; optionally filtered by namespace. Includes the `common` namespace when not filtered |
 
 ---
 

@@ -115,6 +115,8 @@ type gaiaAdminServer struct {
 // Status returns the current operational status of the daemon.
 // Returns "locked", "unlocked", "starting", or "stopped"
 func (d *Daemon) Status() string {
+	d.dbLock.RLock()
+	defer d.dbLock.RUnlock()
 	// If the daemon is running, return lock state
 	if d.status == StatusRunning {
 		if d.isLocked {
@@ -124,6 +126,30 @@ func (d *Daemon) Status() string {
 	}
 	// Otherwise return the daemon status (starting, stopped, etc.)
 	return d.status
+}
+
+// setStatus records the operational status.
+func (d *Daemon) setStatus(status string) {
+	d.dbLock.Lock()
+	defer d.dbLock.Unlock()
+	d.status = status
+}
+
+// locked reports whether the daemon is locked. The answer can be outdated by the
+// time a handler acts on it, so the methods that use the database check again
+// under dbLock.
+func (d *Daemon) locked() bool {
+	d.dbLock.RLock()
+	defer d.dbLock.RUnlock()
+	return d.isLocked
+}
+
+// caCredentials returns the CA certificate and key loaded by UnlockDB, or nil
+// while the daemon is locked.
+func (d *Daemon) caCredentials() (*x509.Certificate, *rsa.PrivateKey) {
+	d.dbLock.RLock()
+	defer d.dbLock.RUnlock()
+	return d.caCert, d.caKey
 }
 
 func (d *Daemon) GetConfig() *config.Config {

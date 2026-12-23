@@ -174,7 +174,7 @@ It has no precondition and returns success=true. While locked, secret and client
 
 RegisterClient registers an application client and issues its mTLS credentials.
 
-Requires the daemon to be unlocked. The daemon signs a new client certificate whose Common Name is the client name, using its built-in CA, and creates a default policy that allows read and list on "common/\*" and on "\<client name\>/\*". The certificate, its private key and the CA certificate are returned once, in this response; the daemon does not store the private key. Failures: FAILED\_PRECONDITION when locked; INVALID\_ARGUMENT for an invalid or reserved ("common") client name; ALREADY\_EXISTS when the name is registered.
+Requires the daemon to be unlocked. The daemon signs a new client certificate whose Common Name is the client name, using its built-in CA, and creates a default policy that allows read and list on "common/\*" and on "\<client name\>/\*". The certificate, its private key and the CA certificate are returned once, in this response; the daemon does not store the private key. "common", "gaia", "gaia\_client" and every name in the daemon's tls.admin\_common\_names are reserved. Failures: FAILED\_PRECONDITION when locked; INVALID\_ARGUMENT for an invalid or reserved client name; ALREADY\_EXISTS when the name is registered.
 
 - Request: `RegisterClientRequest`
 - Response: `RegisterClientResponse`
@@ -490,7 +490,7 @@ RegisterClientRequest names the client to register.
 
 | Field | Number | Type | Description |
 | --- | --- | --- | --- |
-| `client_name` | 1 | `string` | Name of the new client; it becomes the Common Name of the issued certificate and the name by which the client is identified. Follows the naming rules and must not be "common". |
+| `client_name` | 1 | `string` | Name of the new client; it becomes the Common Name of the issued certificate and the name by which the client is identified. Follows the naming rules and must not be a reserved name. |
 
 ### RegisterClientResponse
 

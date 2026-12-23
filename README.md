@@ -382,7 +382,7 @@ wget https://github.com/stain-win/gaia/releases/download/${TAG}/checksums.txt.si
 # 1. Authenticate the checksums file (proves it came from this repo's release workflow)
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp 'https://github.com/stain-win/gaia/.*' \
+  --certificate-identity "https://github.com/stain-win/gaia/.github/workflows/release.yml@refs/tags/${TAG}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 
@@ -390,7 +390,8 @@ cosign verify-blob \
 sha256sum -c --ignore-missing checksums.txt
 ```
 
-> Releases published before signing was introduced only have checksums.
+> Releases published before signing was introduced only have checksums. `gaia update --install`
+> refuses a release without a signature unless you pass `--skip-signature`.
 
 ### From Source
 
@@ -1740,8 +1741,8 @@ ps aux | grep gaia
 - **mTLS (Mutual TLS)** - Client must present valid certificate
 - **Certificate CN** - Client identity derived from Common Name
 - **CA Verification** - All certificates signed by Gaia's CA
-- **Revocation enforced** - Revoked clients are rejected on every request,
-  before any handler runs
+- **Registration enforced** - Unregistered and revoked clients are rejected on
+  every request, before any handler runs
 
 **Admin vs. Application Clients:**
 - The privileged admin API (secrets CRUD, client registration, policies,
@@ -1751,9 +1752,10 @@ ps aux | grep gaia
   never carry the marker — a registered client cannot call admin operations
 
 **Access Control:**
-- Per-client policies (read/write/delete/list capabilities on path patterns)
-- Clients can only access their own namespaces
-- All clients can read from "common" namespace
+- Per-client policies (read/write/delete/list capabilities on path patterns),
+  checked for single reads and for listings, `gaia exec` included
+- The default policy grants a client read and list on its own namespaces and on
+  "common"; `gaia clients register --policy` narrows it
 - No authentication = no access
 
 ### Database

@@ -490,7 +490,7 @@ func configureEphemeralMode(cfg *config.Config) error {
 		_ = os.RemoveAll(tmpDir)
 		return fmt.Errorf("failed to generate ephemeral server cert: %w", err)
 	}
-	if err := certs.GenerateClientCertificate(cfg, "gaia_client"); err != nil {
+	if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return fmt.Errorf("failed to generate ephemeral client cert: %w", err)
 	}

@@ -35,9 +35,9 @@ func TestCheckPeerRevocation(t *testing.T) {
 		}
 	})
 
-	t.Run("unregistered CN passes through to handlers", func(t *testing.T) {
+	t.Run("an admin certificate without a registration passes", func(t *testing.T) {
 		if err := d.checkPeerRevocation(ctxWithCert("gaia_client", nil), "/gaia.GaiaClient/ListSecrets"); err != nil {
-			t.Fatalf("unregistered CN should pass through, got: %v", err)
+			t.Fatalf("an admin certificate should pass, got: %v", err)
 		}
 	})
 

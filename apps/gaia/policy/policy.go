@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	bolt "go.etcd.io/bbolt"
@@ -123,30 +124,29 @@ func (s *Store) ListPolicies() ([]Policy, error) {
 
 // CheckPermission verifies if a client has permission to perform an action on a path.
 func (s *Store) CheckPermission(clientName, path string, capability Capability) error {
-	// Special case: "gaia" client (admin) has all permissions
-	if clientName == "gaia" {
-		return nil
-	}
-
 	policy, err := s.GetPolicy(clientName)
 	if err != nil {
 		// If no policy exists, deny by default
 		return fmt.Errorf("no policy found for client %s: access denied", clientName)
 	}
+	if !policy.Allows(path, capability) {
+		return fmt.Errorf("permission denied: client %s cannot %s %s", clientName, capability, path)
+	}
+	return nil
+}
 
-	// Check each rule
-	for _, rule := range policy.Rules {
-		if pathMatches(path, rule.Path) {
-			// Check if capability is allowed
-			for _, cap := range rule.Capabilities {
-				if cap == capability {
-					return nil // Permission granted
-				}
-			}
+// Allows reports whether any rule grants capability on path. A nil policy
+// grants nothing.
+func (p *Policy) Allows(path string, capability Capability) bool {
+	if p == nil {
+		return false
+	}
+	for _, rule := range p.Rules {
+		if pathMatches(path, rule.Path) && slices.Contains(rule.Capabilities, capability) {
+			return true
 		}
 	}
-
-	return fmt.Errorf("permission denied: client %s cannot %s %s", clientName, capability, path)
+	return false
 }
 
 // pathMatches checks if a requested path matches a policy path pattern.

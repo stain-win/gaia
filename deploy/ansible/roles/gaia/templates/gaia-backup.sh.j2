@@ -3,9 +3,14 @@
 # Managed by Ansible (role gaia); local changes are overwritten.
 #
 # This script creates backups of the Gaia database and certificates.
-# Run manually or via cron for automated backups.
+# Run by cron as the service user. To run it by hand:
+#   sudo -u {{ gaia_user }} /usr/local/bin/gaia-backup.sh
 
 set -euo pipefail
+
+# The backups hold the encrypted database, every private key and the audit HMAC
+# key: create them readable by their owner only.
+umask 077
 
 # Configuration
 BACKUP_DIR="{{ gaia_backup_dir }}"

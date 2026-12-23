@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stain-win/gaia/apps/gaia/config"
 )
 
 // writeTestKey creates an owner-only file the way the key writers do.
@@ -83,5 +85,35 @@ func TestHasDefaultACL_PlainDirectory(t *testing.T) {
 	}
 	if hasDefaultACL(filepath.Join(t.TempDir(), "missing")) {
 		t.Error("hasDefaultACL = true for a missing directory")
+	}
+}
+
+// A default ACL lets containers read application keys. An admin key made in the
+// same directory must not become readable with them.
+func TestGenerateAdminClientCertificate_KeepsKeyOwnerOnlyUnderDefaultACL(t *testing.T) {
+	if _, err := exec.LookPath("setfacl"); err != nil {
+		t.Skip("setfacl not installed")
+	}
+	cfg := config.NewDefaultConfig()
+	cfg.TLS.CertsDirectory = t.TempDir()
+	if err := os.Chmod(cfg.TLS.CertsDirectory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := GenerateCA(cfg, "Test CA"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("setfacl", "-d", "-m", "g:0:r-X", cfg.TLS.CertsDirectory).CombinedOutput(); err != nil {
+		t.Skipf("filesystem does not support default ACLs: %v: %s", err, out)
+	}
+	if err := GenerateAdminClientCertificate(cfg, "ops"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(cfg.TLS.CertsDirectory, "ops.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With an ACL, the group bits of the mode are the mask of its named entries.
+	if got := info.Mode().Perm(); got != 0600 {
+		t.Errorf("admin key mode = %04o, want 0600", got)
 	}
 }

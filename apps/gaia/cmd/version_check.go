@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -32,7 +34,62 @@ const (
 	versionCheckTimeout = 10 * time.Second
 	// Time allowed for downloading the release files (about 9 MB)
 	updateDownloadTimeout = 5 * time.Minute
+
+	// Size limits, far above what a release needs, so a hostile answer cannot
+	// fill the memory or the disk.
+	maxReleaseJSON  = 8 << 20
+	maxDownloadSize = 256 << 20
+	maxBinarySize   = 1 << 30
 )
+
+// releaseTagPattern is the shape of a Gaia release tag. The tag becomes part of
+// file names, download addresses and printed shell commands, so anything else is
+// refused.
+var releaseTagPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$`)
+
+// currentExecutable returns the file `gaia update --install` replaces.
+var currentExecutable = os.Executable
+
+// releaseClient downloads release metadata and files. It refuses every address,
+// redirects included, that is not https on a GitHub host. The signature is what
+// proves a release is genuine; this keeps the request off other hosts.
+var releaseClient = &http.Client{
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return checkReleaseURL(req.URL)
+	},
+}
+
+// checkReleaseURL accepts https addresses on the hosts GitHub serves releases
+// from. Release files redirect to a githubusercontent.com subdomain.
+func checkReleaseURL(u *url.URL) error {
+	if u.Scheme != "https" {
+		return fmt.Errorf("refusing %s: only https is allowed", u.Redacted())
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "github.com" || host == "api.github.com" || strings.HasSuffix(host, ".githubusercontent.com") {
+		return nil
+	}
+	return fmt.Errorf("refusing %s: %s is not a GitHub release host", u.Redacted(), host)
+}
+
+// releaseGet starts a download from a GitHub release host.
+func releaseGet(ctx context.Context, address, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkReleaseURL(req.URL); err != nil {
+		return nil, err
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	req.Header.Set("User-Agent", fmt.Sprintf("Gaia/%s", version))
+	return releaseClient.Do(req)
+}
 
 // GitHubRelease represents a GitHub release
 type GitHubRelease struct {
@@ -163,7 +220,11 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 		return err
 	}
 
-	executablePath, err := os.Executable()
+	executablePath, err := currentExecutable()
+	if err == nil {
+		// Replace the binary itself, not a symlink that points to it.
+		executablePath, err = filepath.EvalSymlinks(executablePath)
+	}
 	if err != nil {
 		return NewGaiaError(ErrCodeUnknown, "Could not determine current Gaia executable path", err)
 	}
@@ -221,30 +282,8 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 		return err
 	}
 
-	// Authenticate checksums.txt before trusting it to validate the archive.
-	// Without this, the checksum only protects against corruption, not tampering.
-	if bundleAsset, ok := findSignatureBundleAsset(release); ok {
-		if updateSkipSignature {
-			fmt.Println(versionCurrentStyle.Render("⚠ Signature verification SKIPPED (--skip-signature)."))
-		} else {
-			bundlePath := filepath.Join(tmpDir, bundleAsset.Name)
-			if err := downloadFile(ctx, bundleAsset.BrowserDownloadURL, bundlePath); err != nil {
-				return NewGaiaError(ErrCodeNetwork, "Failed to download release signature bundle", err).
-					WithHint(fmt.Sprintf("Manual download: %s", bundleAsset.BrowserDownloadURL))
-			}
-			if err := verifyChecksumSignature(bundlePath, checksums); err != nil {
-				return NewGaiaError(
-					ErrCodeUnknown,
-					"Release signature verification FAILED — refusing to install",
-					err,
-				).WithHint("The release may have been tampered with, or Sigstore infrastructure is unreachable").
-					WithHint("If you have independently verified this release, re-run with --skip-signature")
-			}
-			fmt.Println(versionUpToDateStyle.Render("✓ Release signature verified (sigstore)"))
-		}
-	} else {
-		fmt.Println(versionCurrentStyle.Render("⚠ This release is not signed (published before signing was introduced)."))
-		fmt.Println(versionCurrentStyle.Render("  Proceeding with checksum-only verification."))
+	if err := authenticateChecksums(ctx, release, tmpDir, checksums); err != nil {
+		return err
 	}
 
 	if err := installReleaseArchive(archivePath, checksums, executablePath); err != nil {
@@ -260,19 +299,49 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 	return nil
 }
 
+// authenticateChecksums proves that checksums.txt comes from this repository's
+// release workflow before it is trusted to validate the archive. Without that, a
+// checksum only protects against corruption, not tampering. A release without a
+// signature is refused: whoever can replace release files can also leave the
+// signature out. --skip-signature is the only way past both.
+func authenticateChecksums(ctx context.Context, release *GitHubRelease, tmpDir string, checksums []byte) error {
+	if updateSkipSignature {
+		fmt.Println(versionCurrentStyle.Render("⚠ Signature verification SKIPPED (--skip-signature)."))
+		return nil
+	}
+
+	bundleAsset, ok := findSignatureBundleAsset(release)
+	if !ok {
+		return NewGaiaError(
+			ErrCodeUnknown,
+			fmt.Sprintf("Release %s has no signature — refusing to install", release.TagName),
+			nil,
+		).WithHint(fmt.Sprintf("Every Gaia release carries %s; a release without it may have been tampered with", sigstoreBundleAssetName)).
+			WithHint("If you have independently verified this release, re-run with --skip-signature")
+	}
+
+	bundlePath := filepath.Join(tmpDir, bundleAsset.Name)
+	if err := downloadFile(ctx, bundleAsset.BrowserDownloadURL, bundlePath); err != nil {
+		return NewGaiaError(ErrCodeNetwork, "Failed to download release signature bundle", err).
+			WithHint(fmt.Sprintf("Manual download: %s", bundleAsset.BrowserDownloadURL))
+	}
+	if err := verifyChecksumSignature(bundlePath, checksums, release.TagName); err != nil {
+		return NewGaiaError(
+			ErrCodeUnknown,
+			"Release signature verification FAILED — refusing to install",
+			err,
+		).WithHint("The release may have been tampered with, or Sigstore infrastructure is unreachable").
+			WithHint("If you have independently verified this release, re-run with --skip-signature")
+	}
+	fmt.Println(versionUpToDateStyle.Render("✓ Release signature verified (sigstore)"))
+	return nil
+}
+
 func getLatestRelease() (*GitHubRelease, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionCheckTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubReleasesAPI, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	req.Header.Set("User-Agent", fmt.Sprintf("Gaia/%s", version))
-
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := releaseGet(ctx, githubReleasesAPI, "application/vnd.github.v3+json")
 	if err != nil {
 		return nil, err
 	}
@@ -283,8 +352,11 @@ func getLatestRelease() (*GitHubRelease, error) {
 	}
 
 	var release GitHubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxReleaseJSON)).Decode(&release); err != nil {
 		return nil, err
+	}
+	if !releaseTagPattern.MatchString(release.TagName) {
+		return nil, fmt.Errorf("the latest release has an unexpected tag %q", release.TagName)
 	}
 
 	return &release, nil
@@ -501,14 +573,8 @@ func platformReleaseNames(goos, goarch string) (string, string, error) {
 	return osName, archName, nil
 }
 
-func downloadFile(ctx context.Context, url, dest string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", fmt.Sprintf("Gaia/%s", version))
-
-	resp, err := http.DefaultClient.Do(req)
+func downloadFile(ctx context.Context, address, dest string) error {
+	resp, err := releaseGet(ctx, address, "")
 	if err != nil {
 		return err
 	}
@@ -524,8 +590,19 @@ func downloadFile(ctx context.Context, url, dest string) error {
 	}
 	defer func() { _ = out.Close() }()
 
-	_, err = io.Copy(out, resp.Body)
-	return err
+	return copyLimited(out, resp.Body, maxDownloadSize)
+}
+
+// copyLimited copies src to dst and fails when src holds more than limit bytes.
+func copyLimited(dst io.Writer, src io.Reader, limit int64) error {
+	n, err := io.Copy(dst, io.LimitReader(src, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return fmt.Errorf("the file is larger than %d bytes", limit)
+	}
+	return nil
 }
 
 func installReleaseArchive(archivePath string, checksums []byte, targetPath string) error {
@@ -614,7 +691,7 @@ func extractGaiaBinary(archivePath, destPath string) error {
 		if err != nil {
 			return err
 		}
-		if header.FileInfo().IsDir() || filepath.Base(header.Name) != "gaia" {
+		if header.Typeflag != tar.TypeReg || filepath.Base(header.Name) != "gaia" {
 			continue
 		}
 
@@ -622,7 +699,7 @@ func extractGaiaBinary(archivePath, destPath string) error {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(out, tr)
+		copyErr := copyLimited(out, tr, maxBinarySize)
 		closeErr := out.Close()
 		if copyErr != nil {
 			return copyErr

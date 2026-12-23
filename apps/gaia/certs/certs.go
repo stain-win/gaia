@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/stain-win/gaia/apps/gaia/config"
 )
@@ -119,7 +120,11 @@ func generateAndSaveClientCert(cfg *config.Config, clientName string, orgUnits [
 	if err := savePrivateKey(keyPath, clientKey); err != nil {
 		return fmt.Errorf("failed to save client key: %w", err)
 	}
-	RelaxKeyACLMask(keyPath)
+	// An admin key stays owner-only: a default ACL on the directory is there to
+	// let containers read application keys.
+	if !slices.Contains(orgUnits, AdminOU) {
+		RelaxKeyACLMask(keyPath)
+	}
 
 	return nil
 }

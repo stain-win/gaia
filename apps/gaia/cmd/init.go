@@ -147,6 +147,16 @@ func runInit(_ *cobra.Command, _ []string) error {
 	defer secutil.WipeBytes(passphraseBytes)
 	passphrase := string(passphraseBytes)
 
+	// The prompt checks the passphrase as it is typed; one from a file is checked
+	// here, before any certificate is written.
+	if !cfg.UnsafeMode {
+		if err := daemon.CheckNewPassphrase(passphrase); err != nil {
+			fmt.Println()
+			fmt.Println(errorStyle.Render("✗ The master passphrase is too weak. Nothing was written"))
+			return err
+		}
+	}
+
 	// Step 2: Certificate setup
 	fmt.Println()
 	fmt.Println(stepStyle.Render("Step 2/3: mTLS Certificate Setup"))

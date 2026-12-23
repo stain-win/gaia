@@ -5,12 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
 )
+
+// maxWebhookResponse is how much of an answer is read before the body is closed.
+const maxWebhookResponse = 64 << 10
 
 // WebhookBackend sends audit entries to an HTTP endpoint.
 type WebhookBackend struct {
@@ -48,6 +52,11 @@ func NewWebhookBackend(cfg BackendConfig) (*WebhookBackend, error) {
 		endpoint: cfg.Path,
 		client: &http.Client{
 			Timeout: time.Duration(opts.TimeoutSeconds) * time.Second,
+			// Never follow a redirect: Go would send the custom headers, which
+			// may hold an API key, on to whatever host the answer names.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 		limiter: rate.NewLimiter(rate.Limit(opts.RateLimitPerSec), opts.RateLimitPerSec),
 		headers: headers,
@@ -95,7 +104,11 @@ func (b *WebhookBackend) Log(ctx context.Context, entry *Entry) error {
 	if err != nil {
 		return fmt.Errorf("webhook request failed: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		// Reading the body lets the connection be reused; the size is capped.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxWebhookResponse))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("webhook returned non-2xx status: %d", resp.StatusCode)

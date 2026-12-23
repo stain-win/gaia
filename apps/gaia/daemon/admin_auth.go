@@ -66,12 +66,7 @@ func (d *Daemon) authorizeAdmin(ctx context.Context, fullMethod string) error {
 
 	cert := tlsInfo.State.PeerCertificates[0]
 
-	var adminCommonNames []string
-	if d.config != nil {
-		adminCommonNames = d.config.TLS.AdminCommonNames
-	}
-
-	if !isAdminIdentity(cert, adminCommonNames) {
+	if !isAdminIdentity(cert, d.adminCommonNames()) {
 		gaialog.Get().Warn("admin RPC rejected: caller certificate is not authorized",
 			"method", fullMethod,
 			"client_cn", cert.Subject.CommonName,
@@ -82,8 +77,29 @@ func (d *Daemon) authorizeAdmin(ctx context.Context, fullMethod string) error {
 	return nil
 }
 
+// adminCommonNames returns the configured admin allow-list.
+func (d *Daemon) adminCommonNames() []string {
+	if d.config == nil {
+		return nil
+	}
+	return d.config.TLS.AdminCommonNames
+}
+
+// isAdminPeer reports whether the caller presented an admin certificate.
+func (d *Daemon) isAdminPeer(ctx context.Context) bool {
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return false
+	}
+	tlsInfo, ok := p.AuthInfo.(credentials.TLSInfo)
+	if !ok || len(tlsInfo.State.PeerCertificates) == 0 {
+		return false
+	}
+	return isAdminIdentity(tlsInfo.State.PeerCertificates[0], d.adminCommonNames())
+}
+
 // authorizePeer runs all per-call authorization checks: admin gating for the
-// GaiaAdmin service and revocation enforcement for the GaiaClient service.
+// GaiaAdmin service and registration enforcement for the GaiaClient service.
 func (d *Daemon) authorizePeer(ctx context.Context, fullMethod string) error {
 	if err := d.authorizeAdmin(ctx, fullMethod); err != nil {
 		return err

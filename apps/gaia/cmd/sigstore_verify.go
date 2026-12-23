@@ -14,16 +14,21 @@ const (
 	// for checksums.txt (certificate + signature + transparency-log proof).
 	sigstoreBundleAssetName = "checksums.txt.sigstore.json"
 
-	// Release signatures must come from this repository's GitHub Actions
-	// release workflow, authenticated through GitHub's OIDC issuer. Anything
-	// else — even a validly signed bundle from another repository — is rejected.
-	sigstoreExpectedIssuer  = "https://token.actions.githubusercontent.com"
-	sigstoreExpectedSANRegx = `^https://github\.com/stain-win/gaia/`
+	// Release signatures must come from this repository's release workflow,
+	// authenticated through GitHub's OIDC issuer.
+	sigstoreExpectedIssuer   = "https://token.actions.githubusercontent.com"
+	sigstoreExpectedWorkflow = "https://github.com/stain-win/gaia/.github/workflows/release.yml"
 )
 
+// sigstoreExpectedSAN is the certificate identity of a release: the release
+// workflow, run for exactly this tag. A bundle signed by another repository,
+// another workflow, a branch or another release does not match.
+func sigstoreExpectedSAN(tag string) string {
+	return sigstoreExpectedWorkflow + "@refs/tags/" + tag
+}
+
 // findSignatureBundleAsset locates the Sigstore bundle for checksums.txt in a
-// release. Releases published before signing was introduced do not have one;
-// callers decide how to treat that (warn for now, since those releases exist).
+// release. Only releases published before signing was introduced lack one.
 func findSignatureBundleAsset(release *GitHubRelease) (GitHubAsset, bool) {
 	for _, asset := range release.Assets {
 		if asset.Name == sigstoreBundleAssetName {
@@ -39,11 +44,11 @@ func findSignatureBundleAsset(release *GitHubRelease) (GitHubAsset, bool) {
 //   - the signature over the artifact matches the certificate's public key,
 //   - the certificate chains to Fulcio and was logged in the Rekor
 //     transparency log while valid (observer timestamp from the log entry),
-//   - the certificate identity is this repository's GitHub Actions workflow.
+//   - the certificate identity is this repository's release workflow at tag.
 //
 // Only after this returns nil should the checksums be trusted to validate the
 // downloaded archive.
-func verifyChecksumSignature(bundlePath string, artifact []byte) error {
+func verifyChecksumSignature(bundlePath string, artifact []byte, tag string) error {
 	b, err := bundle.LoadJSONFromPath(bundlePath)
 	if err != nil {
 		return fmt.Errorf("failed to parse signature bundle: %w", err)
@@ -64,7 +69,7 @@ func verifyChecksumSignature(bundlePath string, artifact []byte) error {
 	}
 
 	identity, err := verify.NewShortCertificateIdentity(
-		sigstoreExpectedIssuer, "", "", sigstoreExpectedSANRegx,
+		sigstoreExpectedIssuer, "", sigstoreExpectedSAN(tag), "",
 	)
 	if err != nil {
 		return fmt.Errorf("failed to build expected certificate identity: %w", err)

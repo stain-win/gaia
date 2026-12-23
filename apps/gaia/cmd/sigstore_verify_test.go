@@ -55,7 +55,7 @@ func TestFindSignatureBundleAsset(t *testing.T) {
 // trust-root fetching happens.
 
 func TestVerifyChecksumSignature_MissingFile(t *testing.T) {
-	err := verifyChecksumSignature(filepath.Join(t.TempDir(), "nope.sigstore.json"), []byte("data"))
+	err := verifyChecksumSignature(filepath.Join(t.TempDir(), "nope.sigstore.json"), []byte("data"), "v1.0.0")
 	if err == nil {
 		t.Fatal("expected error for missing bundle file")
 	}
@@ -68,7 +68,7 @@ func TestVerifyChecksumSignature_GarbageBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyChecksumSignature(bundlePath, []byte("data"))
+	err := verifyChecksumSignature(bundlePath, []byte("data"), "v1.0.0")
 	if err == nil {
 		t.Fatal("expected error for malformed bundle")
 	}
@@ -81,7 +81,7 @@ func TestVerifyChecksumSignature_EmptyJSONBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyChecksumSignature(bundlePath, []byte("data"))
+	err := verifyChecksumSignature(bundlePath, []byte("data"), "v1.0.0")
 	if err == nil {
 		t.Fatal("expected error for empty JSON bundle")
 	}

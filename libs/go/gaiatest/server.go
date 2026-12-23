@@ -78,7 +78,7 @@ func NewServer(t testing.TB, opts ...Option) *Server {
 		"start",
 		"--unsafe",
 		"--ephemeral",
-		"--port", fmt.Sprintf(":%d", port),
+		"--port", addr, // loopback only
 	)
 	cmd.Env = append(os.Environ(),
 		fmt.Sprintf("GAIA_PASSPHRASE=%s", cfg.passphrase),

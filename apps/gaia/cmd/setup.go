@@ -406,8 +406,8 @@ func generateCertificatesWithProgress(cfg *config.Config) error {
 			genErr = err
 			return
 		}
-		// Generate client cert
-		if err := certs.GenerateClientCertificate(cfg, "gaia_client"); err != nil {
+		// Generate the admin client cert
+		if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
 			genErr = err
 			return
 		}

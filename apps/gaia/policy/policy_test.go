@@ -233,11 +233,11 @@ func TestCheckPermission(t *testing.T) {
 			wantErr:    true,
 		},
 		{
-			name:       "gaia client has all permissions",
+			name:       "a client named gaia has no permissions of its own",
 			clientName: "gaia",
 			path:       "any/path/anywhere",
 			capability: CapabilityWrite,
-			wantErr:    false,
+			wantErr:    true,
 		},
 		{
 			name:       "no policy = deny",
