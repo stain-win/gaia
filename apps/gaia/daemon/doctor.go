@@ -154,11 +154,29 @@ type documentedChecker interface {
 	RemediationTemplates() []string
 }
 
+// ProcedureStep is one step of a Procedure: a sentence and, where the step is a
+// command, the command with a <placeholder> in place of each runtime value.
+type ProcedureStep struct {
+	Text    string
+	Command string
+}
+
+// Procedure is a fix that takes several steps. It is documentation only: doctor
+// never prints it, so its commands are not remediation templates. In Title, When
+// and a step's Text, a `backtick span` is rendered as code.
+type Procedure struct {
+	Title string
+	// When is the sentence or sentences saying when the procedure applies.
+	When  string
+	Steps []ProcedureStep
+}
+
 // CheckInfo is the published documentation of one doctor check.
 type CheckInfo struct {
 	ID                   string
 	Summary              string
 	RemediationTemplates []string
+	Procedures           []Procedure
 }
 
 // CheckCatalog returns the documentation of every registered check in
