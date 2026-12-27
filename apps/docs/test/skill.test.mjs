@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { parse as parseYaml } from 'yaml'
 // Namespace imports: a symbol that does not exist yet fails inside the test
 // that uses it, never as a load error for the whole file.
 import * as surface from '../scripts/build-agent-surface.mjs'
 import * as urls from '../scripts/check-urls.mjs'
+import * as lib from '../scripts/lib/extract-commands.mjs'
 
 const HOST = 'https://docs.example.test'
 const VERSION = 'v1.2.3'
@@ -161,4 +163,151 @@ test('D-23: the skills URLs are published and /skills is no longer reserved', as
   }
   const reserved = await readFile(path.join(appDir, 'reserved-prefixes.txt'), 'utf8')
   assert.ok(!reserved.split('\n').includes('/skills'))
+})
+
+// --- the mount step (D-19): the Compose file the skill writes ---
+
+const OVERLAY = /^cat > compose\.my-service\.yaml <<'EOF'\n([\s\S]*?)\nEOF$/m
+const SERVICE_KEYS = ['build', 'user', 'cap_drop', 'security_opt', 'environment', 'volumes', 'ports', 'depends_on', 'restart']
+const CLIENT_VARIABLES = ['GAIA_ADDRESS', 'GAIA_CA_CERT', 'GAIA_CLIENT_CERT', 'GAIA_CLIENT_KEY']
+
+const skillBlocks = async () => lib.runnableBlocks(await readFile(SKILL_FILE, 'utf8'), 'SKILL.md')
+
+// The safety rules of the example overlays (test/examples.test.mjs), applied to
+// the one the skill writes.
+function overlayProblems(text) {
+  const doc = parseYaml(text) ?? {}
+  const service = doc.services?.['my-service'] ?? {}
+  const problems = []
+  if (Object.keys(doc).join() !== 'services' || Object.keys(doc.services ?? {}).join() !== 'my-service') {
+    problems.push('one service named my-service and nothing else')
+  }
+  for (const key of Object.keys(service)) {
+    if (!SERVICE_KEYS.includes(key)) problems.push(`service key ${key} is not allowed`)
+  }
+  if (service.build !== './my-service') problems.push('build must be ./my-service')
+  if (service.user !== '${GAIA_UID}:${GAIA_GID}') problems.push('user must be the host user and group')
+  if (!(service.cap_drop ?? []).includes('ALL')) problems.push('all capabilities must be dropped')
+  if (!(service.security_opt ?? []).includes('no-new-privileges:true')) problems.push('no-new-privileges must be set')
+  for (const port of service.ports ?? []) {
+    const local = typeof port === 'object' ? port.host_ip === '127.0.0.1' : String(port).startsWith('127.0.0.1:')
+    if (!local) problems.push(`port ${JSON.stringify(port)} is not bound to loopback`)
+  }
+  const volumes = service.volumes ?? []
+  const [bundle] = volumes
+  const ownBundle =
+    volumes.length === 1 &&
+    bundle.type === 'bind' &&
+    bundle.source === './state/creds/my-service' &&
+    bundle.read_only === true &&
+    bundle.bind?.create_host_path === false
+  if (!ownBundle) problems.push('the only volume must be a read-only bind of its own bundle that creates no host path')
+  if (Object.keys(service.environment ?? {}).sort().join() !== CLIENT_VARIABLES.join()) {
+    problems.push('the environment must be exactly the four GAIA_* variables')
+  }
+  return problems
+}
+
+test('D-19: an executed block writes compose.my-service.yaml and has Compose check it', async () => {
+  const block = (await skillBlocks()).find((b) => OVERLAY.test(b.code))
+  assert.ok(block, 'an sh block writes compose.my-service.yaml through a quoted heredoc')
+  assert.ok(
+    block.code.endsWith('docker compose -f compose.yaml -f compose.my-service.yaml config --quiet\necho "compose.my-service.yaml is valid"'),
+    block.code
+  )
+  assert.equal(block.expected?.trim(), 'compose.my-service.yaml is valid')
+  assert.deepEqual(overlayProblems(block.code.match(OVERLAY)[1]), [])
+})
+
+test('D-19: the overlay rules reject a wider mount, a created host path, kept capabilities, root and a public port', async () => {
+  const overlay = (await skillBlocks()).map((b) => b.code.match(OVERLAY)?.[1]).find(Boolean)
+  for (const [from, to] of [
+    ['source: ./state/creds/my-service', 'source: ./state/creds'],
+    ['read_only: true', 'read_only: false'],
+    ['create_host_path: false', 'create_host_path: true'],
+    ['cap_drop: [ALL]', 'cap_drop: []'],
+    ['user: "${GAIA_UID}:${GAIA_GID}"', 'user: "0:0"'],
+    ['    restart:', '    ports: ["8080:8080"]\n    restart:']
+  ]) {
+    assert.ok(overlay.includes(from), from)
+    assert.notDeepEqual(overlayProblems(overlay.replace(from, () => to)), [], `${from} -> ${to}`)
+  }
+})
+
+test('D-19: the skill has no Compose listing left to merge by hand', async () => {
+  const text = await readFile(SKILL_FILE, 'utf8')
+  assert.doesNotMatch(text, /^```ya?ml/m)
+  assert.doesNotMatch(text, /Add the service to/)
+})
+
+// --- the failures an agent will meet (D-19, D-26, D-33) ---
+
+const tableRows = (text) => text.split('\n').filter((line) => line.startsWith('|'))
+const flat = (text) => text.replace(/\s+/g, ' ')
+// Every shell fence, runnable or not, with continuation lines joined.
+const shellFences = (text) =>
+  [...text.matchAll(/^```(?:sh|bash|shell|console)\n([\s\S]*?)\n```/gm)].map((m) => m[1].replace(/\\\n\s*/g, ' '))
+const REVOKE = /\bclients\s+revoke\b/
+// Fixes that only weaken the setup: a key mode wider than owner-only, or root.
+const WEAKENING = [
+  /\bchmod\s+(?:-\S+\s+)*(?!0?[46]00\b)(?:[0-7]{3,4}\b|[ugoa]*[+=][rwxXst]+)/,
+  /\buser:\s*["']?(?:root\b|0\b)/,
+  /(?:--user|\s-u)[\s=]+["']?(?:root\b|0\b)/,
+  /\bsudo\b(?!\s+-u\s+gaia\b)/
+]
+
+test('D-19: a locked daemon and a missing or unreadable bundle each have a row with a published troubleshooting link', async () => {
+  const host = await defaultHost()
+  const manifest = await manifestUrls()
+  const rows = tableRows(await readFile(SKILL_FILE, 'utf8'))
+  for (const [kind, page] of [
+    ['`FAILED_PRECONDITION`', '/troubleshooting/database.unlocked'],
+    ['`no such file or directory`', '/troubleshooting/cert.valid'],
+    ['`permission denied`', '/troubleshooting/cert.permissions']
+  ]) {
+    const found = rows.filter((row) => row.startsWith(`| ${kind}`))
+    assert.equal(found.length, 1, `one row for ${kind}`)
+    assert.ok(found[0].includes(`${host}${page} `), found[0])
+    assert.ok(manifest.has(page), `${page} is in urls.manifest`)
+  }
+  assert.match(rows.find((row) => row.startsWith('| `FAILED_PRECONDITION`')), /`docker compose restart daemon`/)
+})
+
+test('D-26, D-33: the certificate rows and the doctor steps send a register command to the cert.valid page instead', async () => {
+  const host = await defaultHost()
+  const text = await readFile(SKILL_FILE, 'utf8')
+  for (const id of ['cert.valid', 'cert.permissions']) {
+    const row = tableRows(text).find((line) => line.startsWith(`| \`${id}\` |`))
+    assert.ok(row, `a row for ${id}`)
+    assert.match(row, /do not run a printed `gaia clients register`/)
+    assert.ok(row.includes(`${host}/troubleshooting/cert.valid `), row)
+  }
+  assert.ok(flat(text).includes('never run a printed `gaia clients register` command'), 'the exception is in the steps too')
+})
+
+test('D-26: no advice pairs --force with replacing a bundle', async () => {
+  const sentences = flat(await readFile(SKILL_FILE, 'utf8')).split(/(?<=\.) /).filter((s) => s.includes('--force'))
+  assert.ok(sentences.some((s) => s.includes('with or without `--force`')), 'the skill says --force does not help')
+  for (const sentence of sentences) assert.doesNotMatch(sentence, /replac/i)
+})
+
+test('D-26: no shell block in the skill revokes a client', async () => {
+  for (const bad of ['gaia clients revoke my-service', 'docker compose run --rm admin clients revoke my-service --yes']) {
+    assert.match(shellFences(`\`\`\`sh\n${bad}\n\`\`\``)[0], REVOKE)
+  }
+  const fences = shellFences(await readFile(SKILL_FILE, 'utf8'))
+  assert.ok(fences.length > 0)
+  for (const code of fences) assert.doesNotMatch(code, REVOKE)
+})
+
+test('D-19: the skill suggests no wider key mode and no root user', async () => {
+  const weakens = (s) => WEAKENING.some((pattern) => pattern.test(s))
+  for (const bad of ['chmod 644 my-service.key', 'chmod -R 0755 state/creds', 'chmod go+r my-service.key', 'user: "0:0"', 'user: root', 'docker compose run --user root admin', 'sudo cat my-service.key']) {
+    assert.ok(weakens(bad), bad)
+  }
+  for (const good of ['chmod 600 <key-file>', 'sudo -u gaia gaia status', 'a broader `chmod`, an access-control entry']) {
+    assert.ok(!weakens(good), good)
+  }
+  const text = await readFile(SKILL_FILE, 'utf8')
+  for (const pattern of WEAKENING) assert.doesNotMatch(text, pattern)
 })

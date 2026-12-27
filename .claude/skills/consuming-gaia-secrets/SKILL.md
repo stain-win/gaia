@@ -85,8 +85,13 @@ to mount: there is nothing else to copy, locate or `chmod`.
 The paths are inside the admin container, where `/creds` is the host directory
 `~/gaia-compose/state/creds`. On the host the bundle is
 `~/gaia-compose/state/creds/my-service/`, a directory with mode 0700 owned by
-your user. Registering a name twice fails; add `--force` only to replace a bundle
-on purpose.
+your user.
+
+`gaia clients register` refuses a registered name, with or without `--force`. If
+a client's certificate or key is lost for good, the remedy is to revoke the old
+client and register a new name, following
+https://docs.gaia.dev/troubleshooting/cert.valid. Revoking is the operator's
+decision, so say what is lost and ask before anyone revokes.
 
 ## Add the secret
 
@@ -122,26 +127,57 @@ different user cannot read it, and the right fix is to run as the right user, no
 to loosen the modes. The address is the daemon's Compose service name and port,
 which is also the name its server certificate carries.
 
-```yaml
+This block writes those settings to `compose.my-service.yaml`, a second Compose
+file beside `compose.yaml`, and has Compose check the two together. The
+`compose.yaml` file is not edited.
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+cat > compose.my-service.yaml <<'EOF'
 services:
   my-service:
     build: ./my-service
     user: "${GAIA_UID}:${GAIA_GID}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       GAIA_ADDRESS: "daemon:50051"
       GAIA_CA_CERT: /creds/ca.crt
       GAIA_CLIENT_CERT: /creds/my-service.crt
       GAIA_CLIENT_KEY: /creds/my-service.key
     volumes:
-      - ./state/creds/my-service:/creds:ro
+      # Only this client's own bundle, read-only. Compose must not create a
+      # missing directory: it would belong to root and block registration.
+      - type: bind
+        source: ./state/creds/my-service
+        target: /creds
+        read_only: true
+        bind: { create_host_path: false }
     depends_on:
       daemon:
         condition: service_healthy
+    restart: on-failure:3
+EOF
+docker compose -f compose.yaml -f compose.my-service.yaml config --quiet
+echo "compose.my-service.yaml is valid"
 ```
 
-Add the service to `~/gaia-compose/compose.yaml`. Outside Compose, mount the
-same three files wherever the process can read them and point the same four
-variables at them.
+```text
+compose.my-service.yaml is valid
+```
+
+Put the application code and its `Dockerfile` in `~/gaia-compose/my-service`.
+Name both files on every later command that concerns `my-service`, for example
+to build and start it:
+`docker compose -f compose.yaml -f compose.my-service.yaml up -d --build --wait my-service`.
+Once it runs, a command that names only `compose.yaml` warns about an orphan
+container. That is expected: do not add `--remove-orphans`, which removes the
+service's container. The service publishes no port. If the host needs one, add a
+`ports` entry bound to loopback, such as `"127.0.0.1:8080:8080"`.
+
+Outside Compose, mount the same three files wherever the process can read them
+and point the same four variables at them.
 
 ## Connect
 
@@ -167,7 +203,8 @@ value, err := c.GetSecret(ctx, "production", "database_url")
 ```
 
 TypeScript (server-side code only; a secret fetched in client-bundled code ships
-to the browser):
+to the browser). The address must be a DNS name that the server certificate
+carries, never an IP address:
 
 ```ts
 import { createClient } from "@stain-win/gaia-client";
@@ -203,13 +240,23 @@ Read your own namespace by its plain name: for client `my-service`,
 `my-service/production/database_url`. The daemon resolves the namespace in this
 order: a namespace the caller owns, then the shared `common` namespace, then the
 legacy namespace named after another registered client; a name that matches none
-is checked against the caller's own path. Failures are gRPC status codes:
+is checked against the caller's own path.
 
-| Code | Meaning | Fix |
-|------|---------|-----|
-| `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path | grant `read` on `my-service/production/*` in the policy |
-| `NOT_FOUND` | the policy permits the read, but the secret does not exist | import the secret into that namespace and key |
-| `FAILED_PRECONDITION` | the daemon is locked | unlock the daemon; this is not a client bug |
+A refused call comes back as a gRPC status code. A bundle file that the client
+cannot open fails at startup, with the error of the operating system.
+
+| Failure | Meaning | Fix |
+|---------|---------|-----|
+| `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path | grant `read` on `my-service/production/*` in `seed/my-service-policy.json`, then `docker compose run --rm admin policy set my-service /seed/my-service-policy.json` |
+| `NOT_FOUND` | the policy permits the read, but the secret does not exist | import that namespace and key with the block under [Add the secret](#add-the-secret) |
+| `FAILED_PRECONDITION` | the daemon is locked; this is not a client bug | `docker compose restart daemon`, which unlocks again from the passphrase file; when `docker compose up -d --wait daemon` returns, restart the service with `docker compose -f compose.yaml -f compose.my-service.yaml restart my-service`; https://docs.gaia.dev/troubleshooting/database.unlocked |
+| `no such file or directory` or `ENOENT` for a bundle file | a wrong mount or variable, or the file is gone | correct the mount or the `GAIA_*` path in `compose.my-service.yaml`, or put the bundle back in `state/creds/my-service/`; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `permission denied` or `EACCES` for a bundle file | the process runs as a user that cannot read the key | run the service as the user that registered the client (`user: "${GAIA_UID}:${GAIA_GID}"`); the key stays 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
+
+An empty value means that the client and the daemon do not match, or that the
+secret was imported empty, so treat it as a failure. The JavaScript client
+reports every connection problem as a deadline, so check the address, the CA and
+the daemon, in that order.
 
 The concepts page explains clients, namespaces and policies:
 https://docs.gaia.dev/concepts.
@@ -238,13 +285,26 @@ placeholder with your policy file (inside the admin container, `/seed/my-service
 then run the doctor again until nothing fails. The `remediation.docs_url` field
 and the table link the page for each id.
 
+There is one exception: never run a printed `gaia clients register` command, with
+or without `--force`. The certificate checks here look at the administrator's own
+certificate, and a registered name is refused, so the loop would never end. Read
+the result's `message`, which names the `cert.valid` page for both certificate
+checks, and follow https://docs.gaia.dev/troubleshooting/cert.valid instead. A
+printed `chmod` is run as before.
+
 | Check id | What it proves | If it fails |
 |----------|----------------|-------------|
 | `daemon.reachable` | the daemon answers at the configured address | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/daemon.reachable |
 | `database.unlocked` | the daemon is unlocked | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/database.unlocked |
-| `cert.valid` | the certificate the command authenticates with exists and has not expired | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/cert.valid |
-| `cert.permissions` | that certificate's private key is owner-only | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/cert.permissions |
+| `cert.valid` | the certificate the command authenticates with exists and has not expired | do not run a printed `gaia clients register`; read `message` and follow https://docs.gaia.dev/troubleshooting/cert.valid |
+| `cert.permissions` | that certificate's private key is owner-only | run a printed `chmod`; do not run a printed `gaia clients register`, follow https://docs.gaia.dev/troubleshooting/cert.valid instead; this check: https://docs.gaia.dev/troubleshooting/cert.permissions |
 | `policy.access` | the client's policy grants it access | run its `remediation.command` (replace only `<policy-file>`); https://docs.gaia.dev/troubleshooting/policy.access |
+
+The doctor does not check your service's certificate files: `cert.valid` and
+`cert.permissions` look at the certificate the command itself uses, so a service
+bundle that other users can read still passes. Check its mode with
+`ls -l ~/gaia-compose/state/creds/my-service/`: `my-service.key` must show
+`-rw-------`, and if it does not, run `chmod 600` on it.
 
 When every check passes, the service can read its secret. Done.
 
