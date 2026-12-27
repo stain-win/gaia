@@ -2,6 +2,7 @@
 //
 //   node scripts/run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--local-libs] [--keep] [--no-substitute]
 //   node scripts/run-guide.mjs --list --json
+//   node scripts/run-guide.mjs --matrix --json    one entry per CI run
 //
 // A spec (data/guides/<spec>.yaml) names a Markdown page. The runner executes
 // every fenced `sh` block of that page, in document order, in an empty sandbox
@@ -147,6 +148,21 @@ export async function loadSpecs(guidesDir = GUIDES_DIR) {
     specs.push({ name, spec, sourcePath: path.resolve(APP_DIR, spec.source) })
   }
   return specs
+}
+
+/**
+ * The CI matrix, sorted by spec name: one run per spec as committed, and for a
+ * spec with a `client` a second one against this repository's libs/, after it.
+ */
+export async function guideMatrix(guidesDir = GUIDES_DIR) {
+  const include = (await loadSpecs(guidesDir)).flatMap(({ name, spec }) =>
+    (spec.client ? ['published', 'local'] : ['published']).map((client) => ({
+      guide: name,
+      client,
+      lang: spec.client?.lang ?? ''
+    }))
+  )
+  return { include }
 }
 
 /** The specs to run, `after` specs first, the requested spec last. Cycles throw. */
@@ -698,7 +714,7 @@ async function runChain(
 }
 
 function parseArgs(argv) {
-  const opts = { spec: undefined, binary: undefined, linuxBinary: undefined, specsDir: undefined, keep: false, noSubstitute: false, localLibs: false, waivers: undefined, list: false, json: false }
+  const opts = { spec: undefined, binary: undefined, linuxBinary: undefined, specsDir: undefined, keep: false, noSubstitute: false, localLibs: false, waivers: undefined, list: false, matrix: false, json: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--binary') opts.binary = argv[++i]
@@ -713,6 +729,7 @@ function parseArgs(argv) {
     else if (a === '--waivers') opts.waivers = argv[++i]
     else if (a.startsWith('--waivers=')) opts.waivers = a.slice('--waivers='.length)
     else if (a === '--list') opts.list = true
+    else if (a === '--matrix') opts.matrix = true
     else if (a === '--json') opts.json = true
     else if (a.startsWith('-')) throw new Error(`unknown option ${a}`)
     else if (opts.spec === undefined) opts.spec = a
@@ -722,7 +739,7 @@ function parseArgs(argv) {
 }
 
 const USAGE =
-  'usage: run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--local-libs] [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       (--specs-dir <dir> reads specs from <dir>, --waivers <file> the waiver file; tests only)'
+  'usage: run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--local-libs] [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       run-guide.mjs --matrix --json\n       (--specs-dir <dir> reads specs from <dir>, --waivers <file> the waiver file; tests only)'
 
 async function main() {
   let opts
@@ -739,6 +756,14 @@ async function main() {
       process.exit(2)
     }
     console.log(JSON.stringify(await listSpecs(guidesDir)))
+    return
+  }
+  if (opts.matrix) {
+    if (!opts.json) {
+      console.error(`--matrix needs --json\n${USAGE}`)
+      process.exit(2)
+    }
+    console.log(JSON.stringify(await guideMatrix(guidesDir)))
     return
   }
   if (!opts.spec) {

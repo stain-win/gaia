@@ -204,6 +204,7 @@ these keys:
 | `teardown` | a shell command that always runs at the end (may be empty) |
 | `timeout_seconds` | the budget for the whole run |
 | `assets` | optional: a map from a sandbox heredoc target (`~/...` or `/...`) to the repository file it must equal |
+| `client` | optional, `env: dir` only: `{ lang, dir }`, the project below `~/` that the page builds with a Gaia client; `lang` is `go` (Rust and JavaScript follow) |
 
 **Heredoc byte-equality.** A page delivers a file with
 ``cat > <target> <<'EOF'``. When the spec lists that target under `assets`,
@@ -227,11 +228,96 @@ make guide-binary
 # Run one spec; add --linux-binary <path> when the host is not Linux and the page needs it.
 node apps/docs/scripts/run-guide.mjs quickstart --binary bin/guide/gaia-linux-amd64
 
-# List every spec (what CI reads).
+# Run it again with the Gaia client from this repository's libs/ (needs `client`).
+node apps/docs/scripts/run-guide.mjs integration-go --binary bin/guide/gaia-linux-amd64 --local-libs
+
+# List every spec, and every run CI makes of them.
 node apps/docs/scripts/run-guide.mjs --list --json
+node apps/docs/scripts/run-guide.mjs --matrix --json
 ```
 
 The last output line is exactly `PASS <spec>` or `FAIL <spec>: <reason>`.
+
+## Published client and `libs/`
+
+A reference integration (the sample app of the Docker Compose guide and every
+example under `examples/`) runs twice in CI, both times against a daemon built
+from the commit under test:
+
+- **published**: the page as committed, with the client a reader installs today;
+- **local** (`--local-libs`): the same page with only that client dependency
+  swapped for this repository's `libs/`, which is what the next release ships.
+
+So a daemon or `.proto` change that breaks either client fails the build.
+
+**The swap.** As soon as the project named by `client.dir` is complete (for Go:
+`go.mod`, `main.go` and `Dockerfile`), and before the next block, the runner
+copies `libs/go` to `<dir>/.libs/go`, replaces the module with it and runs
+`go mod tidy`, all with `GOWORK=off` (`scripts/lib/client-swap.mjs`). Nothing in
+the repository is changed.
+
+**The proof.** After the last block, in both kinds of run, the runner builds the
+`build` stage of the project's Dockerfile and reads the binary in it with
+`go version -m`. A published run must show the pinned version, and a local run
+the replacement into `./.libs/go`; anything else fails. The log has a
+`client proof` line.
+
+### Merging an intentional break
+
+`data/client-waiver.yaml` holds the waivers. It is empty unless a change breaks a
+published client on purpose. One entry per language:
+
+```yaml
+waivers:
+  - lang: go
+    version: v0.0.0-20261223150011-ac493a6bf89c   # the pinned published version, exactly
+    expected_failure: "production/database_url is empty"   # 12 characters or more
+    reason: "why this break is wanted, and which release ends it"
+```
+
+An entry inverts only the **published** run of that language's references. That
+run must then fail, in a block of the tested page, with `expected_failure` in the
+block's output. Success fails CI, and so does another failure or a failure in a
+prerequisite page. The **local** run is never waived. The entry stops being valid
+when the pinned version changes, and `npm --prefix apps/docs test` says so before
+any guide job runs. The job log prints the reason.
+
+While an entry exists, a prerequisite page of that language is switched to
+`libs/` so the run can get past it. Today that is the sample app of the Docker
+Compose guide, a Go program that runs before every example, and only a `go` entry
+switches it. The example under test keeps the published client.
+
+Which entries a break needs: one for every language whose published client no
+longer works with the new daemon or with its example, and no others.
+
+- **A wire break** (a daemon or `.proto` change that published clients cannot
+  work with) normally needs `go`, `rust` and `js`. Without the `go` entry, a
+  `rust` or `js` run stops on the Docker Compose page, whose Go sample app is
+  broken too, and a failure there is never waived.
+- **A break limited to one client library** needs only that language's entry. For
+  example, the library's API changed and its example follows, so the example no
+  longer compiles against the published version. A `go` entry added beside it
+  would fail CI, because the Go programs still pass with the published client.
+
+### Moving a published pin after a release
+
+A commit cannot contain its own module version, so the pin moves in a follow-up
+change, once the client is released. `make release-pins` does not move client
+pins. For Go, with `<commit>` a commit on `main` that holds the `libs/go` to
+publish:
+
+1. Move the example (`go.mod` and `go.sum`):
+
+   ```sh
+   (cd examples/go-service && GOWORK=off go get github.com/stain-win/gaia/libs/go@<commit> && GOWORK=off go mod tidy)
+   ```
+
+2. Put the same version on the `require` line of `deploy/docker/app/go.mod` (no
+   `go.sum` is committed there) and in the `app/go.mod` heredoc of
+   `content/deployment/docker-compose.md`; the two must stay equal byte for byte.
+3. Remove the `go` entry from `data/client-waiver.yaml`, if there is one.
+4. Run `npm --prefix apps/docs test`: it fails if the two Go programs pin
+   different versions, if the heredoc differs, or if a stale waiver is left.
 
 ## CI
 
@@ -267,17 +353,23 @@ the runner's loopback, and walks the served site with `scripts/verify-site.mjs`.
   accepts letters, digits and `.` `_` `+` `-`, which excludes a branch name.
 - CI uses the compiled default docs host; it does not need `DOCS_HOST`.
 
-**Guide specs** and **Guide `<spec>`** run every runnable guide. `guides-list`
-reads `node apps/docs/scripts/run-guide.mjs --list --json` and the `guides` job
-fans that list out as a matrix, one job per spec, each building a Linux binary
-from the current commit with `make guide-binary` and running
-`run-guide.mjs "$GUIDE" --binary bin/guide/gaia-linux-amd64`. The spec name reaches
-the script only through the `GUIDE` environment variable, quoted. A spec added by a
-later change enters CI with no edit to the workflow.
+**Guide specs**, **Guide `<spec>`** and **Guide `<spec>` (local libs)** run every
+runnable guide. `guides-list` reads
+`node apps/docs/scripts/run-guide.mjs --matrix --json` and the `guides` job uses it
+as its matrix: one job per spec, and a second one, `(local libs)`, for a spec with
+a `client` key. Each builds a Linux binary from the current commit with
+`make guide-binary` and runs
+`run-guide.mjs "$GUIDE" --binary bin/guide/gaia-linux-amd64`, adding
+`--local-libs` when `CLIENT` is `local`. The values reach the script only through
+the `GUIDE` and `CLIENT` environment variables, quoted. A spec added by a later
+change enters CI with no edit to the workflow. No path filter, condition or
+`continue-on-error` may skip a run, and `test/ci-workflow.test.mjs` fails if one
+is added.
 
 - Fix: read the `FAIL <spec>: <reason>` line and the last 40 output lines the
   runner prints, then fix the page or the code it documents.
-- Reproduce locally with the commands in "Runnable guides".
+- Reproduce locally with the commands in "Runnable guides" and "Published client
+  and `libs/`".
 
 Nx wraps the same commands as the `docs` project: `nx run docs:generate`,
 `docs:build`, `docs:test`, `docs:check-drift` and `docs:verify`.
