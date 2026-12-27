@@ -73,7 +73,7 @@ Add, view and delete single secrets in the TUI (`gaia` → **Manage Data**).
 gaia clients register <name> -o <dir>    # register a client and write its mTLS certificates to <dir>
 ```
 
-There is no command to revoke a client yet: an admin does it with the `RevokeClient` call of the admin API.
+Revoke a client with `gaia clients revoke <name>`. It asks you to type `yes`; without a terminal it needs `--yes`. The daemon then refuses the client's certificate, keeps its secrets and policy, and keeps its name taken, so the name cannot be registered again.
 
 ### Policy
 
