@@ -1,0 +1,19 @@
+# TEST-ONLY run spec: proves in CI the lost-certificate procedure that
+# /troubleshooting/cert.valid gives (D-26; plan 04-03). The page is
+# test/guides/clients-revoke.md and is never rendered on the docs site.
+#
+# scripts/run-guide.mjs runs the Docker Compose guide (deployment-docker-compose)
+# first, then this page in the same sandbox, against the hero stack that guide
+# leaves running.
+#
+# It revokes a client, so only CI runs it: a coding agent does not run it from its
+# own shell. The CI matrix lists the specs in this directory, so it needs no
+# workflow entry.
+#
+# The Compose guide's teardown removes the run's own Compose project, volumes and
+# orphans included, so this spec needs none.
+source: test/guides/clients-revoke.md
+env: dir
+after: [deployment-docker-compose]
+teardown: ""
+timeout_seconds: 1500
