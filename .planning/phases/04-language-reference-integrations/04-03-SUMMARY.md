@@ -15,12 +15,12 @@ provides:
 affects: [integration guides, consuming-gaia-secrets skills, troubleshooting pages]
 
 actuals:
-  tokens: 77000
+  tokens: 82000
   basis: touched
   tasks: 3
-  commits: 5
+  commits: 9
 plan_head_before: 30665f4312c22d3cd74ce7158b44d910c2b24d4c
-plan_head_after: e8c40de3b6d270ca6781c3698612e80d25733d57
+plan_head_after: 1ec1104ea99e97f2924dfabd796eff210cee980e
 
 tech-stack:
   added: []
@@ -41,11 +41,13 @@ key-files:
     - apps/docs/content/troubleshooting/cert.valid.md
     - apps/docs/content/concepts.md
     - apps/gaia/README.md
+    - README.md
 
 key-decisions:
   - "The Internal error of revoke points at the earlier 'client revoked' log line, because the daemon does not log why a revocation failed"
   - "The procedure names `gaia policy list` for a lost admin certificate; `gaia status` swallows the connection error"
   - "Each procedure command gets a reference-page link derived from the command, so procedure text needs no markdown links"
+  - "Revocation texts state that admin access is not removed; the daemon is unchanged, and closing the gap is left to the user"
 
 requirements-completed: [INTEG-06]
 
@@ -93,6 +95,14 @@ coverage:
         status: unknown
     human_judgment: true
     rationale: "Not run. The user's rules reserve gaia clients revoke, so only CI runs the spec; the first run is pending."
+  - id: D6
+    description: "The success message, the confirmation prompt, the help and the lost-certificate step state that a name in tls.admin_common_names keeps admin access"
+    requirement: "INTEG-06"
+    verification:
+      - kind: unit
+        ref: "apps/gaia/cmd/clients_test.go#TestRevokeCmd_StatesTheAdminNameLimit; apps/gaia/daemon/doctor_catalog_test.go#TestCheckCatalog_Procedures"
+        status: pass
+    human_judgment: false
 
 duration: 19min
 completed: 2026-12-27
@@ -109,7 +119,7 @@ status: complete
 - **Started:** 2026-12-27T21:22:25Z
 - **Completed:** 2026-12-27T21:41:01Z
 - **Tasks:** 3 of 3
-- **Files modified:** 17
+- **Files modified:** 18
 
 ## Accomplishments
 
@@ -117,12 +127,15 @@ status: complete
 - `cert.valid` carries the lost-certificate procedure, generated from the doctor catalog. The other four troubleshooting pages are unchanged.
 - `gaia doctor` adds the note and the page URL to the five messages that print the register command.
 - A CI-only spec, `clients-revoke`, follows the procedure on the hero stack, with a Docker-free test that holds the page to the published steps.
+- Follow-up after review: the command's texts, the procedure, `concepts.md` and `apps/gaia/README.md` no longer promise more than revocation does (see Open Items). The root `README.md` no longer says there is no revoke command.
 
 ## Task Commits
 
 1. **Task 1** - `e5186cf` (test), `f473531` (feat)
 2. **Task 2** - `8733e15` (test), `a2d0f09` (fix)
 3. **Task 3** - `e8c40de` (test)
+4. **Follow-up: admin name limit** - `254510e` (test), `1c43a46` (fix)
+5. **Follow-up: root README** - `1ec1104` (docs). `README.md` is outside the plan's `files_modified`.
 
 ## Verification Results
 
@@ -133,11 +146,14 @@ status: complete
 | `npm --prefix apps/docs test` | 373 pass, 0 fail, 0 skipped |
 | `make docs-check-drift` | clean |
 | `golangci-lint run` on `cmd`, `daemon`, `internal/docgen` | 0 issues |
+| `git diff 30665f4..HEAD` on `revocation.go`, `admin_auth.go`, `daemon_clients.go`, `proto` | empty |
 | `git diff 7a08ebd` on `proto`, `apps/gaia/proto`, `tui`, `daemon_clients.go` | empty |
 | `run-guide.mjs --list --json` | lists `clients-revoke` |
 | `run-guide.mjs clients-revoke` | **not run**; pending the first CI run of job `Guide clients-revoke` |
 
 The page's blocks were only parsed with `bash -n`, never executed.
+
+After the follow-up, `go vet`, `go test ./...` (15 packages), `golangci-lint` on `cmd` and `daemon`, the docs build and `make docs-check-drift` passed again. The docs tests passed again after the root README change (373 pass, 0 fail, 0 skipped). The expected output on the test page was updated to the new success message; that page still has not run.
 
 ## TDD Gate Compliance
 
@@ -147,6 +163,8 @@ Both TDD tasks have a `test` commit before the implementation, and the classifie
 - Task 2: `TestCertMessages_SayARegisteredClientCannotBeRegisteredAgain` failed because the messages had no note. A first record was `INVALID_RED` (`build_failure`) from a broken string literal in the test; it was fixed and rerun.
 
 In both, the named test failed on its own assertion, not on build or setup.
+
+The follow-up has the same order: `TestRevokeCmd_StatesTheAdminNameLimit` and the new assertion in `TestCheckCatalog_Procedures` failed on the old wording (`RED_EVIDENCE_OK`). The first corrected prompt then failed the existing `TestRevokeCmd_PromptStatesTheConsequence`, which expects the word "refused"; the wording was changed, not the test.
 
 ## Deviations from Plan
 
@@ -184,6 +202,19 @@ In both, the named test failed on its own assertion, not on build or setup.
 
 **Total deviations:** 4 auto-fixed (2 bugs in planned wording, 2 blocking).
 
+## Open Items
+
+**Revocation leaves admin access in place (daemon behaviour, for the user to decide).**
+`checkPeerRevocation` (`daemon/revocation.go`) returns early for every method outside `GaiaClient`, and `authorizeAdmin` (`daemon/admin_auth.go`) does not look at client status. A revoked client whose Common Name is in `tls.admin_common_names` therefore keeps `GaiaAdmin` access.
+
+- `gaia_client` is in that list by default, also when the config file omits the key; `[]` or a list without it removes it (checked with a temporary config test, not committed).
+- The config is read at daemon start and there is no reload, so the change needs a restart.
+- Registration refuses these names today. Such a client exists if it was registered on v0.0.1 or earlier, or before its name was added to the list.
+- Removing the name also locks out an administrator certificate that has no admin marker.
+- A certificate that carries the admin marker (`OU=gaia-admin`) keeps admin access whatever the list says and whatever is revoked. By the code, a lost admin certificate with the marker cannot be revoked at all.
+
+No daemon code was changed.
+
 ## Issues Encountered
 
 Outside this plan's files; reported, not changed:
@@ -192,6 +223,7 @@ Outside this plan's files; reported, not changed:
 - `apps/docs/content/deployment/docker-compose.md:578` and `apps/docs/content/integrations/go.md:241` say a lost certificate "cannot be issued again under the same name". That holds for `gaia clients register`. By the code (`revocation.go` checks only the registration), a `gaia certs create-client` certificate with the same name would be accepted, leaving the lost key valid too.
 - `gaia doctor` still prints `... register <name> -o <dir> --force` for an expired or unparseable certificate, which fails for a registered client. D-33 keeps the command; the message now warns.
 - `policy.access` prints the register command without the note, and `/troubleshooting/cert.permissions` lists it without it (both flagged in the plan).
+- `README.md`, in the certificate security list, says revoked clients are rejected on every request, without the admin exception. Only the "no command to revoke" paragraph of that file was in the follow-up.
 - The procedure says to import the secrets again but not where to get the values if the only copy is in Gaia. `gaia secrets export --client` may serve; it was not checked against a revoked client.
 
 ## User Setup Required
@@ -206,4 +238,4 @@ None.
 
 ## Self-Check: PASSED
 
-The four created files exist and the five task commits are ancestors of HEAD.
+The four created files exist and the eight task and follow-up commits are ancestors of HEAD.
