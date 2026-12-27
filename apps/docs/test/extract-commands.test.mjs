@@ -4,11 +4,12 @@
 // adjacency edge spawns the real runner on a fixture page.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { exampleFiles } from '../scripts/lib/example-files.mjs'
 import * as lib from '../scripts/lib/extract-commands.mjs'
 import * as runner from '../scripts/run-guide.mjs'
 
@@ -147,6 +148,42 @@ test('parseDownload parses key=path pairs and rejects unknown keys', () => {
   assert.deepEqual(parseDownload('# step: download gaia=./gaia'), { gaia: './gaia' })
   assert.throws(() => parseDownload('# step: download bogus=./x'), /bogus/)
   assert.throws(() => parseDownload('# step: download gaia'), /no path/)
+})
+
+test('parseDownload accepts an example/<name> key and rejects a bad name or an empty path', () => {
+  assert.deepEqual(parseDownload('# step: download example/go-service=./go-service'), {
+    'example/go-service': './go-service'
+  })
+  assert.throws(() => parseDownload('# step: download example/Go_Service=./x'), /unknown download key/)
+  assert.throws(() => parseDownload('# step: download example/../deploy=./x'), /unknown download key/)
+  assert.throws(() => parseDownload('# step: download example/=./x'), /unknown download key/)
+  assert.throws(() => parseDownload('# step: download example/go-service='), /no path/)
+})
+
+test('exampleFiles lists what a clone would hold, and rejects an unknown or malformed name', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'gaia-example-'))
+  try {
+    const dir = path.join(root, 'examples', 'demo')
+    await mkdir(path.join(dir, 'lib'), { recursive: true })
+    await mkdir(path.join(dir, 'node_modules'), { recursive: true })
+    await writeFile(path.join(dir, '.gitignore'), 'node_modules/\n/demo\n')
+    await writeFile(path.join(dir, 'compose.gaia.yaml'), 'services: {}\n')
+    await writeFile(path.join(dir, 'lib', 'tracked.txt'), 'x\n')
+    await writeFile(path.join(dir, 'gone.txt'), 'x\n')
+    const git = (...args) => assert.equal(spawnSync('git', args, { cwd: root }).status, 0, `git ${args.join(' ')}`)
+    git('init', '-q')
+    git('add', 'examples')
+    await rm(path.join(dir, 'gone.txt'))
+    await writeFile(path.join(dir, 'new.txt'), 'not committed yet\n')
+    await writeFile(path.join(dir, 'demo'), 'a build output\n')
+    await writeFile(path.join(dir, 'node_modules', 'dep.js'), '\n')
+
+    assert.deepEqual(exampleFiles('demo', root), ['.gitignore', 'compose.gaia.yaml', 'lib/tracked.txt', 'new.txt'])
+    assert.throws(() => exampleFiles('nothing', root), /no such reference integration/)
+    assert.throws(() => exampleFiles('../examples/demo', root), /must match/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 // spec schema

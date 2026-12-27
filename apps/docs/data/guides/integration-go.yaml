@@ -1,0 +1,12 @@
+# Run spec for the Go integration guide (INTEG-03, INTEG-06): scripts/run-guide.mjs
+# runs the Docker Compose guide first, then every sh block of the Go page in the
+# same sandbox. The page's download step is replaced with this checkout's
+# examples/go-service folder, so the example under test is the committed one.
+#
+# The Compose guide's teardown removes the run's own Compose project, orphans
+# included (go-service is one for its compose.yaml), so this spec needs none.
+source: content/integrations/go.md
+env: dir
+after: [deployment-docker-compose]
+teardown: ""
+timeout_seconds: 1500

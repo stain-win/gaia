@@ -12,8 +12,10 @@
 // at that path instead, so the page is exercised against a binary built from
 // the current commit (D-11). A `gaia-linux=<path>` marker is replaced the same
 // way with the Linux binary (`--linux-binary`, which defaults to `--binary` on a
-// Linux host), for guides that build or run Linux containers. `--no-substitute`
-// runs the download blocks too.
+// Linux host), for guides that build or run Linux containers. An
+// `example/<name>=<path>` marker is replaced with this checkout's
+// examples/<name> folder (not for `env: systemd`). `--no-substitute` runs the
+// download blocks too.
 //
 // Every run's child environment carries a unique COMPOSE_PROJECT_NAME, which
 // Compose prefers to a file's top-level `name:`, so a spec's teardown can only
@@ -42,6 +44,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
+import { exampleFiles } from './lib/example-files.mjs'
 import {
   chainProblems,
   parseDownload,
@@ -412,6 +415,17 @@ export async function runGuide(
     if (!linux) return { ok: false, reason: 'page needs a Linux binary; pass --linux-binary' }
     if (!(await exists(linux))) return { ok: false, reason: `--linux-binary ${linux} does not exist` }
   }
+  // List every example a page asks for now, so a wrong name fails before anything runs.
+  const examples = new Map()
+  for (const key of downloads.flatMap((d) => Object.keys(d))) {
+    if (!key.startsWith('example/')) continue
+    if (systemdEnv) return { ok: false, reason: `the ${key} download key works only in a dir spec, not env: systemd` }
+    try {
+      examples.set(key, exampleFiles(key.slice('example/'.length), REPO_ROOT))
+    } catch (err) {
+      return { ok: false, reason: err.message }
+    }
+  }
 
   const sandbox = await mkdtemp(path.join(os.tmpdir(), SANDBOX_PREFIX))
   const suffix = randomBytes(4).toString('hex')
@@ -497,11 +511,30 @@ export async function runGuide(
         const items = []
         if (dl.gaia) items.push({ rel: dl.gaia, src: systemdEnv ? linux : binary })
         if (dl['gaia-linux']) items.push({ rel: dl['gaia-linux'], src: linux })
-        if (dl.ansible) items.push({ rel: dl.ansible, src: path.join(REPO_ROOT, 'deploy', 'ansible'), directory: true })
-        for (const { rel, src, directory = false } of items) {
+        if (dl.ansible) {
+          items.push({ rel: dl.ansible, src: path.join(REPO_ROOT, 'deploy', 'ansible'), directory: true, label: 'deploy/ansible' })
+        }
+        for (const [key, rel] of Object.entries(dl)) {
+          if (!key.startsWith('example/')) continue
+          const label = `examples/${key.slice('example/'.length)}`
+          items.push({ rel, src: path.join(REPO_ROOT, label), files: examples.get(key), label })
+        }
+        for (const { rel, src, directory = false, files, label: what = path.basename(src) } of items) {
           const dest = P.resolve(cwd, expandHome(rel, home, P))
-          const what = directory ? 'deploy/ansible' : path.basename(src)
-          if (box) {
+          // An example is exactly the listed files, never what else lies in the folder.
+          if (files) {
+            if (await exists(dest)) {
+              return { ok: false, reason: `${where}: ${what} cannot be placed, ${path.relative(sandbox, dest)} already exists` }
+            }
+            for (const file of files) {
+              const from = path.join(src, file)
+              const to = path.join(dest, file)
+              await mkdir(path.dirname(to), { recursive: true })
+              await copyFile(from, to)
+              await chmod(to, (await stat(from)).mode & 0o777)
+            }
+            log(`run-guide: download step replaced: ${what} -> ${path.relative(sandbox, dest)}`)
+          } else if (box) {
             try {
               await placeInBox(box, src, dest, { directory })
             } catch (err) {

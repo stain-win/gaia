@@ -1,0 +1,4 @@
+.git
+.gitignore
+.dockerignore
+compose.gaia.yaml

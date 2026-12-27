@@ -8,6 +8,8 @@
 /deployment/ansible
 /deployment/docker-compose
 /deployment/systemd
+/integrations
+/integrations/go
 /quickstart
 /reference
 /reference/cli
