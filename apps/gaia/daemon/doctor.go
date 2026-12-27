@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
@@ -154,11 +155,35 @@ type documentedChecker interface {
 	RemediationTemplates() []string
 }
 
+// ProcedureStep is one step of a Procedure: a sentence and, where the step is a
+// command, the command with a <placeholder> in place of each runtime value.
+type ProcedureStep struct {
+	Text    string
+	Command string
+}
+
+// Procedure is a fix that takes several steps. It is documentation only: doctor
+// never prints it, so its commands are not remediation templates. In Title, When
+// and a step's Text, a `backtick span` is rendered as code.
+type Procedure struct {
+	Title string
+	// When is the sentence or sentences saying when the procedure applies.
+	When  string
+	Steps []ProcedureStep
+}
+
+// proceduralChecker is the optional interface of a check that also documents a
+// procedure on its troubleshooting page.
+type proceduralChecker interface {
+	Procedures() []Procedure
+}
+
 // CheckInfo is the published documentation of one doctor check.
 type CheckInfo struct {
 	ID                   string
 	Summary              string
 	RemediationTemplates []string
+	Procedures           []Procedure
 }
 
 // CheckCatalog returns the documentation of every registered check in
@@ -168,11 +193,18 @@ type CheckInfo struct {
 func CheckCatalog() []CheckInfo {
 	catalog := make([]CheckInfo, 0, len(checks))
 	for _, c := range checks {
-		catalog = append(catalog, CheckInfo{
+		info := CheckInfo{
 			ID:                   c.ID(),
 			Summary:              c.Summary(),
 			RemediationTemplates: append([]string(nil), c.RemediationTemplates()...),
-		})
+		}
+		if pc, ok := c.(proceduralChecker); ok {
+			for _, p := range pc.Procedures() {
+				p.Steps = slices.Clone(p.Steps)
+				info.Procedures = append(info.Procedures, p)
+			}
+		}
+		catalog = append(catalog, info)
 	}
 	return catalog
 }
@@ -312,9 +344,57 @@ func (certValidChecker) RemediationTemplates() []string {
 	}
 }
 
+// Procedures documents the fix the templates cannot carry: `clients register`
+// refuses a registered name, so a certificate or key that is lost for good
+// needs a new name (D-26). It never offers the offline certificate command,
+// which would leave the lost key valid.
+func (certValidChecker) Procedures() []Procedure {
+	return []Procedure{{
+		Title: "The client is registered and its certificate or key is lost",
+		When: "`gaia clients register` refuses a registered name, with or without `--force`, and a revoked name " +
+			"still counts as registered, so the commands above work only for a name that was never used. " +
+			"Follow these steps when the certificate or key of a registered client is lost for good. " +
+			"They need a working admin certificate; if the lost one is the administrator's own, " +
+			"`gaia policy list` on the daemon's host prints the fix for the files that are left there.",
+		Steps: []ProcedureStep{
+			{
+				Text: "Revoke the old client. The client API then refuses anyone who has the lost key. " +
+					"If the name is also in `tls.admin_common_names`, it keeps admin access until you take " +
+					"it out of that list and restart the daemon.",
+				Command: "gaia clients revoke <client-name>",
+			},
+			{
+				Text: "Register a new name with its own policy file. The paths in that policy now start " +
+					"with `<new-name>/`.",
+				Command: "gaia clients register <new-name> -o <certs-dir> --policy <policy-file>",
+			},
+			{
+				Text: "Import the secrets again under the new name, because secrets belong to a client name. " +
+					"The top-level key of the file is the new name.",
+				Command: "gaia secrets import <secrets-file>",
+			},
+			{
+				Text: "Point the service's mount and its certificate and key variables at the new bundle, " +
+					"then restart the service.",
+			},
+		},
+	}}
+}
+
 func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
 	certPath, _ := certPaths(opts.Config)
 	return checkCertValid(certPath)
+}
+
+// withRegisteredNote appends to message the warning that goes with the
+// register command (D-33): doctor cannot tell a lost certificate from a client
+// that was never registered, and the command works only for the second. An
+// administrator name is reserved, so it cannot be registered either. The page is
+// cert.valid's for both certificate checks, because the procedure is there. The
+// result stays on one line: the table prints the command directly below it.
+func withRegisteredNote(message string) string {
+	return fmt.Sprintf("%s; a client that is already registered, or an administrator, cannot be registered again: see %s",
+		message, docsURL(CheckIDCertValid))
 }
 
 // checkCertValid contains certValidChecker's logic as a standalone function
@@ -335,7 +415,7 @@ func checkCertValid(certPath string) CheckResult {
 		return CheckResult{
 			ID:          CheckIDCertValid,
 			Status:      CheckFail,
-			Message:     fmt.Sprintf("no certificate at %s", certPath),
+			Message:     withRegisteredNote(fmt.Sprintf("no certificate at %s", certPath)),
 			Remediation: registerRemediation,
 		}
 	}
@@ -347,7 +427,7 @@ func checkCertValid(certPath string) CheckResult {
 		return CheckResult{
 			ID:          CheckIDCertValid,
 			Status:      CheckFail,
-			Message:     msg,
+			Message:     withRegisteredNote(msg),
 			Remediation: reRegisterRemediation,
 		}
 	}
@@ -355,7 +435,7 @@ func checkCertValid(certPath string) CheckResult {
 		return CheckResult{
 			ID:          CheckIDCertValid,
 			Status:      CheckFail,
-			Message:     fmt.Sprintf("certificate at %s expired on %s", certPath, info.NotAfter.Format("2006-01-02")),
+			Message:     withRegisteredNote(fmt.Sprintf("certificate at %s expired on %s", certPath, info.NotAfter.Format("2006-01-02"))),
 			Remediation: reRegisterRemediation,
 		}
 	}
@@ -424,7 +504,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 		return CheckResult{
 			ID:      CheckIDCertPermissions,
 			Status:  CheckFail,
-			Message: fmt.Sprintf("could not inspect key file %s: %v", keyPath, err),
+			Message: withRegisteredNote(fmt.Sprintf("could not inspect key file %s: %v", keyPath, err)),
 			Remediation: &Remediation{
 				Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(keyPath))),
 				DocsURL: docsURL(CheckIDCertPermissions),
@@ -436,7 +516,7 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 		return CheckResult{
 			ID:      CheckIDCertPermissions,
 			Status:  CheckFail,
-			Message: fmt.Sprintf("no key file at %s", keyPath),
+			Message: withRegisteredNote(fmt.Sprintf("no key file at %s", keyPath)),
 			Remediation: &Remediation{
 				Command: fmt.Sprintf("gaia clients register <name> -o %s", quotePath(filepath.Dir(keyPath))),
 				DocsURL: docsURL(CheckIDCertPermissions),

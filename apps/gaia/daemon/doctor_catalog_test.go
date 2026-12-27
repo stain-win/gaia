@@ -2,12 +2,20 @@ package daemon
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // lockedCheckIDs is the published, ordered five-check contract (01-04 Task 1
@@ -154,10 +162,176 @@ func TestCheckCatalog_IsACopy(t *testing.T) {
 	}
 	first[0].RemediationTemplates[0] = "tampered"
 	first[0].Summary = "tampered"
+	for _, info := range first {
+		for _, p := range info.Procedures {
+			p.Steps[0].Text = "tampered"
+		}
+	}
 
 	again := CheckCatalog()
 	if again[0].RemediationTemplates[0] == "tampered" || again[0].Summary == "tampered" {
 		t.Error("editing the returned catalog changed what the next call returns")
+	}
+	for _, info := range again {
+		for _, p := range info.Procedures {
+			if p.Steps[0].Text == "tampered" {
+				t.Error("editing a returned procedure step changed what the next call returns")
+			}
+		}
+	}
+}
+
+// procedurePlaceholders is the closed set of placeholders a procedure command
+// may contain.
+var procedurePlaceholders = map[string]bool{
+	"<client-name>":  true,
+	"<new-name>":     true,
+	"<certs-dir>":    true,
+	"<policy-file>":  true,
+	"<secrets-file>": true,
+}
+
+// TestCheckCatalog_Procedures proves the lost-certificate procedure is on
+// cert.valid alone and gives the steps in the order that works (D-26).
+func TestCheckCatalog_Procedures(t *testing.T) {
+	for _, id := range lockedCheckIDs {
+		if id != CheckIDCertValid && len(catalogEntry(t, id).Procedures) != 0 {
+			t.Errorf("%s has a procedure; only cert.valid has one", id)
+		}
+	}
+
+	procedures := catalogEntry(t, CheckIDCertValid).Procedures
+	if len(procedures) != 1 {
+		t.Fatalf("cert.valid has %d procedures, want 1", len(procedures))
+	}
+	p := procedures[0]
+	if p.Title != "The client is registered and its certificate or key is lost" {
+		t.Errorf("Title = %q", p.Title)
+	}
+	for _, want := range []string{"with or without `--force`", "revoked name", "never used", "admin certificate", "`gaia policy list`"} {
+		if !strings.Contains(p.When, want) {
+			t.Errorf("When does not say %q: %s", want, p.When)
+		}
+	}
+
+	wantSteps := []struct{ text, command string }{
+		{"lost key", "gaia clients revoke <client-name>"},
+		{"<new-name>/", "gaia clients register <new-name> -o <certs-dir> --policy <policy-file>"},
+		{"belong to a client name", "gaia secrets import <secrets-file>"},
+		{"restart", ""},
+	}
+	if len(p.Steps) != len(wantSteps) {
+		t.Fatalf("steps = %d, want %d", len(p.Steps), len(wantSteps))
+	}
+	for i, step := range p.Steps {
+		if step.Command != wantSteps[i].command {
+			t.Errorf("step %d command = %q, want %q", i+1, step.Command, wantSteps[i].command)
+		}
+		if !strings.Contains(step.Text, wantSteps[i].text) {
+			t.Errorf("step %d does not say %q: %s", i+1, wantSteps[i].text, step.Text)
+		}
+		for _, ph := range placeholderPattern.FindAllString(step.Command, -1) {
+			if !procedurePlaceholders[ph] {
+				t.Errorf("step %d uses placeholder %s outside the allowed set", i+1, ph)
+			}
+		}
+	}
+
+	// Revocation leaves admin access in place (revocation.go), so the step
+	// that says a lost key is stopped has to say where it is not.
+	if !strings.Contains(p.Steps[0].Text, "tls.admin_common_names") {
+		t.Errorf("step 1 does not state the admin name limit: %s", p.Steps[0].Text)
+	}
+
+	all := p.When
+	for _, step := range p.Steps {
+		all += " " + step.Text + " " + step.Command
+	}
+	if strings.Contains(all, "create-client") {
+		t.Errorf("the procedure offers the offline certificate command: %s", all)
+	}
+}
+
+// TestCertMessages_SayARegisteredClientCannotBeRegisteredAgain covers the five
+// results that print the register command (D-33): the message gains a sentence
+// and the cert.valid page, and nothing else of the result changes.
+func TestCertMessages_SayARegisteredClientCannotBeRegisteredAgain(t *testing.T) {
+	saved := docsURLHost
+	t.Cleanup(func() { docsURLHost = saved })
+	docsURLHost = "https://docs.example.test"
+
+	note := "; a client that is already registered, or an administrator, cannot be registered again: " +
+		"see https://docs.example.test/troubleshooting/cert.valid"
+
+	tmp := t.TempDir()
+	write := func(name, content string, mode os.FileMode) string {
+		t.Helper()
+		path := filepath.Join(tmp, name)
+		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	garbage := write("garbage.crt", "not a certificate", 0o600)
+	expired := filepath.Join(tmp, "expired.crt")
+	writeTestCert(t, expired, time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour))
+	missing := filepath.Join(tmp, "missing", "gaia_client")
+	// A path below a regular file cannot be inspected: stat fails with ENOTDIR.
+	belowFile := filepath.Join(write("plain", "x", 0o600), "gaia_client.key")
+
+	register := func(path, suffix string) string {
+		return "gaia clients register <name> -o " + quotePath(filepath.Dir(path)) + suffix
+	}
+	cases := []struct {
+		label   string
+		res     CheckResult
+		start   string
+		command string
+		page    string
+	}{
+		{"no certificate", checkCertValid(missing + ".crt"), "no certificate at " + missing + ".crt", register(missing+".crt", ""), "cert.valid"},
+		{"not parseable", checkCertValid(garbage), "certificate at " + garbage + " could not be parsed", register(garbage, " --force"), "cert.valid"},
+		{"expired", checkCertValid(expired), "certificate at " + expired + " expired on ", register(expired, " --force"), "cert.valid"},
+		{"key not inspectable", checkCertPermissions(belowFile, "linux"), "could not inspect key file " + belowFile + ": ", register(belowFile, ""), "cert.permissions"},
+		{"no key file", checkCertPermissions(missing+".key", "linux"), "no key file at " + missing + ".key", register(missing+".key", ""), "cert.permissions"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			if tc.res.Status != CheckFail || tc.res.Remediation == nil {
+				t.Fatalf("result = %+v, want a failure with a remediation", tc.res)
+			}
+			if !strings.HasPrefix(tc.res.Message, tc.start) {
+				t.Errorf("message = %q, want it to start with %q", tc.res.Message, tc.start)
+			}
+			if !strings.HasSuffix(tc.res.Message, note) || strings.Count(tc.res.Message, "cannot be registered again") != 1 {
+				t.Errorf("message = %q, want it to end with %q once", tc.res.Message, note)
+			}
+			if strings.ContainsAny(tc.res.Message, "\r\n") {
+				t.Errorf("message spans lines: %q", tc.res.Message)
+			}
+			if tc.res.Remediation.Command != tc.command {
+				t.Errorf("command = %q, want %q", tc.res.Remediation.Command, tc.command)
+			}
+			if want := "https://docs.example.test/troubleshooting/" + tc.page; tc.res.Remediation.DocsURL != want {
+				t.Errorf("docs_url = %q, want %q", tc.res.Remediation.DocsURL, want)
+			}
+		})
+	}
+
+	valid := filepath.Join(tmp, "valid.crt")
+	writeTestCert(t, valid, time.Now().Add(-time.Hour), time.Now().Add(365*24*time.Hour))
+	for label, res := range map[string]CheckResult{
+		"valid certificate": checkCertValid(valid),
+		"loose key":         checkCertPermissions(write("loose.key", "key", 0o644), "linux"),
+		"owner-only key":    checkCertPermissions(write("tight.key", "key", 0o600), "linux"),
+		"skipped":           checkCertPermissions(missing+".key", "windows"),
+	} {
+		if strings.Contains(res.Message, "registered") {
+			t.Errorf("%s: message = %q, want it unchanged", label, res.Message)
+		}
 	}
 }
 
@@ -242,5 +416,28 @@ func TestRemediationTemplatePrefixes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// writeTestCert writes a self-signed certificate valid from notBefore to
+// notAfter.
+func writeTestCert(t *testing.T, path string, notBefore, notAfter time.Time) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "svc"},
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

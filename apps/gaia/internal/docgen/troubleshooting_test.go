@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stain-win/gaia/apps/gaia/cmd"
 	"github.com/stain-win/gaia/apps/gaia/daemon"
 )
 
@@ -214,5 +215,116 @@ func TestTroubleshootingLiveCatalog(t *testing.T) {
 		if !strings.Contains(page, "(/reference/cli/doctor)") {
 			t.Errorf("%s does not link the doctor reference", p)
 		}
+	}
+}
+
+func procedureCatalog() []daemon.CheckInfo {
+	catalog := troubleshootingCatalog()
+	catalog[1].Procedures = []daemon.Procedure{{
+		Title: "The <thing> is lost",
+		When:  "When `beta --force` does not {help}.",
+		Steps: []daemon.ProcedureStep{
+			{Text: "Revoke the old one.", Command: "gaia clients revoke <client-name>"},
+			{Text: "Run beta.", Command: "beta run"},
+			{Text: "Restart it."},
+		},
+	}}
+	return catalog
+}
+
+func TestTroubleshootingProcedure(t *testing.T) {
+	const name = "content/troubleshooting/beta.valid.md"
+	plain := renderTroubleshootingFiles(t, troubleshootingCatalog())[name]
+	page := renderTroubleshootingFiles(t, procedureCatalog())[name]
+
+	want := "## The \\<thing\\> is lost\n\n" +
+		"When `beta --force` does not \\{help\\}.\n\n" +
+		"1. Revoke the old one.\n\n" +
+		"   ```sh\n   gaia clients revoke <client-name>\n   ```\n\n" +
+		"   Reference: [`gaia clients revoke`](/reference/cli/clients-revoke).\n\n" +
+		"2. Run beta.\n\n" +
+		"   ```sh\n   beta run\n   ```\n\n" +
+		"3. Restart it.\n\n"
+
+	// The procedure is inserted after the fix commands; nothing else changes.
+	before, after, found := strings.Cut(plain, "## Machine-readable result")
+	if !found {
+		t.Fatalf("page has no result section:\n%s", plain)
+	}
+	if expected := before + want + "## Machine-readable result" + after; page != expected {
+		t.Errorf("page =\n%s\nwant\n%s", page, expected)
+	}
+}
+
+func TestTroubleshootingRejectsBadProcedure(t *testing.T) {
+	step := []daemon.ProcedureStep{{Text: "Do it."}}
+	rows := []struct {
+		name string
+		p    daemon.Procedure
+	}{
+		{"empty title", daemon.Procedure{When: "When.", Steps: step}},
+		{"empty condition", daemon.Procedure{Title: "T", Steps: step}},
+		{"no steps", daemon.Procedure{Title: "T", When: "When."}},
+		{"empty step text", daemon.Procedure{Title: "T", When: "When.", Steps: []daemon.ProcedureStep{{Command: "x"}}}},
+		{"multi-line command", daemon.Procedure{Title: "T", When: "When.", Steps: []daemon.ProcedureStep{{Text: "Do.", Command: "x\ny"}}}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			catalog := []daemon.CheckInfo{{ID: "a.b", Summary: "Checks.", RemediationTemplates: []string{"x"}, Procedures: []daemon.Procedure{row.p}}}
+			s := troubleshootingSection{catalog: func() []daemon.CheckInfo { return catalog }}
+			_, err := s.Render(Inputs{})
+			if err == nil || !strings.Contains(err.Error(), "procedure") {
+				t.Errorf("err = %v, want a rejected procedure", err)
+			}
+		})
+	}
+}
+
+// TestProcedureCommandsAreReal checks every command of every live procedure
+// against the Cobra tree: the path, its flags and its argument count.
+func TestProcedureCommandsAreReal(t *testing.T) {
+	commands := 0
+	for _, check := range daemon.CheckCatalog() {
+		for _, procedure := range check.Procedures {
+			for _, step := range procedure.Steps {
+				if step.Command == "" {
+					continue
+				}
+				commands++
+				fields := strings.Fields(step.Command)
+				if fields[0] != "gaia" {
+					t.Errorf("%q does not run gaia", step.Command)
+					continue
+				}
+				found, rest, err := cmd.RootCommand().Find(fields[1:])
+				if err != nil || !found.Runnable() || !found.HasParent() {
+					t.Errorf("%q is not a runnable command: %v", step.Command, err)
+					continue
+				}
+				var args []string
+				for i := 0; i < len(rest); i++ {
+					if !strings.HasPrefix(rest[i], "-") {
+						args = append(args, rest[i])
+						continue
+					}
+					name := strings.TrimLeft(rest[i], "-")
+					flag := found.Flags().Lookup(name)
+					if len(name) == 1 {
+						flag = found.Flags().ShorthandLookup(name)
+					}
+					if flag == nil {
+						t.Errorf("%q: unknown flag %s", step.Command, rest[i])
+					} else if flag.Value.Type() != "bool" {
+						i++
+					}
+				}
+				if err := found.ValidateArgs(args); err != nil {
+					t.Errorf("%q: %v", step.Command, err)
+				}
+			}
+		}
+	}
+	if commands == 0 {
+		t.Fatal("no procedure command was checked")
 	}
 }

@@ -82,8 +82,90 @@ func validateCatalog(checks []daemon.CheckInfo) error {
 				return fmt.Errorf("check %q has a blank or multi-line remediation template", c.ID)
 			}
 		}
+		if err := validateProcedures(c); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// validateProcedures rejects a procedure with no title, condition or step, a
+// step with no text, and a command that spans lines.
+func validateProcedures(c daemon.CheckInfo) error {
+	for _, p := range c.Procedures {
+		if strings.TrimSpace(p.Title) == "" || strings.TrimSpace(p.When) == "" || len(p.Steps) == 0 {
+			return fmt.Errorf("check %q has a procedure without a title, a condition or a step", c.ID)
+		}
+		for _, step := range p.Steps {
+			if strings.TrimSpace(step.Text) == "" || strings.ContainsAny(step.Command, "\r\n") {
+				return fmt.Errorf("check %q: procedure %q has a step with no text or a multi-line command", c.ID, p.Title)
+			}
+		}
+	}
+	return nil
+}
+
+// procedureText escapes procedure prose for markdown, keeping each `backtick
+// span` as a code span.
+func procedureText(s string) string {
+	parts := strings.Split(s, "`")
+	// An unpaired backtick is prose: every backtick is escaped.
+	if len(parts)%2 == 0 {
+		return EscapeInline(s)
+	}
+	for i, part := range parts {
+		if i%2 == 1 {
+			parts[i] = CodeSpan(part)
+		} else {
+			parts[i] = EscapeInline(part)
+		}
+	}
+	return strings.Join(parts, "")
+}
+
+// referenceLink links the generated CLI reference page of the gaia command that
+// command runs: the words before its first flag or placeholder. It returns ""
+// for a command that does not run gaia.
+func referenceLink(command string) string {
+	fields := strings.Fields(command)
+	if len(fields) < 2 || fields[0] != "gaia" {
+		return ""
+	}
+	words := []string{}
+	for _, f := range fields[1:] {
+		if strings.HasPrefix(f, "-") || strings.HasPrefix(f, "<") {
+			break
+		}
+		words = append(words, f)
+	}
+	if len(words) == 0 {
+		return ""
+	}
+	return "[" + CodeSpan("gaia "+strings.Join(words, " ")) + "](/reference/cli/" + strings.Join(words, "-") + ")"
+}
+
+// renderProcedure writes one procedure: a heading, when it applies and a
+// numbered list of steps, each command in its own fenced block.
+func renderProcedure(b *strings.Builder, p daemon.Procedure) {
+	b.WriteString("## " + procedureText(p.Title) + "\n\n")
+	b.WriteString(procedureText(p.When) + "\n\n")
+	for i, step := range p.Steps {
+		marker := fmt.Sprintf("%d. ", i+1)
+		indent := strings.Repeat(" ", len(marker))
+		b.WriteString(marker + procedureText(step.Text) + "\n\n")
+		if step.Command == "" {
+			continue
+		}
+		for _, line := range strings.SplitAfter(FencedBlock("sh", step.Command), "\n") {
+			if line != "" {
+				b.WriteString(indent + line)
+			}
+		}
+		b.WriteString("\n")
+		if link := referenceLink(step.Command); link != "" {
+			b.WriteString(indent + "Reference: " + link + ".\n\n")
+		}
+	}
 }
 
 // renderTroubleshootingIndex renders /troubleshooting: how to run the checks
@@ -145,6 +227,10 @@ func renderCheckPage(c daemon.CheckInfo) (string, error) {
 	b.WriteString("\n`gaia doctor` prints the exact command for your setup in `remediation.command`. " +
 		"Replace each angle-bracket placeholder with your own value before you run a command from this page. " +
 		"A failing result with no command to print has no `remediation` field; its `message` field says what went wrong.\n\n")
+
+	for _, p := range c.Procedures {
+		renderProcedure(&b, p)
+	}
 
 	b.WriteString("## Machine-readable result\n\n")
 	b.WriteString("Run " + CodeSpan("gaia doctor --json") + " and branch on the " + CodeSpan("id") + " and " + CodeSpan("status") +
