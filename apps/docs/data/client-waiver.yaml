@@ -1,0 +1,51 @@
+# The client waiver (D-24, D-29): how a change that breaks the published Gaia
+# clients on purpose is merged without hiding an accidental break.
+#
+# Every reference integration (the hero stack's sample app and each example)
+# runs twice in CI against the daemon built from the commit under test:
+#   published  as committed, with the client a reader installs today
+#   local      with only that client dependency swapped for this repository's libs/
+#
+# An entry, one per language, inverts the `published` run of that language's
+# references:
+#
+#   waivers:
+#     - lang: go                          # go (rust and js when their recipes exist)
+#       version: v0.0.0-...               # the pinned published version, exactly
+#       expected_failure: "..."           # 12 characters or more of the failing output
+#       reason: "why this break is wanted, and which release ends it"
+#
+# What it inverts:
+#   - The run must fail, in a block of the tested page, with `expected_failure`
+#     in that block's output (build output and container logs included).
+#   - Success fails CI ("the waiver is no longer needed; remove it"), and so does
+#     any other failure, or a failure in a prerequisite page.
+#   - The `local` run is never waived. Neither is a failed client proof.
+#   - `version` must equal the pinned version character for character, so the
+#     entry expires by itself: remove it in the change that moves the pin.
+#
+# One exception to "only the client differs" (D-29). While a language has an
+# entry, a prerequisite page of that language is switched to libs/ so the run can
+# get past it: today the hero's sample app, a Go program that runs before every
+# example. Only a `go` entry switches it, in both runs. The example under test
+# keeps the published client in the `published` run.
+#
+# Which entries an intentional break needs: one for every language whose
+# published client no longer works with the new daemon or with its example, and
+# no others.
+#   - A wire break (a daemon or .proto change that published clients cannot work
+#     with) normally needs all three: go, rust and js. A rust or js entry without
+#     a go entry is not enough when the change breaks the Go client too: without
+#     one the run stops on the hero page, as committed and against libs/, and a
+#     failure there is never waived.
+#   - A break limited to one client library needs that language's entry and no
+#     other. Example: the library's API changed and its example follows, so it no
+#     longer compiles against the published version, while the wire format is the
+#     same. A go entry added beside it would fail CI, because the Go programs
+#     still pass with the published client.
+#
+# The two Go programs word an empty value the same way
+# (`production/database_url is empty`), so one go entry can cover both.
+#
+# `npm --prefix apps/docs test` validates this file against the pins.
+waivers: []
