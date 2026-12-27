@@ -53,7 +53,7 @@ PASSFILE="$HOME/.gaia/$PNAME.passphrase"
 chmod 600 "$PASSFILE"
 
 # 3. Gaia assets: the binary, the runtime Dockerfile, the policy, state dirs, env file.
-mkdir -p "$PROJECT/bin" "$PROJECT/seed" "$PROJECT/state/etc" "$PROJECT/state/data" "$PROJECT/state/creds"
+mkdir -p "$PROJECT/bin" "$PROJECT/seed" "$PROJECT/state/etc" "$PROJECT/state/data" "$PROJECT/state/creds/fixture-app"
 cp "$BINARY" "$PROJECT/bin/gaia"
 chmod 755 "$PROJECT/bin/gaia"
 cp "$REF/Dockerfile.gaia" "$PROJECT/Dockerfile.gaia"
