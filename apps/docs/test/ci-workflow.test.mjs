@@ -2,6 +2,9 @@
 // pull request CI handles. These tests read .github/workflows/ci.yml and refuse
 // whatever could skip a run or turn a red one green. The rules hold today, so
 // each is also tried on a copy of the workflow that breaks it.
+//
+// The runs build from the committed generated files, so the `proto-drift` job
+// (those files match their .proto) is held to the same rules.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -113,6 +116,104 @@ test('each rule finds the workflow that breaks it', async (t) => {
       const workflow = await readWorkflow()
       mutate(workflow)
       const problems = workflowProblems(workflow)
+      assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`)
+    })
+  }
+})
+
+const DRIFT_SCRIPT = path.resolve(APP_DIR, '..', '..', 'scripts', 'check-proto-drift.sh')
+
+/** The generator versions the gate accepts, read from the script itself. */
+async function pinnedTools() {
+  const text = await readFile(DRIFT_SCRIPT, 'utf8')
+  const read = (name) => {
+    const found = text.match(new RegExp(`^${name}=(\\S+)$`, 'm'))
+    assert.ok(found, `check-proto-drift.sh has no ${name}= line`)
+    return found[1]
+  }
+  return { protoc: read('PROTOC_VERSION'), go: read('PROTOC_GEN_GO_VERSION'), grpc: read('PROTOC_GEN_GO_GRPC_VERSION') }
+}
+
+/** What in a parsed workflow could let a stale generated file pass. */
+function protoDriftProblems(workflow, pins) {
+  const job = workflow.jobs?.['proto-drift']
+  if (!job) return ['jobs.proto-drift: missing']
+  const problems = []
+  const steps = job.steps ?? []
+  for (const key of ['if', 'continue-on-error', 'needs']) {
+    if (job[key] !== undefined) problems.push(`jobs.proto-drift: has ${key}`)
+  }
+  for (const step of steps) {
+    for (const key of ['if', 'continue-on-error']) {
+      if (step[key] !== undefined) problems.push(`jobs.proto-drift step ${step.name ?? step.uses}: has ${key}`)
+    }
+  }
+  if (JSON.stringify(job.permissions) !== '{"contents":"read"}') problems.push('jobs.proto-drift: permissions are not contents: read')
+
+  const gate = steps.findIndex((s) => s.run?.trim() === 'make proto-check-drift')
+  if (gate === -1) problems.push('jobs.proto-drift: does not run make proto-check-drift')
+  const scripts = steps.map((s) => s.run ?? '').join('\n')
+  if (/apt-get|apt install/.test(scripts)) problems.push('jobs.proto-drift: installs a packaged protoc')
+  if (scripts.includes('@latest')) problems.push('jobs.proto-drift: installs a tool at @latest')
+
+  // T-04-28: a fixed release archive, its checksum checked before it is unpacked.
+  const protoc = steps.find((s) => s.run?.includes('unzip'))
+  if (protoc?.env?.PROTOC_VERSION !== pins.protoc) problems.push(`jobs.proto-drift: protoc is not ${pins.protoc}`)
+  if (!/^[0-9a-f]{64}$/.test(protoc?.env?.PROTOC_SHA256 ?? '')) problems.push('jobs.proto-drift: no protoc SHA-256')
+  if (!protoc?.run.includes('releases/download/v${PROTOC_VERSION}/')) problems.push('jobs.proto-drift: protoc is not from its release')
+  const checked = protoc?.run.search(/\$PROTOC_SHA256 [^\n]*\| sha256sum -c/) ?? -1
+  if (checked === -1 || checked > protoc.run.indexOf('unzip')) {
+    problems.push('jobs.proto-drift: the archive is unpacked without its checksum being checked first')
+  }
+
+  for (const [plugin, version] of [
+    ['google.golang.org/protobuf/cmd/protoc-gen-go', pins.go],
+    ['google.golang.org/grpc/cmd/protoc-gen-go-grpc', `v${pins.grpc}`]
+  ]) {
+    if (!scripts.includes(`go install ${plugin}@${version}\n`)) problems.push(`jobs.proto-drift: ${plugin} is not ${version}`)
+  }
+  if (!steps.some((s) => s.uses === 'dtolnay/rust-toolchain@stable')) problems.push('jobs.proto-drift: no stable Rust')
+  // T-04-SC: the Rust generator is built from the committed lock file, or not at all.
+  const locked = steps.findIndex((s) => s.run?.includes('cargo fetch --locked'))
+  if (locked === -1 || locked > gate) problems.push('jobs.proto-drift: does not fetch the locked crates before the gate')
+  return problems
+}
+
+test('the proto drift job regenerates with pinned tools and nothing can skip it', async () => {
+  assert.deepEqual(protoDriftProblems(await readWorkflow(), await pinnedTools()), [])
+})
+
+const step = (w, pattern) => w.jobs['proto-drift'].steps.find((s) => pattern.test(s.run ?? s.uses ?? ''))
+const editRun = (w, pattern, from, to) => {
+  const found = step(w, pattern)
+  found.run = found.run.replace(from, to)
+}
+
+const DRIFT_MUTATIONS = {
+  'no job': [(w) => delete w.jobs['proto-drift'], /proto-drift: missing/],
+  'a condition on the job': [(w) => (w.jobs['proto-drift'].if = "github.event_name == 'push'"), /proto-drift: has if/],
+  'continue-on-error on the job': [(w) => (w.jobs['proto-drift']['continue-on-error'] = true), /proto-drift: has continue-on-error/],
+  'a needs': [(w) => (w.jobs['proto-drift'].needs = 'test'), /proto-drift: has needs/],
+  'a condition on the gate step': [(w) => (step(w, /proto-check-drift/).if = 'false'), /has if/],
+  'a write permission': [(w) => (w.jobs['proto-drift'].permissions.contents = 'write'), /permissions/],
+  'the gate result ignored': [(w) => editRun(w, /proto-check-drift/, 'proto-check-drift', 'proto-check-drift || true'), /does not run make/],
+  'no gate': [(w) => editRun(w, /proto-check-drift/, 'proto-check-drift', 'proto-generate'), /does not run make/],
+  'a packaged protoc': [(w) => editRun(w, /unzip/, 'unzip', 'sudo apt-get install -y protobuf-compiler\nunzip'), /packaged protoc/],
+  'a plugin at latest': [(w) => editRun(w, /go install/, /@v[0-9.]+/, '@latest'), /@latest/],
+  'another protoc': [(w) => (step(w, /unzip/).env.PROTOC_VERSION = '30.0'), /protoc is not 29\.3/],
+  'no checksum': [(w) => delete step(w, /unzip/).env.PROTOC_SHA256, /no protoc SHA-256/],
+  'no checksum check': [(w) => editRun(w, /unzip/, 'sha256sum -c', 'cat'), /without its checksum/],
+  'no stable Rust': [(w) => (w.jobs['proto-drift'].steps = w.jobs['proto-drift'].steps.filter((s) => !s.uses?.includes('rust-toolchain'))), /no stable Rust/],
+  'an unlocked fetch': [(w) => editRun(w, /cargo fetch/, '--locked', ''), /locked crates/]
+}
+
+test('each proto drift rule finds the workflow that breaks it', async (t) => {
+  const pins = await pinnedTools()
+  for (const [name, [mutate, expected]] of Object.entries(DRIFT_MUTATIONS)) {
+    await t.test(name, async () => {
+      const workflow = await readWorkflow()
+      mutate(workflow)
+      const problems = protoDriftProblems(workflow, pins)
       assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`)
     })
   }
