@@ -26,15 +26,17 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// The URLs are written out here, not taken from startup.go, so a wrong one there
+// fails.
 const (
 	marker = "s3cr3t-marker-value-6f1d"
 
-	urlGuide       = "https://docs.gaia.dev/integrations/go"
-	urlCertValid   = "https://docs.gaia.dev/troubleshooting/cert.valid"
-	urlPermissions = "https://docs.gaia.dev/troubleshooting/cert.permissions"
-	urlLocked      = "https://docs.gaia.dev/troubleshooting/database.unlocked"
-	urlPolicy      = "https://docs.gaia.dev/troubleshooting/policy.access"
-	urlReachable   = "https://docs.gaia.dev/troubleshooting/daemon.reachable"
+	wantGuide       = "https://docs.gaia.dev/integrations/go"
+	wantCertValid   = "https://docs.gaia.dev/troubleshooting/cert.valid"
+	wantPermissions = "https://docs.gaia.dev/troubleshooting/cert.permissions"
+	wantLocked      = "https://docs.gaia.dev/troubleshooting/database.unlocked"
+	wantPolicy      = "https://docs.gaia.dev/troubleshooting/policy.access"
+	wantReachable   = "https://docs.gaia.dev/troubleshooting/daemon.reachable"
 )
 
 // bundle writes a throwaway certificate and key as the three bundle files and
@@ -150,7 +152,7 @@ func TestLoadSecretUnsetVariable(t *testing.T) {
 				"GAIA_CLIENT_CERT": missing, "GAIA_CLIENT_KEY": missing,
 			}
 			delete(env, name)
-			failure(t, env, mustNotFetch(t), urlGuide, name+" is not set")
+			failure(t, env, mustNotFetch(t), wantGuide, name+" is not set")
 		})
 	}
 }
@@ -160,19 +162,27 @@ func TestLoadSecretMissingBundleFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := bundle(t)
 			remove(t, env[name])
-			failure(t, env, mustNotFetch(t), urlCertValid, name, env[name], "does not exist")
+			failure(t, env, mustNotFetch(t), wantCertValid, name, env[name], "does not exist")
 		})
 	}
+}
+
+// A path that cannot be opened for another reason is still a file problem, not
+// an unreachable daemon.
+func TestLoadSecretBundlePathThroughAFile(t *testing.T) {
+	env := bundle(t)
+	env["GAIA_CLIENT_CERT"] = filepath.Join(env["GAIA_CA_CERT"], "go-service.crt")
+	failure(t, env, mustNotFetch(t), wantCertValid, "GAIA_CLIENT_CERT cannot be opened", env["GAIA_CLIENT_CERT"])
 }
 
 func TestLoadSecretFileOrder(t *testing.T) {
 	env := bundle(t)
 	remove(t, env["GAIA_CLIENT_CERT"])
 	remove(t, env["GAIA_CLIENT_KEY"])
-	failure(t, env, mustNotFetch(t), urlCertValid, "GAIA_CLIENT_CERT")
+	failure(t, env, mustNotFetch(t), wantCertValid, "GAIA_CLIENT_CERT")
 
 	remove(t, env["GAIA_CA_CERT"])
-	failure(t, env, mustNotFetch(t), urlCertValid, "GAIA_CA_CERT")
+	failure(t, env, mustNotFetch(t), wantCertValid, "GAIA_CA_CERT")
 }
 
 func skipAsRoot(t *testing.T) {
@@ -188,7 +198,7 @@ func TestLoadSecretUnreadableFile(t *testing.T) {
 	if err := os.Chmod(env["GAIA_CLIENT_KEY"], 0); err != nil {
 		t.Fatal(err)
 	}
-	msg := failure(t, env, mustNotFetch(t), urlPermissions,
+	msg := failure(t, env, mustNotFetch(t), wantPermissions,
 		"GAIA_CLIENT_KEY", env["GAIA_CLIENT_KEY"], "permission denied",
 		"the user that registered the client", "mode 0600")
 	for _, forbidden := range []string{"0644", "0666", "0777", "sudo", "root", "--unsafe"} {
@@ -205,13 +215,13 @@ var daemonErrors = []struct {
 	url  string
 	want string
 }{
-	{"locked", status.Error(codes.FailedPrecondition, "daemon is locked"), urlLocked, "the Gaia daemon is locked"},
-	{"policy", status.Error(codes.PermissionDenied, "permission denied"), urlPolicy, "policy"},
-	{"unavailable", status.Error(codes.Unavailable, "connection refused"), urlReachable, "cannot reach the Gaia daemon"},
-	{"grpc deadline", status.Error(codes.DeadlineExceeded, "context deadline exceeded"), urlReachable, "cannot reach the Gaia daemon"},
-	{"context deadline", context.DeadlineExceeded, urlReachable, "cannot reach the Gaia daemon"},
-	{"other", errors.New("handshake failure\nsecond line"), urlReachable, "handshake failure second line"},
-	{"not found", status.Error(codes.NotFound, "secret not found"), urlGuide, "no such secret"},
+	{"locked", status.Error(codes.FailedPrecondition, "daemon is locked"), wantLocked, "the Gaia daemon is locked"},
+	{"policy", status.Error(codes.PermissionDenied, "permission denied"), wantPolicy, "policy"},
+	{"unavailable", status.Error(codes.Unavailable, "connection refused"), wantReachable, "cannot reach the Gaia daemon"},
+	{"grpc deadline", status.Error(codes.DeadlineExceeded, "context deadline exceeded"), wantReachable, "cannot reach the Gaia daemon"},
+	{"context deadline", context.DeadlineExceeded, wantReachable, "cannot reach the Gaia daemon"},
+	{"other", errors.New("handshake failure\nsecond line"), wantReachable, "handshake failure second line"},
+	{"not found", status.Error(codes.NotFound, "secret not found"), wantGuide, "no such secret"},
 }
 
 func wrapped(err error) error {
@@ -229,16 +239,16 @@ func TestLoadSecretDaemonErrors(t *testing.T) {
 }
 
 func TestLoadSecretEmptyValue(t *testing.T) {
-	failure(t, bundle(t), returns("", nil), urlGuide, "production/database_url is empty")
+	failure(t, bundle(t), returns("", nil), wantGuide, "production/database_url is empty")
 }
 
 func TestMissingCertificateBeatsUnreachableDaemon(t *testing.T) {
 	env := bundle(t)
 	// With every file present the address answers nothing.
-	failure(t, env, fetchSecret, urlReachable, "cannot reach the Gaia daemon")
+	failure(t, env, fetchSecret, wantReachable, "cannot reach the Gaia daemon")
 
 	remove(t, env["GAIA_CLIENT_CERT"])
-	failure(t, env, fetchSecret, urlCertValid, env["GAIA_CLIENT_CERT"])
+	failure(t, env, fetchSecret, wantCertValid, env["GAIA_CLIENT_CERT"])
 }
 
 // The errors of the published client itself, not a stand-in: a file that goes
@@ -251,7 +261,7 @@ func TestExplainRealClientFileErrors(t *testing.T) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("errors.Is(err, fs.ErrNotExist) is false for %v", err)
 		}
-		if got := explain(err); got.url != urlCertValid || !strings.Contains(got.cause, env["GAIA_CLIENT_CERT"]) {
+		if got := explain(err); got.url != wantCertValid || !strings.Contains(got.cause, env["GAIA_CLIENT_CERT"]) {
 			t.Errorf("explain = cause %q url %q", got.cause, got.url)
 		}
 	})
@@ -265,7 +275,7 @@ func TestExplainRealClientFileErrors(t *testing.T) {
 		if !errors.Is(err, fs.ErrPermission) {
 			t.Fatalf("errors.Is(err, fs.ErrPermission) is false for %v", err)
 		}
-		if got := explain(err); got.url != urlPermissions || !strings.Contains(got.cause, env["GAIA_CLIENT_KEY"]) {
+		if got := explain(err); got.url != wantPermissions || !strings.Contains(got.cause, env["GAIA_CLIENT_KEY"]) {
 			t.Errorf("explain = cause %q url %q", got.cause, got.url)
 		}
 	})

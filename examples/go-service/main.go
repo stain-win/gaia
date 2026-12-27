@@ -46,25 +46,23 @@ func loadedLine(secret string) string {
 }
 
 // loadSecret reads the secret once, with the client bundle that getenv names.
-// An empty value is an error.
+// Every error it returns names its cause, fix and docs page; an empty value is
+// one of them.
 func loadSecret(getenv func(string) string, fetch func(client.Config) (string, error)) (string, error) {
-	env := map[string]string{}
-	for _, k := range []string{"GAIA_ADDRESS", "GAIA_CA_CERT", "GAIA_CLIENT_CERT", "GAIA_CLIENT_KEY"} {
-		if env[k] = getenv(k); env[k] == "" {
-			return "", fmt.Errorf("%s is not set", k)
-		}
-	}
-	value, err := fetch(client.Config{
-		Address:        env["GAIA_ADDRESS"],
-		CACertFile:     env["GAIA_CA_CERT"],
-		ClientCertFile: env["GAIA_CLIENT_CERT"],
-		ClientKeyFile:  env["GAIA_CLIENT_KEY"],
-	})
+	cfg, err := checkBundle(getenv)
 	if err != nil {
 		return "", err
 	}
+	value, err := fetch(cfg)
+	if err != nil {
+		return "", explain(err)
+	}
 	if value == "" {
-		return "", fmt.Errorf("%s/%s is empty", namespace, secretID)
+		return "", &startupError{
+			cause: namespace + "/" + secretID + " is empty",
+			fix:   "import a value for the client go-service that is not empty",
+			url:   urlGuide,
+		}
 	}
 	return value, nil
 }
