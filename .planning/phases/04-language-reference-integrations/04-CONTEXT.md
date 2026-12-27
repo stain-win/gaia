@@ -77,6 +77,8 @@ Research (04-RESEARCH.md § Open Questions) raised these; the user ruled on each
 - **D-29:** While a language has an active waiver (D-24), the as-committed run may switch the **hero prerequisite's sample app** to this repo's client. The example under test still uses the published client and must fail with the stated message. This is a narrow exception to D-02.
 - **D-30:** Phase 4 updates **two lines of the tracked `.claude/CLAUDE.md`**: the `playground/web` mention (completing D-13) and the outdated `consuming-gaia-secrets` description. Nothing else in that file changes.
 - **D-31 [informational]:** The user **accepts plans of 15 to 21 files** (04-01, 04-03, 04-05, 04-08, 04-10, 04-12, 04-13). Each records the reason: mostly small new files, generated docs or one-line edits. File count alone is not a blocker for them.
+- **D-32:** D-04 covers the shared stack (init, daemon, register). Each example's Compose overlay **may state its own container's hardening** (non-root user, `cap_drop: [ALL]`, `no-new-privileges`).
+- **D-33:** `gaia doctor` keeps the register command as `remediation.command` for `cert.valid`, preceded in `message` by a **note that an already registered client cannot be registered again**, with the `cert.valid` page link. **`cert.permissions` gets the same note** where it prints that command. JSON fields are unchanged.
 
 ### Claude's Discretion
 
