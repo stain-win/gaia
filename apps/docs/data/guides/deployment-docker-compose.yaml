@@ -11,6 +11,9 @@
 source: content/deployment/docker-compose.md
 env: dir
 after: []
+# The sample app pins the published client too, so this page is a reference under
+# the same rule as the examples: it also runs with `--local-libs`.
+client: { lang: go, dir: ~/gaia-compose/app }
 teardown: cd ~/gaia-compose && docker compose down -v --remove-orphans
 timeout_seconds: 900
 assets:

@@ -313,6 +313,7 @@ test('the runner swaps once, when the project is complete, before the next block
 test('a run as committed swaps nothing and is still proven', async () => {
   const page = block(WRITE_MANIFEST, WRITE_DOCKERFILE) + block('test ! -e app/swapped', 'echo done') + done
   const dir = await fixtureGuide(page, { client: CLIENT })
+  const anyTree = await fixtureGuide(block(WRITE_MANIFEST, WRITE_DOCKERFILE) + block('echo done') + done, { client: CLIENT })
   try {
     const events = []
     const base = { guidesDir: dir, log: () => {} }
@@ -321,11 +322,12 @@ test('a run as committed swaps nothing and is still proven', async () => {
     const wrong = await runner.runGuide('fixture', { ...base, clients: fakeClients([], 'local') })
     assert.equal(wrong.ok, false)
     assert.match(wrong.reason, /published client.*libs/)
-    const silent = await runner.runGuide('fixture', { ...base, localLibs: true, clients: fakeClients([], 'published') })
+    const silent = await runner.runGuide('fixture', { ...base, guidesDir: anyTree, localLibs: true, clients: fakeClients([], 'published') })
     assert.equal(silent.ok, false, 'a swap that silently does nothing fails the run')
     assert.match(silent.reason, /libs.*published/)
   } finally {
     await rm(dir, { recursive: true, force: true })
+    await rm(anyTree, { recursive: true, force: true })
   }
 })
 
