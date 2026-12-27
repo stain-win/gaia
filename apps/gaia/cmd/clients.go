@@ -364,8 +364,29 @@ creating a client record.`,
 	},
 }
 
+// clientRevokeYes is bound to the --yes/-y flag of `clients revoke`.
+var clientRevokeYes bool
+
+// revokeAdminClient connects to the daemon for `clients revoke` and returns the
+// client with the function that closes the connection. It is a function variable
+// so tests can pass a fake client.
+var revokeAdminClient = func() (pb.GaiaAdminClient, func(), error) {
+	return nil, func() {}, nil
+}
+
+// revokeClientCmd represents the `clients revoke` subcommand.
+var revokeClientCmd = &cobra.Command{
+	Use:  "revoke <client-name>",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return nil
+	},
+}
+
 func init() {
 	clientsCmd.AddCommand(registerClientCmd)
+	clientsCmd.AddCommand(revokeClientCmd)
+	revokeClientCmd.Flags().BoolVarP(&clientRevokeYes, "yes", "y", false, "Revoke without asking; required when there is no terminal")
 
 	registerClientCmd.Flags().StringVarP(&clientOutputDir, "output-dir", "o", "./certs", "Output directory for the new client credential bundle (ca.crt, <name>.crt, <name>.key)")
 	registerClientCmd.Flags().BoolVar(&clientForce, "force", false, "Overwrite an existing bundle in the output directory")
