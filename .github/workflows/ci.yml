@@ -141,6 +141,57 @@ jobs:
           working-directory: apps/gaia
           skip-cache: true
 
+  # Every generated client file must match its .proto, because the guide runs
+  # build from the committed files and never run protoc. No path filter, job
+  # condition, needs or continue-on-error (D-05); ci-workflow.test.mjs fails if
+  # one is added.
+  proto-drift:
+    name: Proto drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # The release archive, not the runner's package, so the version is the one
+      # the committed headers name. The SHA-256 was computed from a download of
+      # https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-linux-x86_64.zip
+      # (GitHub publishes no digest for that release). Change both together, with
+      # PROTOC_VERSION in scripts/check-proto-drift.sh.
+      - name: Install protoc
+        env:
+          PROTOC_VERSION: '29.3'
+          PROTOC_SHA256: 3e866620c5be27664f3d2fa2d656b5f3e09b5152b42f1bedbf427b333e90021a
+        run: |
+          archive="$RUNNER_TEMP/protoc.zip"
+          curl -fsSL -o "$archive" "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip"
+          echo "$PROTOC_SHA256  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+
+      - name: Install Go protoc plugins
+        run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.7
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+
+      - name: Fetch the locked Rust crates
+        run: cargo fetch --locked --manifest-path libs/rust/Cargo.toml
+
+      - name: Check generated proto files are up to date
+        run: make proto-check-drift
+
   docs-drift:
     name: Docs drift
     runs-on: ubuntu-latest
