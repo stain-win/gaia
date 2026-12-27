@@ -64,8 +64,13 @@ Run these from this directory (`deploy/docker`).
    host, in directories you own:
 
    ```sh
-   mkdir -p state/etc state/data state/creds
+   mkdir -p state/etc state/data state/creds/sample-app
    ```
+
+   The layout changed: the sample app's bundle now lives in `state/creds/sample-app/`, and the
+   `app` service mounts only that folder. A stack made with the older layout has to move its bundle
+   first; see "If your stack is older than this layout" on the docs site at
+   `/deployment/docker-compose`.
 
 2. **Passphrase file.** The master passphrase is a Compose secret read from a file with mode 0600.
    Keep the file outside this directory so it is never committed or copied into an image. Create it

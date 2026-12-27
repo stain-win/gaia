@@ -73,7 +73,7 @@ need_file() { [ -f "$1" ] || fail "$1 does not exist"; }
 ADMIN_CRT="$PROJECT/state/etc/certs/gaia_client.crt"
 CA_CRT="$PROJECT/state/etc/certs/ca.crt"
 CA_KEY="$PROJECT/state/etc/certs/ca.key"
-CREDS="$PROJECT/state/creds"
+CREDS="$PROJECT/state/creds/fixture-app"
 
 # The fixed hash line the control apps print; the prefix is read from check.sh.
 EXPECTED_PREFIX=$(sed -n 's/^EXPECTED_PREFIX="\([0-9a-f]*\)".*/\1/p' "$HERE/../check.sh" | head -n 1)

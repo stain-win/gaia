@@ -13,6 +13,8 @@ The passphrase never appears in a file you keep in the project, in `compose.yaml
 
 Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. Blocks share no shell state: a variable set in one block is not set in the next.
 
+If you already run this stack and its client bundle sits directly in `state/creds`, read [If your stack is older than this layout](#if-your-stack-is-older-than-this-layout) first.
+
 ## 1. Create the project directory
 
 Compose creates a missing bind-mount directory as `root`, which the containers, running as you, could not write to. This block creates every directory the stack mounts, as you.
@@ -20,7 +22,7 @@ Compose creates a missing bind-mount directory as `root`, which the containers, 
 ```sh
 cd ~
 # Requires: none
-mkdir -p gaia-compose/bin gaia-compose/state/etc gaia-compose/state/data gaia-compose/state/creds gaia-compose/seed gaia-compose/app
+mkdir -p gaia-compose/bin gaia-compose/state/etc gaia-compose/state/data gaia-compose/state/creds/sample-app gaia-compose/seed gaia-compose/app
 ```
 
 ## 2. Create the passphrase file
@@ -108,7 +110,7 @@ EOF
 
 ### compose.yaml
 
-The Compose file defines five services. `init` is a one-shot that issues the server certificate for the name `daemon` and creates the database, and does nothing when the database exists. `daemon` unlocks from the passphrase secret file and reports healthy only once it is unlocked. `register` is a one-shot that registers the client `sample-app`, writes its certificate bundle and imports the seed secret. `app` is the sample service. `admin` runs `gaia` commands on demand.
+The Compose file defines five services. `init` is a one-shot that issues the server certificate for the name `daemon` and creates the database, and does nothing when the database exists. `daemon` unlocks from the passphrase secret file and reports healthy only once it is unlocked. `register` is a one-shot that registers the client `sample-app`, writes its certificate bundle into `state/creds/sample-app` and imports the seed secret. `app` is the sample service; it mounts that one folder and nothing else. `admin` runs `gaia` commands on demand.
 
 ```sh
 cd ~/gaia-compose
@@ -120,12 +122,14 @@ cat > compose.yaml <<'EOF'
 #   init      one-shot: generates certificates and initialises the database
 #             (a no-op once the database exists)
 #   daemon    gaia start, unlocked from the passphrase file at start-up
-#   register  one-shot: registers sample-app into ./state/creds and imports the seed
-#   app       sample Go service: mounts the bundle read-only, reads one secret over mTLS
+#   register  one-shot: registers sample-app into ./state/creds/sample-app and
+#             imports the seed
+#   app       sample Go service: mounts its own bundle folder read-only, reads one
+#             secret over mTLS
 #   admin     profile "tools": docker compose run --rm admin <gaia command>
 #
 # Prepare three things before the first `up`:
-#   1. State directories: mkdir -p state/etc state/data state/creds
+#   1. State directories: mkdir -p state/etc state/data state/creds/sample-app
 #   2. A .env file next to this file holding GAIA_UID, GAIA_GID (the host user
 #      and group ids) and GAIA_PASSPHRASE_FILE (the path of a 0600 file that
 #      holds the passphrase, kept outside this directory).
@@ -202,11 +206,11 @@ services:
     # Registering the same client twice fails, so the guard keeps a second `up` a no-op.
     command:
       - |
-        if [ -f /creds/sample-app.key ]; then
+        if [ -f /creds/sample-app/sample-app.key ]; then
           echo "sample-app already registered"
           exit 0
         fi
-        gaia clients register sample-app -o /creds --policy /seed/policy.json --json
+        gaia clients register sample-app -o /creds/sample-app --policy /seed/policy.json --json
         if [ -f /seed/secrets.json ]; then
           gaia secrets import /seed/secrets.json
         fi
@@ -232,8 +236,15 @@ services:
       GAIA_CA_CERT: /creds/ca.crt
       GAIA_CLIENT_CERT: /creds/sample-app.crt
       GAIA_CLIENT_KEY: /creds/sample-app.key
+    # Only this service's own bundle: it cannot read another client's key. A
+    # missing folder is an error here, so Docker never creates it as root.
     volumes:
-      - ./state/creds:/creds:ro
+      - type: bind
+        source: ./state/creds/sample-app
+        target: /creds
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
 
   admin:
@@ -278,7 +289,7 @@ EOF
 
 ### app/go.mod, app/main.go and app/Dockerfile
 
-The sample service is a small Go program that uses the Gaia Go client library. It reads the bundle that `register` wrote, mounted read-only, and connects to `daemon:50051` over mTLS with certificate verification on. It prints the length of the secret, never the value. Its `go.mod` pins the client library to a published version.
+The sample service is a small Go program that uses the Gaia Go client library. It reads the bundle that `register` wrote for it, mounted read-only, and connects to `daemon:50051` over mTLS with certificate verification on. It prints the length of the secret, never the value, and exits with an error if the value is empty. Its `go.mod` pins the client library to a published version.
 
 ```sh
 cd ~/gaia-compose
@@ -288,7 +299,7 @@ module example.com/gaia-sample-app
 
 go 1.26.0
 
-require github.com/stain-win/gaia/libs/go v0.0.0-20261217095153-298c65e4a24d
+require github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c
 
 require (
 	golang.org/x/net v0.64.0 // indirect
@@ -346,6 +357,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sample-app:", err)
 		os.Exit(1)
 	}
+	if value == "" {
+		fmt.Fprintln(os.Stderr, "sample-app: production/database_url is empty")
+		os.Exit(1)
+	}
 	fmt.Printf("sample-app: read production/database_url over mTLS (%d characters)\n", len(value))
 }
 EOF
@@ -362,7 +377,7 @@ cat > app/Dockerfile <<'EOF'
 # against the public checksum database (never disabled here) and writes it.
 FROM golang:1.26-alpine AS build
 WORKDIR /src
-COPY go.mod main.go ./
+COPY . .
 RUN go mod tidy && CGO_ENABLED=0 go build -o /out/sample-app .
 
 FROM alpine:3.22
@@ -426,6 +441,18 @@ docker compose run --rm admin status
 Gaia daemon status: unlocked
 ```
 
+Each service sees its own bundle only, whatever else is registered, because `app` mounts `state/creds/sample-app` and nothing above it. This block lists the key files that exist inside the app container; the line under it is the whole output.
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose run --rm --no-deps --entrypoint find app /creds -name '*.key'
+```
+
+```text
+/creds/sample-app.key
+```
+
 ## 9. Stop and restart
 
 The daemon exits within 5 seconds of a stop signal, because it forces an exit after that long. The `daemon` service allows Compose to wait up to 10 seconds, twice that, so `docker compose stop` returns promptly and never reaches the kill. A restart unlocks again from the same passphrase secret file with no human involved, which is the property that lets a host reboot or an update leave Gaia running.
@@ -455,6 +482,130 @@ sample-app: read production/database_url over mTLS (35 characters)
 ```
 
 To stop the stack, run `docker compose stop` in `~/gaia-compose`. To remove its containers, run `docker compose down`. Your data stays in `state/` and your passphrase stays in `~/.gaia/compose-passphrase`; keep both, or delete both to start over.
+
+## If your stack is older than this layout
+
+Earlier versions of this page registered `sample-app` straight into `state/creds` and mounted that whole folder into `app`, so the service could read the key of every client registered there. To move such a stack:
+
+1. Replace `compose.yaml` with the file in [section 5](#composeyaml).
+2. Run the block below. It moves `ca.crt`, `sample-app.crt` and `sample-app.key` into `state/creds/sample-app`.
+3. Run `docker compose up -d`.
+
+The block changes nothing on a stack that already has this layout, so it is safe to run twice. There it prints the line shown under it.
+
+```sh
+cd ~/gaia-compose
+# Requires: ./compose.yaml
+if [ ! -e state/creds/sample-app.key ]; then
+  echo "nothing to move: no bundle sits directly in state/creds"
+elif [ -e state/creds/sample-app/sample-app.key ]; then
+  echo "nothing was moved: state/creds/sample-app already holds a key"
+else
+  mkdir -p state/creds/sample-app
+  chmod 700 state/creds/sample-app
+  mv state/creds/ca.crt state/creds/sample-app.crt state/creds/sample-app.key state/creds/sample-app/
+  echo "moved the sample-app bundle into state/creds/sample-app"
+fi
+```
+
+```text
+nothing to move: no bundle sits directly in state/creds
+```
+
+## When the sample app cannot read its secret
+
+The sample app reads its secret once and exits, so a failure shows up the next time it runs. The blocks below start it with `docker compose run --rm --no-deps app`: `--no-deps` starts the app alone, so what you see is the client's own message and not Compose waiting on the daemon's health check. A leading `!` inverts the exit status, so a block that causes a failure succeeds only if the app does fail.
+
+Each failure below has a block that causes it and a block that fixes it. Run them in pairs: the second one ends with the app reading its secret again.
+
+### The daemon is locked
+
+Lock the daemon and run the app:
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose run --rm admin lock
+! docker compose run --rm --no-deps app
+```
+
+```text
+code = FailedPrecondition desc = daemon is locked
+```
+
+A locked daemon no longer holds the master key, so it refuses every read. Restart it: it unlocks from the passphrase file at start-up. The second command waits until the daemon reports healthy, which it does only once unlocked. See [database.unlocked](/troubleshooting/database.unlocked).
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose restart daemon
+docker compose up -d --wait daemon
+docker compose run --rm --no-deps app
+```
+
+```text
+sample-app: read production/database_url over mTLS (35 characters)
+```
+
+### The client certificate is missing
+
+Move the certificate aside and run the app:
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+mv state/creds/sample-app/sample-app.crt state/creds/sample-app/sample-app.crt.aside
+! docker compose run --rm --no-deps app
+```
+
+```text
+open /creds/sample-app.crt: no such file or directory
+```
+
+The app has no certificate to show the daemon, so it stops before it connects. Put the file back where `compose.yaml` expects it, from the aside copy here or from your backup of `state/creds/sample-app`. See [cert.valid](/troubleshooting/cert.valid).
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+mv state/creds/sample-app/sample-app.crt.aside state/creds/sample-app/sample-app.crt
+docker compose run --rm --no-deps app
+```
+
+```text
+sample-app: read production/database_url over mTLS (35 characters)
+```
+
+A certificate that is lost for good cannot be issued again under the same name: `gaia clients register` refuses a name that is already registered. Back up `state/creds` along with the database. See [cert.valid](/troubleshooting/cert.valid).
+
+### The client key cannot be read
+
+Take every permission off the key and run the app:
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+chmod 000 state/creds/sample-app/sample-app.key
+! docker compose run --rm --no-deps app
+```
+
+```text
+open /creds/sample-app.key: permission denied
+```
+
+The containers run as your own user, so the app reads the key only if that user can. Give the owner, and nobody else, read and write access. See [cert.permissions](/troubleshooting/cert.permissions).
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+chmod 600 state/creds/sample-app/sample-app.key
+docker compose run --rm --no-deps app
+```
+
+```text
+sample-app: read production/database_url over mTLS (35 characters)
+```
+
+The opposite mistake gives no message: a key that other users can read loads normally. Keep it at mode `0600`.
 
 ## Next steps
 
