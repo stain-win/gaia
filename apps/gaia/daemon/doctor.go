@@ -358,7 +358,9 @@ func (certValidChecker) Procedures() []Procedure {
 			"`gaia policy list` on the daemon's host prints the fix for the files that are left there.",
 		Steps: []ProcedureStep{
 			{
-				Text:    "Revoke the old client. This also stops anyone who has the lost key.",
+				Text: "Revoke the old client. The client API then refuses anyone who has the lost key. " +
+					"If the name is also in `tls.admin_common_names`, it keeps admin access until you take " +
+					"it out of that list and restart the daemon.",
 				Command: "gaia clients revoke <client-name>",
 			},
 			{

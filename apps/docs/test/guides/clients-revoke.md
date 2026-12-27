@@ -79,7 +79,9 @@ docker compose run --rm -T admin clients revoke lost-app --yes </dev/null
 ```
 
 ```text
-Client "lost-app" is revoked. Its certificate is refused from now on.
+Client "lost-app" is revoked. The client API now refuses its certificate.
+A name that is also in tls.admin_common_names (by default: gaia_client) keeps its admin access
+until it is taken out of that list and the daemon is restarted.
 Its secrets and policy are kept. Its name stays taken and cannot be registered again.
 ```
 

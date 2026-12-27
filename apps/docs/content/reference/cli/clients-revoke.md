@@ -1,11 +1,11 @@
 ---
 title: "gaia clients revoke"
-description: "Revoke a client so that its certificate is refused"
+description: "Revoke a client so that the client API refuses its certificate"
 ---
 
 # gaia clients revoke
 
-Revoke a client so that its certificate is refused
+Revoke a client so that the client API refuses its certificate
 
 Not yet in a tagged release — if `gaia --help` does not list this command, your installed binary predates it; compare with `gaia version`.
 
@@ -28,8 +28,15 @@ Not yet in a tagged release — if `gaia --help` does not list this command, you
 ## Details
 
 ```text
-Revokes a registered client. From then on the daemon refuses the client's
-certificate when it asks for secrets. This cannot be undone.
+Revokes a registered client. From then on the daemon's client API (the
+GaiaClient service) refuses the client's certificate. This cannot be undone.
+
+Revocation does not remove admin access. A name that is also in
+tls.admin_common_names keeps its admin access until it is taken out of that list
+and the daemon is restarted. gaia_client is in that list by default, also when
+the config file does not set it; a list without it, such as [], removes it. An
+administrator certificate issued before the admin marker depends on the list, so
+replace it with 'gaia certs create-client <name> --admin' first.
 
 The client's secrets and policy stay in the database, and its name stays taken:
 it cannot be registered again. To give the application access again, register a

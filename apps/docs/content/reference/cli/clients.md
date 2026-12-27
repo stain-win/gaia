@@ -22,7 +22,7 @@ Available since: v0.0.1-alpha
 ## Subcommands
 
 - [`gaia clients register`](/reference/cli/clients-register): Register a new client and receive a complete mTLS credential bundle
-- [`gaia clients revoke`](/reference/cli/clients-revoke): Revoke a client so that its certificate is refused
+- [`gaia clients revoke`](/reference/cli/clients-revoke): Revoke a client so that the client API refuses its certificate
 
 ## Details
 
@@ -30,6 +30,6 @@ Available since: v0.0.1-alpha
 The clients command has two subcommands: 'gaia clients register <client-name>'
 registers a new client with the daemon and writes its complete mTLS credential
 bundle (CA certificate, client certificate and private key) to an output
-directory, and 'gaia clients revoke <client-name>' makes the daemon refuse a
-client's certificate from then on.
+directory, and 'gaia clients revoke <client-name>' makes the daemon's client API
+refuse a client's certificate from then on.
 ```

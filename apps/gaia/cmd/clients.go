@@ -38,8 +38,8 @@ var clientsCmd = &cobra.Command{
 	Long: `The clients command has two subcommands: 'gaia clients register <client-name>'
 registers a new client with the daemon and writes its complete mTLS credential
 bundle (CA certificate, client certificate and private key) to an output
-directory, and 'gaia clients revoke <client-name>' makes the daemon refuse a
-client's certificate from then on.`,
+directory, and 'gaia clients revoke <client-name>' makes the daemon's client API
+refuse a client's certificate from then on.`,
 }
 
 // bundlePaths holds the absolute paths of the three files writeClientBundle
@@ -393,6 +393,12 @@ var revokeAdminClient = func() (pb.GaiaAdminClient, func(), error) {
 // that an aborted revocation never exits with status 0.
 var errRevokeAborted = errors.New("aborted: nothing was revoked")
 
+// revokeAdminNameLimit is what revocation does not cover. The daemon checks it
+// on the GaiaClient service only (daemon/revocation.go), and authorizes admin
+// calls by certificate name without looking at it (daemon/admin_auth.go).
+const revokeAdminNameLimit = "A name that is also in tls.admin_common_names (by default: gaia_client) keeps its admin access\n" +
+	"until it is taken out of that list and the daemon is restarted."
+
 // confirmRevoke is the gate in front of the revocation. --yes passes it.
 // Without the flag it needs a terminal and the answer "yes"; a caller with no
 // terminal is refused without its input being read.
@@ -404,9 +410,10 @@ func confirmRevoke(in io.Reader, prompt io.Writer, name string, yes bool) error 
 		return nonInteractiveError("the revoke confirmation", "--yes")
 	}
 
-	_, _ = fmt.Fprintf(prompt, "Revoking client %q: its certificate is refused from now on, and this cannot be undone.\n"+
+	_, _ = fmt.Fprintf(prompt, "Revoking client %q: its certificate will be refused by the client API, and this cannot be undone.\n"+
+		"%s\n"+
 		"Its secrets and policy stay, and its name cannot be registered again.\n"+
-		"Type yes to revoke it: ", name)
+		"Type yes to revoke it: ", name, revokeAdminNameLimit)
 
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -439,17 +446,25 @@ func revokeClient(ctx context.Context, c pb.GaiaAdminClient, name string, w io.W
 		return fmt.Errorf("failed to revoke client %q: the daemon did not report success", name)
 	}
 
-	_, err = fmt.Fprintf(w, "Client %q is revoked. Its certificate is refused from now on.\n"+
-		"Its secrets and policy are kept. Its name stays taken and cannot be registered again.\n", name)
+	_, err = fmt.Fprintf(w, "Client %q is revoked. The client API now refuses its certificate.\n"+
+		"%s\n"+
+		"Its secrets and policy are kept. Its name stays taken and cannot be registered again.\n", name, revokeAdminNameLimit)
 	return err
 }
 
 // revokeClientCmd represents the `clients revoke` subcommand.
 var revokeClientCmd = &cobra.Command{
 	Use:   "revoke <client-name>",
-	Short: "Revoke a client so that its certificate is refused",
-	Long: `Revokes a registered client. From then on the daemon refuses the client's
-certificate when it asks for secrets. This cannot be undone.
+	Short: "Revoke a client so that the client API refuses its certificate",
+	Long: `Revokes a registered client. From then on the daemon's client API (the
+GaiaClient service) refuses the client's certificate. This cannot be undone.
+
+Revocation does not remove admin access. A name that is also in
+tls.admin_common_names keeps its admin access until it is taken out of that list
+and the daemon is restarted. gaia_client is in that list by default, also when
+the config file does not set it; a list without it, such as [], removes it. An
+administrator certificate issued before the admin marker depends on the list, so
+replace it with 'gaia certs create-client <name> --admin' first.
 
 The client's secrets and policy stay in the database, and its name stays taken:
 it cannot be registered again. To give the application access again, register a

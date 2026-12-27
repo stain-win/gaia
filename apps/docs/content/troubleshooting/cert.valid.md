@@ -29,7 +29,7 @@ gaia clients register <name> -o <certs-dir> --force
 
 `gaia clients register` refuses a registered name, with or without `--force`, and a revoked name still counts as registered, so the commands above work only for a name that was never used. Follow these steps when the certificate or key of a registered client is lost for good. They need a working admin certificate; if the lost one is the administrator's own, `gaia policy list` on the daemon's host prints the fix for the files that are left there.
 
-1. Revoke the old client. This also stops anyone who has the lost key.
+1. Revoke the old client. The client API then refuses anyone who has the lost key. If the name is also in `tls.admin_common_names`, it keeps admin access until you take it out of that list and restart the daemon.
 
    ```sh
    gaia clients revoke <client-name>
