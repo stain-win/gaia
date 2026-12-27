@@ -16,6 +16,10 @@ provides:
   - "tests that hold the overlay safety rules and the failure text"
 affects: [04-10 and 04-12 language skills, which point to this base skill]
 
+commits: 2
+plan_head_before: 009acf54c89a097bb59b51a23f7ab0cac6576ed6
+plan_head_after: 3ab458aac7a4f5defe3c2102f2a684aa67d526f2
+
 actuals:
   tokens: 42002
   basis: touched
@@ -182,6 +186,7 @@ See `key-decisions` above.
 - The open question from 04-03, where secret values come from after a lost certificate if only Gaia holds them, is not answered in the skill.
 - `AGENT-05` and `INTEG-06` are shared with unfinished plans (`requirements.ready-ids` reports both blocked), so `REQUIREMENTS.md` was not marked.
 - The `description` line is left to Plan 12, as planned.
+- The missing-bundle row is keyed on the client's `no such file or directory` or `ENOENT`. With `create_host_path: false`, a missing bundle directory stops earlier, at Compose, with `bind source path does not exist` (04-RESEARCH), which no row names.
 
 ## User Setup Required
 
