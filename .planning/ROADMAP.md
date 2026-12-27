@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Unattended Onboarding Path** - The four friction points fixed in the product, so a machine can get credentials, unlock, and self-diagnose with no human at a terminal (completed 2026-12-15)
 - [x] **Phase 2: Docs Site & Drift-Proof Reference** - A self-hosted static site serving CLI/gRPC/config reference generated from source, agent-fetchable, with CI failing on drift (completed 2026-12-18)
-- [ ] **Phase 3: Hero Deployment & Core-Value Proof** - Docker Compose/systemd deployment plus the quickstart, concepts, and skill an agent needs — validated by the actual core-value test
+- [x] **Phase 3: Hero Deployment & Core-Value Proof** - Docker Compose/systemd deployment plus the quickstart, concepts, and skill an agent needs — validated by the actual core-value test (completed 2026-12-27)
 - [ ] **Phase 4: Language Reference Integrations** - Copy-ready, CI-verified Go, Rust/Actix, and Next.js integrations with documented failure states and per-integration skills
 - [ ] **Phase 5: Canonical Source of Truth** - Journal mined and deleted, every README reduced to a pointer, search working, skills versioned
 - [ ] **Phase 6: MCP Threat Model & Design Gate** - An approved threat model that defines what the MCP server may do, must refuse, and how each control is proven — before any MCP code
@@ -145,7 +145,7 @@ Plans:
   4. The Docker Compose / systemd reference deployment comes up end to end on a machine with no prior Gaia state, using non-interactive unlock and mounted certificates
   5. A coding agent, given only the docs site and the updated `consuming-gaia-secrets` skill, wires Gaia into a fresh project with zero human intervention — and any place it stalls is recorded as a defect against this phase, not waived
 
-**Plans**: 45/46 plans executed
+**Plans**: 46/46 plans complete
 
 Plans:
 - [x] 03-21-PLAN.md
@@ -210,7 +210,7 @@ Plans:
 - [x] 03-20-PLAN.md — One docs host in every build output; docs container ships the skill, proven by docs-verify
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 03-14-PLAN.md — Release cut (user pushes the tag) and guides proven with the real download
+- [x] 03-14-PLAN.md — Release cut (user pushes the tag) and guides proven with the real download
 - [x] 03-15-PLAN.md — Core-value harness runner with frozen inputs; both agent runs at end-of-phase verification
 
 ### Phase 4: Language Reference Integrations
@@ -331,7 +331,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 |-------|----------------|--------|-----------|
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
-| 3. Hero Deployment & Core-Value Proof | 45/46 | In Progress | - |
+| 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
 | 4. Language Reference Integrations | 0/TBD | Not started | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |

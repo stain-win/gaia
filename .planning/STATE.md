@@ -1,19 +1,20 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
-current_phase: 03
-current_phase_name: Hero Deployment & Core-Value Proof
-status: executing
-stopped_at: Phase 3 context gathered
-last_updated: "2026-12-27T15:19:13.677Z"
-last_activity: 2026-12-18
-last_activity_desc: Phase 03 execution started
-state_head: 99a1f29cdcf9d9bec919b58e52e1c575dd4834c0
+current_phase: 4
+current_phase_name: Language Reference Integrations
+status: planning
+stopped_at: Phase 03 complete, ready to plan Phase 4
+last_updated: "2026-12-27T15:19:50.406Z"
+last_activity: 2026-12-27
+last_activity_desc: Phase 03 complete, transitioned to Phase 4
+state_head: fd9bc3ffd0e94d5f9c70604844163d7e2eb41b7d
 progress:
   total_phases: 8
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 20
   completed_plans: 7
+  percent: 38
 milestone_name: milestone
 ---
 
@@ -28,18 +29,18 @@ See: .planning/PROJECT.md (updated 2026-12-18)
 
 ## Current Position
 
-Phase: 03 (Hero Deployment & Core-Value Proof) — EXECUTING
-Plan: 1 of 20
-Status: Executing Phase 03
-Last activity: 2026-12-18 — Phase 03 execution started
+Phase: 4 — Language Reference Integrations
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-27 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [███░░░░░░░] 25%
+Progress: [████░░░░░░] 38%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 24
+- Total plans completed: 70
 - Average duration: —
 - Total execution time: 0.0 hours
 
@@ -49,6 +50,7 @@ Progress: [███░░░░░░░] 25%
 |-------|-------|-------|----------|
 | 01 | 8 | - | - |
 | 02 | 16 | - | - |
+| 03 | 46 | - | - |
 
 **Recent Trend:**
 
@@ -98,7 +100,6 @@ See `.planning/todos/pending/`:
 - [Research] Cold-start verification scope undecided — is the quickstart smoke test a CI container job or a manual gate? Resolve during Phase 3 planning
 - [Research] Skills versioning mechanism undefined — decide the model during Phase 5 (AGENT-07)
 - ⚠️ [Phase 1] Pre-existing data race under `go test -race ./daemon/...` (`Status()` vs `Start()` in the doctor test helpers) — deferred, no owning plan (see `01-.../deferred-items.md`)
-- ⚠️ [Phase 2] `DOCS_HOST` repository variable is not set — `release.yml` fails a tag build at "Require a valid docs host" until it is; set it before the next release tag
 - ⚠️ [Phase 2] Open review findings awaiting a user decision (`02-REVIEW-DISPOSITION.md`): CR-01 (`make clean` deletes tracked `libs/js` and `libs/rust` source) and WR-04 (5 s forced exit after a signal versus the 30 s graceful stop — relevant to Phase 3 systemd/Docker stop behaviour)
 
 ### Quick Tasks Completed
@@ -127,5 +128,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-12-18T14:25:58.388Z
-Stopped at: Phase 3 context gathered
+Stopped at: Phase 03 complete, ready to plan Phase 4
 Resume file: .planning/phases/03-hero-deployment-core-value-proof/03-CONTEXT.md

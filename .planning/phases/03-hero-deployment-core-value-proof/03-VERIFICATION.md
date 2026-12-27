@@ -1,7 +1,7 @@
 ---
 phase: 03-hero-deployment-core-value-proof
 verified: 2026-12-27T14:48:14Z
-status: human_needed
+status: passed
 score: 13/13 must-haves verified
 covered_files:
   - .claude/skills/consuming-gaia-secrets/SKILL.md
@@ -171,13 +171,7 @@ re_verification:
   regressions: []
 gaps: []
 behavior_unverified_items: []
-human_verification:
-  - test: "Concepts-page comprehension (SC2)"
-    expected: "A reader new to Gaia predicts FAILED_PRECONDITION on a fresh daemon and states client, namespace, record"
-    why_human: "Reader judgment"
-  - test: "Review the flagged prohibitions: six judgment-tier items (03-01, 03-02, 03-08, 03-12, 03-14, 03-15) and four test-tier items with no test the verifier located (03-06 `Insecure`, 03-06 non-root, 03-07 no removal outside the run, 03-16 no matrix interpolation)"
-    expected: "Each confirmed. The verifier's read of the code found no violation of the four test-tier items; 03-14 (the executor must not push or tag) cannot be checked from the repository."
-    why_human: "unverified-prohibition, human review recommended"
+human_verification: []
 ---
 
 # Phase 3: Hero Deployment & Core-Value Proof - Verification Report
@@ -450,4 +444,4 @@ Recorded by the orchestrator. The verifier did not observe these; they change th
 
 - **SC5 / INTEG-02 transcript read (2026-12-27T15:19:13Z): Claude read, Codex overridden.** The user read the 2026-12-27 Claude transcript and reported no problem. The user did not read the 2026-12-27 Codex transcript and decided the Claude read is enough (see `overrides`). The Codex run still ended `HARNESS PASS codex`; its transcript has had only the verifier's mechanical scan, and five of its 14 tool calls carry no command or result.
 
-Still open, so the status stays `human_needed`: the SC2 reader check and the review of the flagged prohibitions.
+- **SC2 reader check and the ten flagged prohibitions (2026-12-27T15:19:42Z): accepted by the user as they stand.** The user did not report a separate reader test; the verifier's read of the code found no violation of the prohibitions. With this the status is `passed`: 11 must-haves verified by runs or reads, 2 by the user's overrides, and the items in this section by the user's acceptance.

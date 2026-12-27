@@ -10,7 +10,7 @@ Requirements for this milestone. Each maps to exactly one roadmap phase.
 ### Docs Site (DOCS)
 
 - [x] **DOCS-01**: Docs site builds and serves from a self-hosted static export (`apps/docs`, Nextra 4.6.x on Next.js 16.1.x), with a URL/slug scheme locked before content migration
-- [ ] **DOCS-02**: Quickstart page takes a reader from zero to a successfully fetched secret using copy-exact commands, each stating its working directory explicitly
+- [x] **DOCS-02**: Quickstart page takes a reader from zero to a successfully fetched secret using copy-exact commands, each stating its working directory explicitly
 - [x] **DOCS-03**: Concepts page explains the client → namespace → record hierarchy, the locked/unlocked lifecycle, and the mTLS identity model
 - [x] **DOCS-04**: Deployment guides exist for Docker Compose, systemd, and Ansible, and each one includes a working unlock path rather than stopping at "start the daemon"
 - [ ] **DOCS-05**: Troubleshooting page maps each common error message to its cause and its fix in a single dense reference table
@@ -54,8 +54,8 @@ Code changes in `apps/gaia/`, not documentation. These are the four places an un
 
 Hero-first: Docker Compose/systemd is built and validated before the other three.
 
-- [ ] **INTEG-01**: Docker Compose / systemd reference integration runs end to end using non-interactive unlock and mounted certificates
-- [ ] **INTEG-02**: The core-value test passes against the hero integration — an agent wires Gaia into a fresh project unattended, with no human intervention
+- [x] **INTEG-01**: Docker Compose / systemd reference integration runs end to end using non-interactive unlock and mounted certificates
+- [x] **INTEG-02**: The core-value test passes against the hero integration — an agent wires Gaia into a fresh project unattended, with no human intervention
 - [ ] **INTEG-03**: Go service reference integration builds and fetches a secret over mTLS
 - [ ] **INTEG-04**: Rust / Actix reference integration builds and fetches a secret over mTLS
 - [ ] **INTEG-05**: Next.js / Node reference integration (hardened from the existing playground) fetches a secret server-side
@@ -120,7 +120,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | DOCS-01 | Phase 2 | Complete |
-| DOCS-02 | Phase 3 | Pending |
+| DOCS-02 | Phase 3 | Complete |
 | DOCS-03 | Phase 3 | Complete |
 | DOCS-04 | Phase 3 | Complete |
 | DOCS-05 | Phase 5 | Pending |
@@ -146,8 +146,8 @@ Which phases cover which requirements. Populated during roadmap creation.
 | AGENT-05 | Phase 4 | Pending |
 | AGENT-06 | Phase 8 | Pending |
 | AGENT-07 | Phase 5 | Pending |
-| INTEG-01 | Phase 3 | Pending |
-| INTEG-02 | Phase 3 | Pending |
+| INTEG-01 | Phase 3 | Complete |
+| INTEG-02 | Phase 3 | Complete |
 | INTEG-03 | Phase 4 | Pending |
 | INTEG-04 | Phase 4 | Pending |
 | INTEG-05 | Phase 4 | Pending |
