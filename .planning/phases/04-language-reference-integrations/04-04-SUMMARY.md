@@ -200,3 +200,7 @@ The mechanism for ROADMAP criterion 5 is in place; Plan 06 rehearses a real brea
 ---
 *Phase: 04-language-reference-integrations*
 *Completed: 2026-12-27*
+
+## Self-Check: PASSED
+
+The six created files exist, the seven task commits are ancestors of HEAD, and `uat.classify-coverage` exits 0 with no missing block and no errors (D3 goes to a human).
