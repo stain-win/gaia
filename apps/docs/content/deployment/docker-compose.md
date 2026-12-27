@@ -512,6 +512,101 @@ fi
 nothing to move: no bundle sits directly in state/creds
 ```
 
+## When the sample app cannot read its secret
+
+The sample app reads its secret once and exits, so a failure shows up the next time it runs. The blocks below start it with `docker compose run --rm --no-deps app`: `--no-deps` starts the app alone, so what you see is the client's own message and not Compose waiting on the daemon's health check. A leading `!` inverts the exit status, so a block that causes a failure succeeds only if the app does fail.
+
+Each failure below has a block that causes it and a block that fixes it. Run them in pairs: the second one ends with the app reading its secret again.
+
+### The daemon is locked
+
+Lock the daemon and run the app:
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose run --rm admin lock
+! docker compose run --rm --no-deps app
+```
+
+```text
+code = FailedPrecondition desc = daemon is locked
+```
+
+A locked daemon no longer holds the master key, so it refuses every read. Restart it: it unlocks from the passphrase file at start-up. The second command waits until the daemon reports healthy, which it does only once unlocked. See [database.unlocked](/troubleshooting/database.unlocked).
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+docker compose restart daemon
+docker compose up -d --wait daemon
+docker compose run --rm --no-deps app
+```
+
+```text
+sample-app: read production/database_url over mTLS (35 characters)
+```
+
+### The client certificate is missing
+
+Move the certificate aside and run the app:
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+mv state/creds/sample-app/sample-app.crt state/creds/sample-app/sample-app.crt.aside
+! docker compose run --rm --no-deps app
+```
+
+```text
+open /creds/sample-app.crt: no such file or directory
+```
+
+The app has no certificate to show the daemon, so it stops before it connects. Put the file back where `compose.yaml` expects it, from the aside copy here or from your backup of `state/creds/sample-app`. See [cert.valid](/troubleshooting/cert.valid).
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+mv state/creds/sample-app/sample-app.crt.aside state/creds/sample-app/sample-app.crt
+docker compose run --rm --no-deps app
+```
+
+```text
+sample-app: read production/database_url over mTLS (35 characters)
+```
+
+A certificate that is lost for good cannot be issued again under the same name: `gaia clients register` refuses a name that is already registered. Back up `state/creds` along with the database. See [cert.valid](/troubleshooting/cert.valid).
+
+### The client key cannot be read
+
+Take every permission off the key and run the app:
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+chmod 000 state/creds/sample-app/sample-app.key
+! docker compose run --rm --no-deps app
+```
+
+```text
+open /creds/sample-app.key: permission denied
+```
+
+The containers run as your own user, so the app reads the key only if that user can. Give the owner, and nobody else, read and write access. See [cert.permissions](/troubleshooting/cert.permissions).
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+chmod 600 state/creds/sample-app/sample-app.key
+docker compose run --rm --no-deps app
+```
+
+```text
+sample-app: read production/database_url over mTLS (35 characters)
+```
+
+The opposite mistake gives no message: a key that other users can read loads normally. Keep it at mode `0600`.
+
 ## Next steps
 
 - [Concepts](/concepts): clients, namespaces, policies and how access is decided.
