@@ -227,7 +227,7 @@ Plans:
   4. Each of the four integrations shows at least two failure states — daemon locked, certificate missing or mis-permissioned — with the exact remediation, and an agent facing that task shape finds the matching skill
   5. Changing the daemon or a `.proto` file causes CI to rebuild and re-verify every reference integration, and a breaking change fails the build rather than shipping a stale example
 
-**Plans:** 2/13 plans executed in 7 waves
+**Plans:** 4/13 plans executed in 7 waves
 
 Plans:
 **Wave 1**
@@ -235,8 +235,8 @@ Plans:
 - [x] 04-02-PLAN.md — Hero stack: each service mounts only its own bundle (D-25), empty secrets rejected, failure states executed, harness follows
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 04-03-PLAN.md — `gaia clients revoke` with a confirmation gate, and the lost-certificate procedure in doctor and the docs (D-26)
-- [ ] 04-04-PLAN.md — Every client guide runs with the published and the local client; version-keyed waiver; CI matrix (Go)
+- [x] 04-03-PLAN.md — `gaia clients revoke` with a confirmation gate, and the lost-certificate procedure in doctor and the docs (D-26)
+- [x] 04-04-PLAN.md — Every client guide runs with the published and the local client; version-keyed waiver; CI matrix (Go)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 04-05-PLAN.md — Package approval checkpoint; Rust/Actix reference, guide and Cargo swap
@@ -360,7 +360,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
-| 4. Language Reference Integrations | 2/13 | In Progress | - |
+| 4. Language Reference Integrations | 4/13 | In Progress | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
