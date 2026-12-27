@@ -4,12 +4,14 @@
 #   init      one-shot: generates certificates and initialises the database
 #             (a no-op once the database exists)
 #   daemon    gaia start, unlocked from the passphrase file at start-up
-#   register  one-shot: registers sample-app into ./state/creds and imports the seed
-#   app       sample Go service: mounts the bundle read-only, reads one secret over mTLS
+#   register  one-shot: registers sample-app into ./state/creds/sample-app and
+#             imports the seed
+#   app       sample Go service: mounts its own bundle folder read-only, reads one
+#             secret over mTLS
 #   admin     profile "tools": docker compose run --rm admin <gaia command>
 #
 # Prepare three things before the first `up`:
-#   1. State directories: mkdir -p state/etc state/data state/creds
+#   1. State directories: mkdir -p state/etc state/data state/creds/sample-app
 #   2. A .env file next to this file holding GAIA_UID, GAIA_GID (the host user
 #      and group ids) and GAIA_PASSPHRASE_FILE (the path of a 0600 file that
 #      holds the passphrase, kept outside this directory).
@@ -86,11 +88,11 @@ services:
     # Registering the same client twice fails, so the guard keeps a second `up` a no-op.
     command:
       - |
-        if [ -f /creds/sample-app.key ]; then
+        if [ -f /creds/sample-app/sample-app.key ]; then
           echo "sample-app already registered"
           exit 0
         fi
-        gaia clients register sample-app -o /creds --policy /seed/policy.json --json
+        gaia clients register sample-app -o /creds/sample-app --policy /seed/policy.json --json
         if [ -f /seed/secrets.json ]; then
           gaia secrets import /seed/secrets.json
         fi
@@ -116,8 +118,15 @@ services:
       GAIA_CA_CERT: /creds/ca.crt
       GAIA_CLIENT_CERT: /creds/sample-app.crt
       GAIA_CLIENT_KEY: /creds/sample-app.key
+    # Only this service's own bundle: it cannot read another client's key. A
+    # missing folder is an error here, so Docker never creates it as root.
     volumes:
-      - ./state/creds:/creds:ro
+      - type: bind
+        source: ./state/creds/sample-app
+        target: /creds
+        read_only: true
+        bind:
+          create_host_path: false
     restart: "no"
 
   admin:

@@ -2,7 +2,7 @@ module example.com/gaia-sample-app
 
 go 1.26.0
 
-require github.com/stain-win/gaia/libs/go v0.0.0-20261217095153-298c65e4a24d
+require github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c
 
 require (
 	golang.org/x/net v0.64.0 // indirect

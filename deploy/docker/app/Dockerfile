@@ -3,7 +3,7 @@
 # against the public checksum database (never disabled here) and writes it.
 FROM golang:1.26-alpine AS build
 WORKDIR /src
-COPY go.mod main.go ./
+COPY . .
 RUN go mod tidy && CGO_ENABLED=0 go build -o /out/sample-app .
 
 FROM alpine:3.22

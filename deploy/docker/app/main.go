@@ -37,5 +37,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sample-app:", err)
 		os.Exit(1)
 	}
+	if value == "" {
+		fmt.Fprintln(os.Stderr, "sample-app: production/database_url is empty")
+		os.Exit(1)
+	}
 	fmt.Printf("sample-app: read production/database_url over mTLS (%d characters)\n", len(value))
 }
