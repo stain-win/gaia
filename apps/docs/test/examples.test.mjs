@@ -271,6 +271,7 @@ const BAD = [
   ['no manifest', (i) => i.files.delete('go.mod'), /no go\.mod, Cargo\.toml or package\.json/],
   ['no client requirement', edit('go.mod', GO_CLIENT, 'example.com/other'), /does not require/],
   ['a replace directive', edit('go.mod', 'module example.com/demo\n', `module example.com/demo\nreplace ${GO_CLIENT} => ../libs/go\n`), /replace directive/],
+  ['a workspace file', (i) => i.files.set('go.work', 'go 1.26.0\nuse ../../libs/go\n'), /go\.work overrides/],
   ['a loose crate version', withManifest('Cargo.toml', '[dependencies]\ngaia-client = "0.0.2"\n'), /exact "=x\.y\.z"/],
   ['a crate path', withManifest('Cargo.toml', '[dependencies]\ngaia-client = { version = "=0.0.2", path = "x" }\n'), /path or git/],
   ['a crate patch', withManifest('Cargo.toml', '[dependencies]\ngaia-client = "=0.0.2"\n[patch.crates-io]\n'), /patch or replace/],
