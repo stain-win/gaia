@@ -436,9 +436,16 @@ The Go reference grows from `deploy/docker/app/main.go` (four-variable loop, `cl
 | A8 | The rustls-webpki advisories (CRL handling) are not reachable through this client | Security | upgrade becomes urgent | read the advisories against tonic 0.11's verifier setup |
 | A9 | On Node 24 the JS client connects by IP address (only the warning was observed, no full connect) | Pitfall 6 | IP addresses fail there too | run the client by IP in `node:24-alpine` against a daemon |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-Each needs a user ruling.
+Ruled 2026-12-27; 04-CONTEXT.md is authoritative.
+
+- 1 RESOLVED: version-keyed waiver (D-24).
+- 2 RESOLVED: per-client bundle folder and mount for the hero app (D-25).
+- 3 RESOLVED: unreadable key is enough; Claude's reading, see CONTEXT § Claude's Discretion.
+- 4 RESOLVED: yes, correct the `cert.valid` catalog entry (D-26).
+- 5 RESOLVED: option (b), revoke and register a new name (D-26).
+- 6 RESOLVED: `main` now, release tag at the next release (D-27).
 
 1. **How may an intentional breaking change merge before a new client is published?**
    - What we know: both legs run the commit daemon, so leg A fails on an intentional break until publish. For a source-level API break the example code cannot compile against both old and new client.

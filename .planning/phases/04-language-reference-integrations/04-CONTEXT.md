@@ -62,6 +62,15 @@ Requirements: INTEG-03, INTEG-04, INTEG-05, INTEG-06, INTEG-07, AGENT-05.
 - **D-22:** CI **runs the skills' command blocks** and **checks that code shown in the skills matches `examples/`**.
 - **D-23 [informational]:** At phase verification, **one hand-started headless Claude Code run per language** confirms that the right skill loads for that task and the app fetches its secret. This is a verification step after the last plan, run by hand because it costs tokens and needs an API key. It is not the full Phase 3 protocol: no Codex run and no freeze.
 
+### Rulings after research (2026-12-27, INTEG-06, INTEG-07)
+
+Research (04-RESEARCH.md § Open Questions) raised these; the user ruled on each.
+
+- **D-24:** Both CI runs of D-02 target the daemon built from the commit under test. An **intentional breaking change** merges through a committed, **version-keyed waiver**: one entry per language naming the exact published client version, the expected failure message and a reason. It inverts only the as-committed run, which must then fail **with that message**; success or any other failure fails CI. The waiver is invalid once the example pins another version. The run against this repo's `libs/` is never waived.
+- **D-25:** The hero stack's **`sample-app` is registered into `state/creds/sample-app` and mounts only that folder**, so it cannot read other clients' keys. `compose.yaml`, the hero guide and its check change together, and the guide tells owners of an existing stack to move their bundle.
+- **D-26:** The documented remedy for a registered service whose certificate or key is **permanently lost** is: revoke the old client in the TUI, register a new name, re-import its secrets, and update its policy and mount. The `cert.valid` troubleshooting page is corrected at its source (the Go doctor catalog) and regenerated. No guide documents `gaia certs create-client` for this, and no reissue or CLI revoke command is added.
+- **D-27:** Guides download `examples/<name>` from the **`main` branch** for now and switch to the release tag at the next release, through the existing release-pin script.
+
 ### Claude's Discretion
 
 The user did not constrain these; research and planning decide them:
@@ -72,6 +81,7 @@ The user did not constrain these; research and planning decide them:
 - Whether each reference joins the hero stack through a Compose override file, an extra compose file or another mechanism (D-04).
 - Whether the integration checks extend the existing guide runner (`apps/docs/scripts/run-guide.mjs`, `apps/docs/data/guides`) or use separate jobs. Commands on a page must still be the ones that run (03-CONTEXT D-10).
 - How the browser-visible scan and deliberate leak are built (D-16).
+- "Mis-permissioned" (D-10) is read as a key the process cannot read. A too-open key loads normally and `gaia doctor` does not detect it for a service; guides say so, and detection is logged as a todo. (Claude's reading, reported to the user, not asked.)
 
 ### Open questions for research
 
