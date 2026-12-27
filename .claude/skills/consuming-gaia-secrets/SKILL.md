@@ -122,26 +122,55 @@ different user cannot read it, and the right fix is to run as the right user, no
 to loosen the modes. The address is the daemon's Compose service name and port,
 which is also the name its server certificate carries.
 
-```yaml
+This block writes those settings to `compose.my-service.yaml`, a second Compose
+file beside `compose.yaml`, and has Compose check the two together. The
+`compose.yaml` file is not edited.
+
+```sh
+cd ~/gaia-compose
+# Requires: docker, ./compose.yaml, ./.env
+cat > compose.my-service.yaml <<'EOF'
 services:
   my-service:
     build: ./my-service
     user: "${GAIA_UID}:${GAIA_GID}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       GAIA_ADDRESS: "daemon:50051"
       GAIA_CA_CERT: /creds/ca.crt
       GAIA_CLIENT_CERT: /creds/my-service.crt
       GAIA_CLIENT_KEY: /creds/my-service.key
     volumes:
-      - ./state/creds/my-service:/creds:ro
+      # Only this client's own bundle, read-only. Compose must not create a
+      # missing directory: it would belong to root and block registration.
+      - type: bind
+        source: ./state/creds/my-service
+        target: /creds
+        read_only: true
+        bind: { create_host_path: false }
     depends_on:
       daemon:
         condition: service_healthy
+    restart: on-failure:3
+EOF
+docker compose -f compose.yaml -f compose.my-service.yaml config --quiet
+echo "compose.my-service.yaml is valid"
 ```
 
-Add the service to `~/gaia-compose/compose.yaml`. Outside Compose, mount the
-same three files wherever the process can read them and point the same four
-variables at them.
+```text
+compose.my-service.yaml is valid
+```
+
+Put the application code and its `Dockerfile` in `~/gaia-compose/my-service`.
+Name both files on every later command that concerns `my-service`, for example
+to build and start it:
+`docker compose -f compose.yaml -f compose.my-service.yaml up -d --build --wait my-service`.
+The service publishes no port. If the host needs one, add a `ports` entry bound
+to loopback, such as `"127.0.0.1:8080:8080"`.
+
+Outside Compose, mount the same three files wherever the process can read them
+and point the same four variables at them.
 
 ## Connect
 

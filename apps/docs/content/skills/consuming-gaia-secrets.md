@@ -22,7 +22,7 @@ The file served at that address is the skill exactly as shipped, header included
 - Before you start: checking that a daemon is reachable and unlocked.
 - Register the service: a policy that grants read and list on the service's own namespace and nothing else, then one command that issues the certificate, applies the policy and writes the bundle.
 - Add the secret: importing a value from a file only the current user can read, and removing the file straight after.
-- Mount the bundle: giving the service the bundle read-only, running it as the user that registered it, and the four environment variables that locate the daemon and the certificates.
+- Mount the bundle: one command that writes a Compose file giving the service its own bundle read-only, running it as the user that registered it and setting the four environment variables that locate the daemon and the certificates. The deployment's `compose.yaml` is not edited.
 - Connect: reading the secret from Go, Node or TypeScript, or Rust with the official client library, and what each failing status code means.
 - Check it: `gaia doctor` for the new client, and what to do for each failing check.
 - Common mistakes: the shortcuts that make a failure go away and break security, such as a passphrase on a command line, development mode, wider key permissions or switching off certificate verification.
