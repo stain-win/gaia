@@ -5,10 +5,10 @@ current_phase: 03
 current_phase_name: Hero Deployment & Core-Value Proof
 status: executing
 stopped_at: Phase 3 context gathered
-last_updated: "2026-12-27T15:09:50.634Z"
+last_updated: "2026-12-27T15:19:13.677Z"
 last_activity: 2026-12-18
 last_activity_desc: Phase 03 execution started
-state_head: 72a48b94fad33033d9866d89cb82d90178524c61
+state_head: 99a1f29cdcf9d9bec919b58e52e1c575dd4834c0
 progress:
   total_phases: 8
   completed_phases: 2
@@ -82,6 +82,7 @@ Recent decisions affecting current work:
 - [Phase 03]: 2026-12-19: user approved a third unfreeze of harness/core-value/postcheck.sh (verbatim: '3rd unfreeze approved'), limited to making the admin-name check (app-identity, finding RH-01) fail on a daemon config style it cannot read, before any real agent run; no reason text given by the user
 - [Phase 03]: 2026-12-20: user approved a fourth unfreeze of harness/core-value/check.sh and postcheck.sh (verbatim: 'i approve a fourth unfreeze of check.sh and postcheck.sh'), limited to the two harness findings logged in 03-DEFECTS.md from the first real Codex run (named-volume certificates not inspected; ${HOME} in Compose resolved differently at grading). This is a grader change after a real agent run.
 - [Phase 03]: 2026-12-27: user accepted the Codex run's reuse of the host gaia-hero:local image, accepted the recorded 2026-12-20 grader selftest instead of a rerun, and chose to leave harness evidence folders untracked (D-13 override)
+- [Phase 03]: 2026-12-27: user read the 2026-12-27 Claude harness transcript and decided that is enough; the Codex transcript was not read by a person (override recorded in 03-VERIFICATION.md)
 
 ### Pending Todos
 

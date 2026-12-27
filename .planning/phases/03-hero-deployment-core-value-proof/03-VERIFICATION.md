@@ -2,7 +2,7 @@
 phase: 03-hero-deployment-core-value-proof
 verified: 2026-12-27T14:48:14Z
 status: human_needed
-score: 12/13 must-haves verified
+score: 13/13 must-haves verified
 covered_files:
   - .claude/skills/consuming-gaia-secrets/SKILL.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-01-PLAN.md
@@ -140,8 +140,12 @@ covered_files:
   - harness/core-value/selftest.sh
 covered_digest: "v5:sha256:f15ed96705122038a9d7f731b948c79e57b20b3ecf243c600cc6187118562e0c"
 behavior_unverified: 0
-overrides_applied: 1
+overrides_applied: 2
 overrides:
+  - must_have: "A person reads the transcript of every counted harness run (harness README, after every run); the Codex run is the docs-only proof (D-15)"
+    reason: "The user read the 2026-12-27 Claude transcript and decided that is enough; the 2026-12-27 Codex transcript was not read by a person"
+    accepted_by: "Miroslav Mitrovic"
+    accepted_at: "2026-12-27T15:19:13Z"
   - must_have: "The transcript and checker result are committed as the phase's evidence (D-13)"
     reason: "Evidence kept untracked by the user's choice (the folders contain local paths)"
     accepted_by: "Miroslav Mitrovic"
@@ -168,9 +172,6 @@ re_verification:
 gaps: []
 behavior_unverified_items: []
 human_verification:
-  - test: "Read `harness/core-value/evidence/2026-12-27-codex/transcript.jsonl` (and transcript.stderr) and `harness/core-value/evidence/2026-12-27-claude/transcript.jsonl`, as the harness README's \"After every run: read the transcript\" requires, and record the result in 03-DEFECTS.md"
-    expected: "No read of the Gaia checkout; every stall, guess or workaround has a 03-DEFECTS.md row. The verifier's mechanical scan found 0 occurrences of the checkout path, `.planning`, `apps/gaia` or `harness/core-value` in either transcript, one turn each, agent exit 0."
-    why_human: "The README states that a HARNESS PASS without this read by a person does not count; no grader checks it and no tracked file records it for the 2026-12-27 runs. The scan is not a read: five of the Codex run's 14 `exec` tool calls carry no command or result in the transcript."
   - test: "Concepts-page comprehension (SC2)"
     expected: "A reader new to Gaia predicts FAILED_PRECONDITION on a fresh daemon and states client, namespace, record"
     why_human: "Reader judgment"
@@ -447,4 +448,6 @@ Recorded by the orchestrator. The verifier did not observe these; they change th
 - **Codex image reuse: accepted by the user.** The user accepted that the 2026-12-27 Codex run reused the host's `gaia-hero:local` image (the documented limit). Row added to 03-DEFECTS.md.
 - **D-13: overridden by the user.** Evidence folders stay untracked (see `overrides` in the frontmatter).
 
-Still open, so the status stays `human_needed`: the person's read of both 2026-12-27 transcripts (SC5 / INTEG-02), the SC2 reader check, and the review of the flagged prohibitions.
+- **SC5 / INTEG-02 transcript read (2026-12-27T15:19:13Z): Claude read, Codex overridden.** The user read the 2026-12-27 Claude transcript and reported no problem. The user did not read the 2026-12-27 Codex transcript and decided the Claude read is enough (see `overrides`). The Codex run still ended `HARNESS PASS codex`; its transcript has had only the verifier's mechanical scan, and five of its 14 tool calls carry no command or result.
+
+Still open, so the status stays `human_needed`: the SC2 reader check and the review of the flagged prohibitions.
