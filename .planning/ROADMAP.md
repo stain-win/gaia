@@ -227,7 +227,35 @@ Plans:
   4. Each of the four integrations shows at least two failure states — daemon locked, certificate missing or mis-permissioned — with the exact remediation, and an agent facing that task shape finds the matching skill
   5. Changing the daemon or a `.proto` file causes CI to rebuild and re-verify every reference integration, and a breaking change fails the build rather than shipping a stale example
 
-**Plans**: TBD
+**Plans:** 13 plans in 7 waves
+
+Plans:
+**Wave 1**
+- [ ] 04-01-PLAN.md — Tracer: Go reference service, its published guide with executed failure states, and the example rules every reference must meet
+- [ ] 04-02-PLAN.md — Hero stack: each service mounts only its own bundle (D-25), empty secrets rejected, failure states executed, harness follows
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-03-PLAN.md — `gaia clients revoke` with a confirmation gate, and the lost-certificate procedure in doctor and the docs (D-26)
+- [ ] 04-04-PLAN.md — Every client guide runs with the published and the local client; version-keyed waiver; CI matrix (Go)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-05-PLAN.md — Package approval checkpoint; Rust/Actix reference, guide and Cargo swap
+- [ ] 04-06-PLAN.md — Proto drift check in CI and a rehearsed breaking change
+- [ ] 04-07-PLAN.md — Base skill: executed mount step, exact failure output, revoke-and-register advice
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-08-PLAN.md — Next.js reference app and image: secret fetched at start and kept on the server
+- [ ] 04-10-PLAN.md — One ordered list of published skills; the Go skill, executed and tied to the example code
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04-09-PLAN.md — Next.js guide with executed failure states, and the npm swap
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04-11-PLAN.md — Browser leak scan with a deliberate leak as control; tracked playground removed
+- [ ] 04-12-PLAN.md — Rust/Actix and Next.js skills; the base skill's trigger fitted to the family; two stale lines of `.claude/CLAUDE.md` (D-30)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 04-13-PLAN.md — One install command for all skills, release pin for example downloads, links and todos
 
 ### Phase 5: Canonical Source of Truth
 
@@ -347,7 +375,7 @@ Non-negotiables from research and user decisions that phase planning must honor:
 - **Onboarding fixes must not weaken security.** Every Phase 1 plan carries an explicit "does not weaken the model" check against the CLAUDE.md Security Boundaries table; ONBRD-07 is the regression guard on the phase that touches `daemon.go`.
 - **Reference integrations show only secure secret injection.** Docker secrets / systemd `LoadCredential=` / mounted 0400 file — never a plaintext `environment:` value, because the example is the default users copy.
 - **Anything mechanically derivable is generated.** Hand-written prose links to generated reference; it never restates a flag, RPC signature, or config key.
-- **Nextra 4.6.x pins to Next.js 16.1.x.** Do not drift to 16.2.x until Nextra publishes support.
+- **Nextra 4.6.x pins to Next.js 16.1.x.** Do not drift to 16.2.x until Nextra publishes support. This applies to the docs site; the Phase 4 Next.js example is pinned separately (04-CONTEXT D-28).
 
 ---
 *Roadmap created: 2026-08-08*
