@@ -220,6 +220,8 @@ func (d *Daemon) resetUnlockAttempts() {
 }
 
 // UnlockDB validates the passphrase, loads the decryption key, and loads the CA credentials.
+// It marks the daemon running, except while Start is still in progress: a starting
+// daemon stays in StatusStarting until Start has bound the listener.
 func (d *Daemon) UnlockDB(passphrase string) error {
 	d.dbLock.Lock()
 	defer d.dbLock.Unlock()
@@ -313,7 +315,13 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 	}
 
 	d.isLocked = false
-	d.status = StatusRunning
+	// A daemon that is still starting has not bound its listener: Start unlocks
+	// (passphrase file, ephemeral mode) before net.Listen and sets StatusRunning
+	// itself once the bind succeeded. Promoting it here would make Status()
+	// report "unlocked" for a daemon that accepts no connections yet.
+	if d.status != StatusStarting {
+		d.status = StatusRunning
+	}
 	d.warnPrivilegedClients()
 	gaialog.Get().Info("Daemon is now unlocked.")
 	return nil
