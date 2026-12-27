@@ -27,8 +27,10 @@ const SPEC_NAME = /^[a-z0-9-]+$/
 // Keys a `# step: download` line may carry. `gaia` is the binary the runner
 // copies in; `gaia-linux` is the Linux binary a Docker-based guide copies into
 // a container image build context; `ansible` is the repository's deploy/ansible
-// tree (Plan 12).
+// tree (Plan 12). Beside these fixed keys, `example/<name>` is the reference
+// integration in the repository's examples/<name> folder.
 const DOWNLOAD_KEYS = ['gaia', 'gaia-linux', 'ansible']
+const EXAMPLE_KEY = /^example\/[a-z0-9-]+$/
 
 // Spec keys. Every key of SPEC_KEYS is required; `assets` is optional. `env` is
 // where the blocks run: `dir` is an empty sandbox directory on the machine that
@@ -102,11 +104,12 @@ export function parseRequires(line) {
 }
 
 /**
- * `# step: download key=path [key=path]` -> `{ gaia?, 'gaia-linux'?, ansible? }`. Any other
- * key, a missing `=`, or a line that is not a download step throws.
+ * `# step: download key=path [key=path]` ->
+ * `{ gaia?, 'gaia-linux'?, ansible?, 'example/<name>'? }`. Any other key, a
+ * missing `=`, or a line that is not a download step throws.
  *
  * @param {string} line
- * @returns {{gaia?: string, 'gaia-linux'?: string, ansible?: string}}
+ * @returns {Record<string, string>}
  */
 export function parseDownload(line) {
   const m = /^# step: download(?:\s+(.*))?$/.exec(line)
@@ -118,8 +121,9 @@ export function parseDownload(line) {
     const eq = pair.indexOf('=')
     const key = eq === -1 ? pair : pair.slice(0, eq)
     const value = eq === -1 ? '' : pair.slice(eq + 1)
-    if (!DOWNLOAD_KEYS.includes(key)) {
-      throw new Error(`unknown download key ${JSON.stringify(key)} (allowed: ${DOWNLOAD_KEYS.join(', ')})`)
+    if (!DOWNLOAD_KEYS.includes(key) && !EXAMPLE_KEY.test(key)) {
+      const allowed = [...DOWNLOAD_KEYS, 'example/<name>'].join(', ')
+      throw new Error(`unknown download key ${JSON.stringify(key)} (allowed: ${allowed})`)
     }
     if (value === '') throw new Error(`download key ${JSON.stringify(key)} has no path`)
     out[key] = value
