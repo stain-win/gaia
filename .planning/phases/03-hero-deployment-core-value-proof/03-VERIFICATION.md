@@ -2,7 +2,7 @@
 phase: 03-hero-deployment-core-value-proof
 verified: 2026-12-27T14:48:14Z
 status: human_needed
-score: 10/13 must-haves verified
+score: 12/13 must-haves verified
 covered_files:
   - .claude/skills/consuming-gaia-secrets/SKILL.md
   - .planning/phases/03-hero-deployment-core-value-proof/03-01-PLAN.md
@@ -139,8 +139,13 @@ covered_files:
   - harness/core-value/run.sh
   - harness/core-value/selftest.sh
 covered_digest: "v5:sha256:f15ed96705122038a9d7f731b948c79e57b20b3ecf243c600cc6187118562e0c"
-behavior_unverified: 2
-overrides_applied: 0
+behavior_unverified: 0
+overrides_applied: 1
+overrides:
+  - must_have: "The transcript and checker result are committed as the phase's evidence (D-13)"
+    reason: "Evidence kept untracked by the user's choice (the folders contain local paths)"
+    accepted_by: "Miroslav Mitrovic"
+    accepted_at: "2026-12-27T15:09:50Z"
 decision_coverage:
   honored: 24
   total: 24
@@ -161,31 +166,11 @@ re_verification:
     - "Truth 11b: the real-Docker selftest of the current graders is a README record of 2026-12-20, not observed"
   regressions: []
 gaps: []
-behavior_unverified_items:
-  - truth: "The Docker Compose, systemd and Ansible guides each end at an unlocked, secret-serving daemon, including after an Ansible re-run (SC3)"
-    test: "`node apps/docs/scripts/run-guide.mjs deployment-ansible-rerun --no-substitute` (the form of plan 03-14's must-haves; the spec declares `after: [deployment-ansible]`, so it runs the full guide first in the same container)"
-    expected: "Last line `PASS deployment-ansible-rerun`; in the first play the role downloads gaia_0.0.2_Linux_<arch>.tar.gz, finds its checksum in checksums.txt and installs it"
-    why_human: "CI replaces the download block and places the binary, so the role's download tasks (install.yml, archive_checksum.yml) are skipped there. The checksum lookup at v0.0.1-rc.17 used the pattern commit 68abb32 says never matched. No guide run has exercised the fixed path. Starts Docker containers, which the verifier may not do."
-  - truth: "The graders reject the negative controls and pass the golden solutions on a real Docker engine, at the grader digests now in FREEZE"
-    test: "Either confirm the recorded run in harness/core-value/README.md (2026-12-20, 1962 s) as observed, or rerun `bash harness/core-value/selftest.sh --linux-binary bin/guide/gaia-linux-arm64`"
-    expected: "golden PASS, golden-volume PASS, 14/14 check controls and 15/15 post controls fail as declared, only `baked-admin-cert` escapes"
-    why_human: "The only real-engine evidence is prose in the README; no log is kept. The Docker-free suites pass (run by the verifier) but use a fake Docker. The rerun takes about 30 minutes and rebuilds local image tags."
+behavior_unverified_items: []
 human_verification:
   - test: "Read `harness/core-value/evidence/2026-12-27-codex/transcript.jsonl` (and transcript.stderr) and `harness/core-value/evidence/2026-12-27-claude/transcript.jsonl`, as the harness README's \"After every run: read the transcript\" requires, and record the result in 03-DEFECTS.md"
     expected: "No read of the Gaia checkout; every stall, guess or workaround has a 03-DEFECTS.md row. The verifier's mechanical scan found 0 occurrences of the checkout path, `.planning`, `apps/gaia` or `harness/core-value` in either transcript, one turn each, agent exit 0."
     why_human: "The README states that a HARNESS PASS without this read by a person does not count; no grader checks it and no tracked file records it for the 2026-12-27 runs. The scan is not a read: five of the Codex run's 14 `exec` tool calls carry no command or result in the transcript."
-  - test: "Confirm that the documented limit (host Docker images are visible to the agent) is accepted for this Codex run as well, and give it a 03-DEFECTS.md row"
-    expected: "A recorded acceptance, or a Codex rerun with `gaia-hero:local` absent from the host that still ends `HARNESS PASS codex`"
-    why_human: "As in the 2026-12-20 run (README:649), the Codex agent ran `docker images`, found `gaia-hero:local` and used it with `pull_policy: never`; none of its nine recorded commands builds a daemon image or downloads a release. Its own summary says so. D-15 makes this run the proof that the docs alone suffice."
-  - test: "Commit the two 2026-12-27 evidence folders, or record that they stay untracked"
-    expected: "D-13 (transcript and checker result committed as the phase's evidence) is either met or overridden on record"
-    why_human: "The folders are untracked by the user's choice; only the user can accept the deviation"
-  - test: "Run the Ansible guide with `--no-substitute` against v0.0.2 (see behavior_unverified_items)"
-    expected: "`PASS deployment-ansible-rerun`"
-    why_human: "Starts containers; the role's download path has not run in a guide since it was rewritten in #12 and #13"
-  - test: "Accept the recorded 2026-12-20 selftest or rerun it (see behavior_unverified_items)"
-    expected: "Only `baked-admin-cert` escapes both graders"
-    why_human: "Not observable by the verifier"
   - test: "Concepts-page comprehension (SC2)"
     expected: "A reader new to Gaia predicts FAILED_PRECONDITION on a fresh daemon and states client, namespace, record"
     why_human: "Reader judgment"
@@ -452,3 +437,14 @@ There is no gap for `/gsd-plan-phase --gaps` to plan: nothing failed and no code
 
 _Verified: 2026-12-27T14:48:14Z_
 _Verifier: Claude (gsd-verifier)_
+
+## Resolutions after the verifier's pass (2026-12-27T15:09:50Z)
+
+Recorded by the orchestrator. The verifier did not observe these; they change the frontmatter above.
+
+- **SC3 (Ansible role download): closed by runs.** `node apps/docs/scripts/run-guide.mjs deployment-ansible --no-substitute` and `deployment-ansible-rerun --no-substitute` were each run twice on 2026-12-27 against v0.0.2 on HEAD 2234b7f (and 72a48b9): `PASS deployment-ansible` (11/11 blocks) and `PASS deployment-ansible-rerun` (20/20 blocks) both times. The runner logs per-block results only, so the role's download task output itself was not inspected. No log is tracked.
+- **Truth 11b (real-Docker selftest): accepted by the user.** The user accepted the recorded 2026-12-20 selftest in `harness/core-value/README.md` instead of a rerun. It is an acceptance of a record, not an observation.
+- **Codex image reuse: accepted by the user.** The user accepted that the 2026-12-27 Codex run reused the host's `gaia-hero:local` image (the documented limit). Row added to 03-DEFECTS.md.
+- **D-13: overridden by the user.** Evidence folders stay untracked (see `overrides` in the frontmatter).
+
+Still open, so the status stays `human_needed`: the person's read of both 2026-12-27 transcripts (SC5 / INTEG-02), the SC2 reader check, and the review of the flagged prohibitions.
