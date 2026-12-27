@@ -67,7 +67,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js proto-generate proto-check-drift build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify guide-binary help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js proto-generate proto-check-drift rehearse-client-break build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify guide-binary help
 
 # Default command to run everything
 all: protoc build
@@ -82,6 +82,7 @@ help:
 	@echo "  make protoc           - Compile protobuf files"
 	@echo "  make proto-generate   - Regenerate every file that comes from a .proto (Go, Rust, JS copies)"
 	@echo "  make proto-check-drift - Regenerate them and fail if one differs from what is committed"
+	@echo "  make rehearse-client-break - Break the wire format in a clone and check that the guide runs and the waiver react (slow)"
 	@echo "  make cross-build      - Build for multiple platforms"
 	@echo "  make clean            - Remove build artifacts"
 	@echo ""
@@ -216,6 +217,13 @@ proto-generate: protoc protoc-client-go protoc-client-js
 # the index. Silent on success. The same script runs in the proto-drift CI job.
 proto-check-drift:
 	@bash scripts/check-proto-drift.sh
+
+# Break the wire format on purpose, in a clone of the current commit, and check
+# that the Go guide runs catch it and that a client waiver covers it. A manual
+# tool, not a CI job: four full guide runs. Run it before trusting a change to
+# the guide runner, the client swap or the waiver.
+rehearse-client-break:
+	@bash scripts/rehearse-client-break.sh
 
 # Build the application for the current OS
 build: protoc
