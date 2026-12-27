@@ -450,6 +450,43 @@ func TestRevokeCmd_PromptStatesTheConsequence(t *testing.T) {
 	}
 }
 
+// The daemon checks revocation on the GaiaClient service only
+// (daemon/revocation.go), so no text of this command may promise more.
+func TestRevokeCmd_StatesTheAdminNameLimit(t *testing.T) {
+	confirmed := runRevoke(t, revoked(), true, false, "yes\n", "my-app")
+	texts := map[string]string{
+		"success message":     confirmed.stdout,
+		"confirmation prompt": confirmed.stderr,
+		"long help":           revokeClientCmd.Long,
+	}
+	for surface, text := range texts {
+		flat := strings.Join(strings.Fields(text), " ")
+		for _, want := range []string{
+			"client API",
+			"tls.admin_common_names",
+			"gaia_client",
+			"keeps its admin access",
+			"daemon is restarted",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("the %s does not say %q: %q", surface, want, flat)
+			}
+		}
+		if strings.Contains(strings.ToLower(flat), "its certificate is refused from now on") {
+			t.Errorf("the %s promises a refusal without the limit: %q", surface, flat)
+		}
+	}
+
+	for surface, text := range map[string]string{
+		"short help":  revokeClientCmd.Short,
+		"parent help": clientsCmd.Long,
+	} {
+		if flat := strings.Join(strings.Fields(text), " "); !strings.Contains(flat, "client API") {
+			t.Errorf("the %s does not limit the refusal to the client API: %q", surface, flat)
+		}
+	}
+}
+
 func TestRevokeCmd_InvalidNameIsRefusedBeforeThePrompt(t *testing.T) {
 	for _, name := range []string{"../x", "common", "My-App"} {
 		t.Run(name, func(t *testing.T) {

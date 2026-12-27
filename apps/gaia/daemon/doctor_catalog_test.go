@@ -237,6 +237,12 @@ func TestCheckCatalog_Procedures(t *testing.T) {
 		}
 	}
 
+	// Revocation leaves admin access in place (revocation.go), so the step
+	// that says a lost key is stopped has to say where it is not.
+	if !strings.Contains(p.Steps[0].Text, "tls.admin_common_names") {
+		t.Errorf("step 1 does not state the admin name limit: %s", p.Steps[0].Text)
+	}
+
 	all := p.When
 	for _, step := range p.Steps {
 		all += " " + step.Text + " " + step.Command
