@@ -56,7 +56,7 @@ Hero-first: Docker Compose/systemd is built and validated before the other three
 
 - [x] **INTEG-01**: Docker Compose / systemd reference integration runs end to end using non-interactive unlock and mounted certificates
 - [x] **INTEG-02**: The core-value test passes against the hero integration — an agent wires Gaia into a fresh project unattended, with no human intervention
-- [ ] **INTEG-03**: Go service reference integration builds and fetches a secret over mTLS
+- [x] **INTEG-03**: Go service reference integration builds and fetches a secret over mTLS
 - [ ] **INTEG-04**: Rust / Actix reference integration builds and fetches a secret over mTLS
 - [ ] **INTEG-05**: Next.js / Node reference integration (hardened from the existing playground) fetches a secret server-side
 - [ ] **INTEG-06**: Each integration documents at least two common failure states (daemon locked, cert missing or mis-permissioned) and their remediation
@@ -148,7 +148,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | AGENT-07 | Phase 5 | Pending |
 | INTEG-01 | Phase 3 | Complete |
 | INTEG-02 | Phase 3 | Complete |
-| INTEG-03 | Phase 4 | Pending |
+| INTEG-03 | Phase 4 | Complete |
 | INTEG-04 | Phase 4 | Pending |
 | INTEG-05 | Phase 4 | Pending |
 | INTEG-06 | Phase 4 | Pending |
