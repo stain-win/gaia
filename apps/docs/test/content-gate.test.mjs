@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, copyFileSync, existsSync, rmSync } from 'node:fs'
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkContent } from '../scripts/check-content.mjs'
@@ -119,19 +120,24 @@ test('every committed page passes the content gate', async () => {
 })
 
 test('script mode prints file:line and exits 1 on a planted placeholder', () => {
-  const scratch = path.join(appDir, 'content', 'reference', 'cli', 'zz-gate-scratch.md')
+  // In a copy of the app, never in content/ itself: other test files read that
+  // tree at the same time and would trip over the planted page.
+  const copy = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'gaia-gate-')))
   try {
-    copyFileSync(path.join(appDir, 'content', 'reference', 'cli', 'status.md'), scratch)
+    for (const dir of ['scripts', 'content']) cpSync(path.join(appDir, dir), path.join(copy, dir), { recursive: true })
+    symlinkSync(path.join(appDir, 'node_modules'), path.join(copy, 'node_modules'), 'dir')
+    const scratch = path.join(copy, 'content', 'reference', 'cli', 'zz-gate-scratch.md')
+    copyFileSync(path.join(copy, 'content', 'reference', 'cli', 'status.md'), scratch)
     appendFileSync(scratch, '\nUsage: gaia clients register <name>\n')
-    const run = spawnSync(process.execPath, ['scripts/check-content.mjs'], {
-      cwd: appDir,
+    const run = spawnSync(process.execPath, [path.join(copy, 'scripts', 'check-content.mjs')], {
+      cwd: copy,
       encoding: 'utf8'
     })
     assert.equal(run.status, 1)
     assert.match(run.stderr + run.stdout, /content\/reference\/cli\/zz-gate-scratch\.md:\d+: /)
   } finally {
-    rmSync(scratch, { force: true })
-    assert.equal(existsSync(scratch), false)
+    rmSync(copy, { recursive: true, force: true })
+    assert.equal(existsSync(copy), false)
   }
 })
 
