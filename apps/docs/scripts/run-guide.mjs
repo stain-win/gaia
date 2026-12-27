@@ -1,7 +1,8 @@
 // Guide runner (D-10, D-11, DOCS-02): the page is the test script.
 //
-//   node scripts/run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--keep] [--no-substitute]
+//   node scripts/run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--local-libs] [--keep] [--no-substitute]
 //   node scripts/run-guide.mjs --list --json
+//   node scripts/run-guide.mjs --matrix --json    one entry per CI run
 //
 // A spec (data/guides/<spec>.yaml) names a Markdown page. The runner executes
 // every fenced `sh` block of that page, in document order, in an empty sandbox
@@ -16,6 +17,18 @@
 // `example/<name>=<path>` marker is replaced with this checkout's
 // examples/<name> folder (not for `env: systemd`). `--no-substitute` runs the
 // download blocks too.
+//
+// A spec with `client: { lang, dir }` builds a program with a Gaia client. With
+// `--local-libs` the runner swaps that client for this repository's libs/, as
+// soon as the project is complete and before the next block; nothing else
+// differs from the run without it (D-02). After the last block it reads the
+// image's build stage and fails unless the client is the expected one, in both
+// kinds of run (lib/client-swap.mjs).
+//
+// data/client-waiver.yaml lets an intentional break merge (D-24, D-29). It is
+// read on every run of a chain with a `client` key. An entry inverts the verdict
+// of the run without `--local-libs`, and switches a prerequisite of its language
+// to libs/ (lib/client-waiver.mjs).
 //
 // Every run's child environment carries a unique COMPOSE_PROJECT_NAME, which
 // Compose prefers to a file's top-level `name:`, so a spec's teardown can only
@@ -44,6 +57,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
+import { isComplete, proofProblem, RECIPES } from './lib/client-swap.mjs'
+import { judgeRun, prerequisiteSwitches, validateWaivers } from './lib/client-waiver.mjs'
 import { exampleFiles } from './lib/example-files.mjs'
 import {
   chainProblems,
@@ -57,6 +72,7 @@ import {
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const REPO_ROOT = path.resolve(APP_DIR, '..', '..')
 const GUIDES_DIR = path.join(APP_DIR, 'data', 'guides')
+const WAIVER_FILE = path.join(APP_DIR, 'data', 'client-waiver.yaml')
 const SANDBOX_PREFIX = 'gaia-guide-'
 const TAIL_LINES = 40
 const TERM_GRACE_MS = 5000
@@ -132,6 +148,21 @@ export async function loadSpecs(guidesDir = GUIDES_DIR) {
     specs.push({ name, spec, sourcePath: path.resolve(APP_DIR, spec.source) })
   }
   return specs
+}
+
+/**
+ * The CI matrix, sorted by spec name: one run per spec as committed, and for a
+ * spec with a `client` a second one against this repository's libs/, after it.
+ */
+export async function guideMatrix(guidesDir = GUIDES_DIR) {
+  const include = (await loadSpecs(guidesDir)).flatMap(({ name, spec }) =>
+    (spec.client ? ['published', 'local'] : ['published']).map((client) => ({
+      guide: name,
+      client,
+      lang: spec.client?.lang ?? ''
+    }))
+  )
+  return { include }
 }
 
 /** The specs to run, `after` specs first, the requested spec last. Cycles throw. */
@@ -352,21 +383,66 @@ async function placeInBox(box, src, dest, { directory = false } = {}) {
   }
 }
 
+/** The waiver file, validated against the pins of the given recipes. */
+async function loadWaivers(waiverFile, clients) {
+  const pins = {}
+  for (const [lang, recipe] of Object.entries(clients)) pins[lang] = await recipe.pin(REPO_ROOT)
+  return validateWaivers(parseYaml(await readFile(waiverFile, 'utf8')), pins)
+}
+
 /**
- * Run one spec (and the specs it builds on). Returns `{ ok, reason }`; prints
- * a line per block as it goes. Everything it starts is stopped and removed
- * before it returns.
+ * Run one spec (and the specs it builds on) and judge it. Returns
+ * `{ ok, reason }`; prints a line per block as it goes. A failed block adds
+ * `spec`, the spec it belongs to, and `output`, its combined output. Everything
+ * it starts is stopped and removed before it returns.
  */
-export async function runGuide(
-  specName,
-  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, log = console.log, guidesDir = GUIDES_DIR } = {}
-) {
+export async function runGuide(specName, options = {}) {
+  const {
+    localLibs = false,
+    clients = RECIPES,
+    log = console.log,
+    guidesDir = GUIDES_DIR,
+    waiverFile = WAIVER_FILE
+  } = options
   let chain
   try {
     chain = await resolveChain(specName, guidesDir)
   } catch (err) {
     return { ok: false, reason: err.message }
   }
+  if (localLibs && !chain[chain.length - 1].spec.client) {
+    return { ok: false, usage: true, reason: `--local-libs: spec ${specName} has no client key, so there is no client to swap` }
+  }
+
+  let waivers = []
+  if (chain.some(({ spec }) => spec.client)) {
+    try {
+      waivers = await loadWaivers(waiverFile, clients)
+    } catch (err) {
+      return { ok: false, reason: `${path.relative(APP_DIR, waiverFile)}: ${err.message}` }
+    }
+  }
+  const switched = prerequisiteSwitches(chain, waivers)
+  for (const { lang, version, reason } of waivers) {
+    log(`run-guide: a client waiver is active for ${lang} ${version}: ${reason}`)
+  }
+  for (const { name, spec } of chain.filter((link) => switched.includes(link.name))) {
+    log(`run-guide: ${spec.client.dir} of ${name}, a prerequisite, is switched to libs/ while its language has a waiver (D-29)`)
+  }
+
+  const result = await runChain(specName, chain, { ...options, localLibs, clients, log, switched })
+  const verdict = judgeRun(chain, waivers, { localLibs, result })
+  if (verdict.note) log(`run-guide: ${verdict.note}`)
+  const { note, ...rest } = verdict
+  return rest
+}
+
+/** The run itself: every block of the chain, then the proof, then the clean-up. */
+async function runChain(
+  specName,
+  chain,
+  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, localLibs, clients, log, switched }
+) {
 
   // Read and check every page before anything runs.
   const plan = []
@@ -434,6 +510,22 @@ export async function runGuide(
   const budgetMs = chain[chain.length - 1].spec.timeout_seconds * 1000
   const deadline = Date.now() + budgetMs
 
+  // The client projects of the chain. `due` ones are swapped to libs/: the
+  // tested one under --local-libs, a prerequisite while a waiver is active.
+  const projects = chain
+    .filter(({ spec }) => spec.client)
+    .map(({ name, spec }) => ({
+      name,
+      shown: spec.client.dir,
+      dir: expandHome(spec.client.dir, sandbox),
+      recipe: clients[spec.client.lang],
+      due: (localLibs && name === specName) || switched.includes(name),
+      swapped: false
+    }))
+  // What the recipes run their tools with: the runner's deadline and clean-up.
+  const run = (command, args, { cwd, env: toolEnv }) => runProcess(command, args, { cwd, env: toolEnv, groups, deadline })
+  const needs = (p) => `client project ${p.shown} never became complete (needs ${p.recipe.files.join(', ')})`
+
   // The systemd container of this run, or null (a `dir` spec, or the CI host fallback).
   let box = null
   const makeBox = (name) => {
@@ -494,6 +586,16 @@ export async function runGuide(
     const total = plan.length
     for (let i = 0; i < total; i++) {
       const { block } = plan[i]
+      for (const project of projects) {
+        if (!project.due || project.swapped || !(await isComplete(project.dir, project.recipe))) continue
+        try {
+          const what = await project.recipe.swap(project.dir, REPO_ROOT, { run })
+          log(`run-guide: client swapped in ${project.shown}: ${what}`)
+        } catch (err) {
+          return { ok: false, reason: `swapping the client in ${project.shown} failed: ${err.message}` }
+        }
+        project.swapped = true
+      }
       const where = `${block.file}:${block.line}`
       const label = `run-guide: ${specName} block ${i + 1}/${total} (${where})`
       const home = box ? SYSTEMD_HOME : sandbox
@@ -565,12 +667,12 @@ export async function runGuide(
         : await runBash(['-euo', 'pipefail', '-c', block.code], { cwd: sandbox, env, groups, deadline })
       if (result.timedOut) {
         log(tail(result.output))
-        return { ok: false, reason: `${where}: the run exceeded its ${budgetMs / 1000} s budget` }
+        return { ok: false, reason: `${where}: the run exceeded its ${budgetMs / 1000} s budget`, spec: plan[i].spec, output: result.output }
       }
       if (result.code !== 0) {
         log(`${label} exited ${result.code ?? result.signal}; last ${TAIL_LINES} output lines:`)
         log(tail(result.output))
-        return { ok: false, reason: `${where}: exit ${result.code ?? result.signal}` }
+        return { ok: false, reason: `${where}: exit ${result.code ?? result.signal}`, spec: plan[i].spec, output: result.output }
       }
       if (block.expected !== undefined) {
         const wanted = block.expected.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '')
@@ -578,10 +680,30 @@ export async function runGuide(
         if (absent !== undefined) {
           log(`${label} output lacks an expected line; last ${TAIL_LINES} output lines:`)
           log(tail(result.output))
-          return { ok: false, reason: `${where}: expected output line not found: ${absent}` }
+          return { ok: false, reason: `${where}: expected output line not found: ${absent}`, spec: plan[i].spec, output: result.output }
         }
       }
       log(`${label} ok`)
+    }
+
+    for (const project of projects) {
+      if (project.name !== specName && !project.due) continue
+      if (!(await isComplete(project.dir, project.recipe))) return { ok: false, reason: needs(project) }
+      if (project.due && !project.swapped) {
+        return { ok: false, reason: `the client project ${project.shown} was not swapped: it was complete only after the last block, so nothing was built with libs/` }
+      }
+    }
+    // Which client was built, for the spec under test, in both kinds of run.
+    const tested = projects.find((p) => p.name === specName)
+    if (tested) {
+      try {
+        const proof = await tested.recipe.proof(tested.dir, `gaia-guide-proof-${specName}-${suffix}`, { run })
+        log(`run-guide: client proof for ${specName} (${proof.source}): ${proof.evidence}`)
+        const problem = proofProblem(proof, { local: localLibs, pin: await tested.recipe.pin(REPO_ROOT) })
+        if (problem) return { ok: false, reason: `client proof failed for ${tested.shown}: ${problem}` }
+      } catch (err) {
+        return { ok: false, reason: `client proof failed for ${tested.shown}: ${err.message}` }
+      }
     }
     return { ok: true, reason: '' }
   } finally {
@@ -592,7 +714,7 @@ export async function runGuide(
 }
 
 function parseArgs(argv) {
-  const opts = { spec: undefined, binary: undefined, linuxBinary: undefined, specsDir: undefined, keep: false, noSubstitute: false, list: false, json: false }
+  const opts = { spec: undefined, binary: undefined, linuxBinary: undefined, specsDir: undefined, keep: false, noSubstitute: false, localLibs: false, waivers: undefined, list: false, matrix: false, json: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--binary') opts.binary = argv[++i]
@@ -603,7 +725,11 @@ function parseArgs(argv) {
     else if (a.startsWith('--specs-dir=')) opts.specsDir = a.slice('--specs-dir='.length)
     else if (a === '--keep') opts.keep = true
     else if (a === '--no-substitute') opts.noSubstitute = true
+    else if (a === '--local-libs') opts.localLibs = true
+    else if (a === '--waivers') opts.waivers = argv[++i]
+    else if (a.startsWith('--waivers=')) opts.waivers = a.slice('--waivers='.length)
     else if (a === '--list') opts.list = true
+    else if (a === '--matrix') opts.matrix = true
     else if (a === '--json') opts.json = true
     else if (a.startsWith('-')) throw new Error(`unknown option ${a}`)
     else if (opts.spec === undefined) opts.spec = a
@@ -613,7 +739,7 @@ function parseArgs(argv) {
 }
 
 const USAGE =
-  'usage: run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       (--specs-dir <dir> reads specs from <dir>; tests only)'
+  'usage: run-guide.mjs <spec> --binary <path> [--linux-binary <path>] [--local-libs] [--keep] [--no-substitute]\n       run-guide.mjs --list --json\n       run-guide.mjs --matrix --json\n       (--specs-dir <dir> reads specs from <dir>, --waivers <file> the waiver file; tests only)'
 
 async function main() {
   let opts
@@ -632,19 +758,33 @@ async function main() {
     console.log(JSON.stringify(await listSpecs(guidesDir)))
     return
   }
+  if (opts.matrix) {
+    if (!opts.json) {
+      console.error(`--matrix needs --json\n${USAGE}`)
+      process.exit(2)
+    }
+    console.log(JSON.stringify(await guideMatrix(guidesDir)))
+    return
+  }
   if (!opts.spec) {
     console.error(USAGE)
     process.exit(2)
   }
   const binary = opts.binary ? path.resolve(opts.binary) : undefined
   const linuxBinary = opts.linuxBinary ? path.resolve(opts.linuxBinary) : undefined
-  const { ok, reason } = await runGuide(opts.spec, {
+  const { ok, reason, usage } = await runGuide(opts.spec, {
     binary,
     linuxBinary,
     keep: opts.keep,
     noSubstitute: opts.noSubstitute,
+    localLibs: opts.localLibs,
+    waiverFile: opts.waivers ? path.resolve(opts.waivers) : undefined,
     guidesDir
   })
+  if (usage) {
+    console.error(`${reason}\n${USAGE}`)
+    process.exit(2)
+  }
   console.log(ok ? `PASS ${opts.spec}` : `FAIL ${opts.spec}: ${reason}`)
   process.exit(ok ? 0 : 1)
 }

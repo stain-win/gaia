@@ -32,11 +32,14 @@ const SPEC_NAME = /^[a-z0-9-]+$/
 const DOWNLOAD_KEYS = ['gaia', 'gaia-linux', 'ansible']
 const EXAMPLE_KEY = /^example\/[a-z0-9-]+$/
 
-// Spec keys. Every key of SPEC_KEYS is required; `assets` is optional. `env` is
+// Spec keys. Every key of SPEC_KEYS is required; `assets` and `client` are
+// optional. `env` is
 // where the blocks run: `dir` is an empty sandbox directory on the machine that
 // runs the guide; `systemd` is a Debian container booted with systemd (D-18).
 const SPEC_KEYS = ['source', 'env', 'after', 'teardown', 'timeout_seconds']
-const OPTIONAL_SPEC_KEYS = ['assets']
+const OPTIONAL_SPEC_KEYS = ['assets', 'client']
+/** The languages a spec's `client` may name; lib/client-swap.mjs has one recipe for each. */
+export const CLIENT_LANGS = ['go']
 export const ENV_VALUES = ['dir', 'systemd']
 
 /**
@@ -221,7 +224,30 @@ export function validateSpec(obj, name) {
     throw new Error(`spec ${name}: timeout_seconds must be a positive integer`)
   }
   if ('assets' in obj) validateAssets(obj.assets, name)
+  if ('client' in obj) validateClient(obj.client, obj.env, name)
   return obj
+}
+
+/**
+ * `client`: `{ lang, dir }`, the project the page builds with a Gaia client.
+ * The runner can swap that client for this repository's libs/ (D-02) and proves
+ * which one was built. `dir` is below the sandbox, so `env: dir` only.
+ */
+function validateClient(client, env, name) {
+  const where = `spec ${name}: client`
+  if (env !== 'dir') throw new Error(`${where} needs env: dir, the project is built on this machine`)
+  if (client === null || typeof client !== 'object' || Array.isArray(client)) {
+    throw new Error(`${where} must be a mapping { lang, dir }`)
+  }
+  const keys = Object.keys(client).sort().join(', ')
+  if (keys !== 'dir, lang') throw new Error(`${where} must have exactly the keys lang and dir, found ${keys || 'none'}`)
+  if (!CLIENT_LANGS.includes(client.lang)) {
+    throw new Error(`${where}.lang must be one of ${CLIENT_LANGS.join(', ')}`)
+  }
+  const parts = typeof client.dir === 'string' && client.dir.startsWith('~/') ? client.dir.slice(2).split('/') : []
+  if (parts.length === 0 || parts.some((part) => part === '' || part === '.' || part === '..')) {
+    throw new Error(`${where}.dir must be a directory below ~/, without . or ..`)
+  }
 }
 
 /**

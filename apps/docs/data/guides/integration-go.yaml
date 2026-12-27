@@ -8,5 +8,8 @@
 source: content/integrations/go.md
 env: dir
 after: [deployment-docker-compose]
+# The project this page builds with a Gaia client. The page runs twice in CI:
+# as committed, and with `--local-libs`, which swaps this client for libs/go.
+client: { lang: go, dir: ~/gaia-compose/go-service }
 teardown: ""
 timeout_seconds: 1500

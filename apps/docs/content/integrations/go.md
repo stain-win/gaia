@@ -86,13 +86,13 @@ A name can be registered only once. Running this block a second time fails at `c
 
 ## 4. Start the service
 
-`COMPOSE_FILE` names both files, so the `docker compose` commands below see the stack and the service together. Compose builds the image from `go-service/`, starts the container and waits until its health check passes.
+`COMPOSE_FILE` names both files, so the `docker compose` commands below see the stack and the service together. Compose builds the image from `go-service/`, starts the container and waits until its health check passes. If it does not start, the block prints the service's log, which names the cause and the fix, and stops.
 
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
-docker compose up -d --build --wait go-service
+docker compose up -d --build --wait go-service || { docker compose logs --no-log-prefix go-service; exit 1; }
 docker compose logs --no-log-prefix go-service
 ```
 
