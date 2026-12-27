@@ -24,6 +24,7 @@ gaia certs create-server: v0.0.1-alpha
 gaia certs generate: v0.0.1-alpha
 gaia clients: v0.0.1-alpha
 gaia clients register: v0.0.1-alpha
+gaia clients revoke: unreleased
 gaia config: v0.0.1-rc.17
 gaia config paths: v0.0.1-rc.17
 gaia dev: v0.0.1-rc.13

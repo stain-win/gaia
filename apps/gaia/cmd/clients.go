@@ -1,13 +1,16 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,6 +18,8 @@ import (
 	"github.com/stain-win/gaia/apps/gaia/internal/validation"
 	"github.com/stain-win/gaia/apps/gaia/policy"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // clientOutputDir is the output directory for registered client credential bundles.
@@ -30,9 +35,11 @@ var (
 var clientsCmd = &cobra.Command{
 	Use:   "clients",
 	Short: "Manage Gaia clients and their certificates",
-	Long: `The clients command has one subcommand: 'gaia clients register <client-name>' registers a
-new client with the daemon and writes its complete mTLS credential bundle (CA
-certificate, client certificate and private key) to an output directory.`,
+	Long: `The clients command has two subcommands: 'gaia clients register <client-name>'
+registers a new client with the daemon and writes its complete mTLS credential
+bundle (CA certificate, client certificate and private key) to an output
+directory, and 'gaia clients revoke <client-name>' makes the daemon refuse a
+client's certificate from then on.`,
 }
 
 // bundlePaths holds the absolute paths of the three files writeClientBundle
@@ -61,7 +68,8 @@ type bundleConflictError struct {
 }
 
 func (e *bundleConflictError) Error() string {
-	return fmt.Sprintf("%s already exists; choose another directory with --output-dir, or use --force to overwrite", e.Path)
+	return fmt.Sprintf("%s already exists; choose another directory with --output-dir, or use --force to overwrite the files on disk. "+
+		"A registered name is refused with or without it; for a lost certificate see /troubleshooting/cert.valid", e.Path)
 }
 
 // checkBundleConflict reports the first of the three bundle files that already
@@ -288,9 +296,12 @@ daemon.
 
 Running register against a directory that already holds any of the three
 bundle files refuses, naming the conflicting file, and neither registers the
-client nor writes anything. Give each client its own directory with
---output-dir, or pass --force to overwrite. This protects a running service's
-certificate from being silently replaced. A name can be registered once.
+client nor writes anything. This protects a running service's certificate from
+being silently replaced. Give each client its own directory with --output-dir.
+
+--force overwrites files on disk only. A name can be registered once: a
+registered name, including a revoked one, is refused with or without --force.
+For a certificate or key that is lost, see /troubleshooting/cert.valid.
 
 A new client gets the default policy: it can read and list its own secrets and
 the common ones. Pass --policy <file> to replace that policy in the same call,
@@ -332,7 +343,7 @@ creating a client record.`,
 
 		paths, err := writeClientBundle(clientOutputDir, name, []byte(res.CaCertificate), []byte(res.Certificate), []byte(res.PrivateKey), clientForce)
 		if err != nil {
-			return fmt.Errorf("client %q is registered, but its bundle was not written: %w (issue a new certificate for it with 'gaia certs create-client %s' on the daemon's host)", name, err, name)
+			return fmt.Errorf("client %q is registered, but its bundle was not written: %w (the name is now refused with or without --force; for a lost certificate see /troubleshooting/cert.valid)", name, err)
 		}
 
 		var policyErr error
@@ -371,15 +382,106 @@ var clientRevokeYes bool
 // client with the function that closes the connection. It is a function variable
 // so tests can pass a fake client.
 var revokeAdminClient = func() (pb.GaiaAdminClient, func(), error) {
-	return nil, func() {}, nil
+	conn, err := getClientConn(gaiaDaemon.GetConfig())
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not connect to daemon: %w", err)
+	}
+	return pb.NewGaiaAdminClient(conn), func() { closeConn(conn) }, nil
+}
+
+// errRevokeAborted is returned when the confirmation is anything but "yes", so
+// that an aborted revocation never exits with status 0.
+var errRevokeAborted = errors.New("aborted: nothing was revoked")
+
+// confirmRevoke is the gate in front of the revocation. --yes passes it.
+// Without the flag it needs a terminal and the answer "yes"; a caller with no
+// terminal is refused without its input being read.
+func confirmRevoke(in io.Reader, prompt io.Writer, name string, yes bool) error {
+	if yes {
+		return nil
+	}
+	if !stdinIsInteractive() {
+		return nonInteractiveError("the revoke confirmation", "--yes")
+	}
+
+	_, _ = fmt.Fprintf(prompt, "Revoking client %q: its certificate is refused from now on, and this cannot be undone.\n"+
+		"Its secrets and policy stay, and its name cannot be registered again.\n"+
+		"Type yes to revoke it: ", name)
+
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("nothing was revoked: failed to read the answer: %w", err)
+	}
+	if strings.TrimRight(line, "\r\n") != "yes" {
+		return errRevokeAborted
+	}
+	return nil
+}
+
+// revokeClient revokes name through the RevokeClient admin RPC and writes what
+// changed to w. Every outcome that is not a confirmed revocation is an error.
+func revokeClient(ctx context.Context, c pb.GaiaAdminClient, name string, w io.Writer) error {
+	res, err := c.RevokeClient(ctx, &pb.RevokeClientRequest{ClientName: name})
+	if err != nil {
+		switch status.Code(err) {
+		case codes.NotFound:
+			return fmt.Errorf("nothing was revoked: no client is named %q: %w", name, err)
+		case codes.Internal:
+			// The daemon reports an already revoked client as an internal
+			// error and does not say why, in the response or in its log.
+			return fmt.Errorf("failed to revoke client %q: %w. A client that is already revoked is reported this way, without the cause; "+
+				"if it is, the daemon's log has an earlier \"client revoked\" line with this name", name, err)
+		default:
+			return fmt.Errorf("failed to revoke client %q: %w", name, err)
+		}
+	}
+	if !res.GetSuccess() {
+		return fmt.Errorf("failed to revoke client %q: the daemon did not report success", name)
+	}
+
+	_, err = fmt.Fprintf(w, "Client %q is revoked. Its certificate is refused from now on.\n"+
+		"Its secrets and policy are kept. Its name stays taken and cannot be registered again.\n", name)
+	return err
 }
 
 // revokeClientCmd represents the `clients revoke` subcommand.
 var revokeClientCmd = &cobra.Command{
-	Use:  "revoke <client-name>",
+	Use:   "revoke <client-name>",
+	Short: "Revoke a client so that its certificate is refused",
+	Long: `Revokes a registered client. From then on the daemon refuses the client's
+certificate when it asks for secrets. This cannot be undone.
+
+The client's secrets and policy stay in the database, and its name stays taken:
+it cannot be registered again. To give the application access again, register a
+new name and import its secrets under it.
+
+The command asks you to type yes. Any other answer revokes nothing and exits
+with an error. Without a terminal the command is refused unless --yes is given.
+
+Use this when: a client's certificate or key is exposed or lost, or the
+application is retired. The steps that follow a lost certificate are on
+/troubleshooting/cert.valid. It requires a running, unlocked daemon and an
+admin identity.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return nil
+		name := args[0]
+		if err := validation.ValidateClient(name); err != nil {
+			return fmt.Errorf("nothing was revoked: %w", err)
+		}
+		if err := confirmRevoke(cmd.InOrStdin(), cmd.ErrOrStderr(), name, clientRevokeYes); err != nil {
+			return err
+		}
+
+		c, closeClient, err := revokeAdminClient()
+		if err != nil {
+			return err
+		}
+		defer closeClient()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		return revokeClient(ctx, c, name, cmd.OutOrStdout())
 	},
 }
 
@@ -389,7 +491,7 @@ func init() {
 	revokeClientCmd.Flags().BoolVarP(&clientRevokeYes, "yes", "y", false, "Revoke without asking; required when there is no terminal")
 
 	registerClientCmd.Flags().StringVarP(&clientOutputDir, "output-dir", "o", "./certs", "Output directory for the new client credential bundle (ca.crt, <name>.crt, <name>.key)")
-	registerClientCmd.Flags().BoolVar(&clientForce, "force", false, "Overwrite an existing bundle in the output directory")
+	registerClientCmd.Flags().BoolVar(&clientForce, "force", false, "Overwrite the bundle files on disk only; a registered name is still refused")
 	registerClientCmd.Flags().StringVar(&clientPolicyFile, "policy", "", "Apply this policy JSON file to the client in the same call")
 	registerClientCmd.Flags().BoolVar(&clientJSON, "json", false, "Emit machine-readable JSON output: {client_name, ca_path, cert_path, key_path}")
 }

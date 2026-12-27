@@ -20,6 +20,7 @@
 /reference/cli/certs-generate
 /reference/cli/clients
 /reference/cli/clients-register
+/reference/cli/clients-revoke
 /reference/cli/config
 /reference/cli/config-paths
 /reference/cli/dev

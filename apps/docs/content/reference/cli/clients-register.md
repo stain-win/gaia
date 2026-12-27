@@ -17,7 +17,7 @@ Available since: v0.0.1-alpha
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--force` | `false` | Overwrite an existing bundle in the output directory |
+| `--force` | `false` | Overwrite the bundle files on disk only; a registered name is still refused |
 | `--json` | `false` | Emit machine-readable JSON output: \{client\_name, ca\_path, cert\_path, key\_path\} |
 | `--output-dir`, `-o` | `./certs` | Output directory for the new client credential bundle (ca.crt, \<name\>.crt, \<name\>.key) |
 | `--policy` |  | Apply this policy JSON file to the client in the same call |
@@ -52,9 +52,12 @@ daemon.
 
 Running register against a directory that already holds any of the three
 bundle files refuses, naming the conflicting file, and neither registers the
-client nor writes anything. Give each client its own directory with
---output-dir, or pass --force to overwrite. This protects a running service's
-certificate from being silently replaced. A name can be registered once.
+client nor writes anything. This protects a running service's certificate from
+being silently replaced. Give each client its own directory with --output-dir.
+
+--force overwrites files on disk only. A name can be registered once: a
+registered name, including a revoked one, is refused with or without --force.
+For a certificate or key that is lost, see /troubleshooting/cert.valid.
 
 A new client gets the default policy: it can read and list its own secrets and
 the common ones. Pass --policy <file> to replace that policy in the same call,
