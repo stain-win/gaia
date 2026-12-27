@@ -1747,7 +1747,8 @@ ps aux | grep gaia
 - **Certificate CN** - Client identity derived from Common Name
 - **CA Verification** - All certificates signed by Gaia's CA
 - **Registration enforced** - Unregistered and revoked clients are rejected on
-  every request, before any handler runs
+  every client API request, before any handler runs. Revocation does not remove
+  admin access
 
 **Admin vs. Application Clients:**
 - The privileged admin API (secrets CRUD, client registration, policies,
