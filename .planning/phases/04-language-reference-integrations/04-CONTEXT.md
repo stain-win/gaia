@@ -71,6 +71,13 @@ Research (04-RESEARCH.md § Open Questions) raised these; the user ruled on each
 - **D-26:** The documented remedy for a registered service whose certificate or key is **permanently lost** is: revoke the old client, register a new name, re-import its secrets, and update its policy and mount. Neither the CLI nor the TUI can revoke today, so this phase **adds `gaia clients revoke <name>`**, a thin command over the existing `RevokeClient` admin RPC. It is the one exception to "no new secret-management capabilities" above: no new RPC, daemon behaviour or TUI action. As a destructive command it needs a confirmation gate with an explicit non-interactive opt-in. The `cert.valid` troubleshooting page is corrected at its source (the Go doctor catalog), the CLI reference is regenerated, and the "no command to revoke a client yet" line in `apps/gaia/README.md` and the revocation text in `concepts.md` are updated. No guide documents `gaia certs create-client` as this remedy.
 - **D-27:** Guides download `examples/<name>` from the **`main` branch** for now and switch to the release tag at the next release, through the existing release-pin script.
 
+### Rulings after the first plan check (2026-12-27)
+
+- **D-28:** The Next.js reference pins **Next.js 16.5.3**. ROADMAP's "Nextra 4.6.x pins to Next.js 16.1.x" constraint applies to the docs site only.
+- **D-29:** While a language has an active waiver (D-24), the as-committed run may switch the **hero prerequisite's sample app** to this repo's client. The example under test still uses the published client and must fail with the stated message. This is a narrow exception to D-02.
+- **D-30:** Phase 4 updates **two lines of the tracked `.claude/CLAUDE.md`**: the `playground/web` mention (completing D-13) and the outdated `consuming-gaia-secrets` description. Nothing else in that file changes.
+- **D-31 [informational]:** The user **accepts plans of 15 to 21 files** (04-01, 04-03, 04-05, 04-08, 04-10, 04-12, 04-13). Each records the reason: mostly small new files, generated docs or one-line edits. File count alone is not a blocker for them.
+
 ### Claude's Discretion
 
 The user did not constrain these; research and planning decide them:
