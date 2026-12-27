@@ -15,7 +15,7 @@ provides:
 affects: [hero stack overlays, skill spec, language reference integrations]
 
 actuals:
-  tokens: 46778
+  tokens: 60337
   basis: touched
   tasks: 3
   commits: 3
@@ -140,6 +140,7 @@ status: complete
 | `run-guide.mjs skill` | PASS, 26 blocks, 15 s with cached images |
 | Harness self-test (golden and five cases) | exit 0, 234 s |
 | `grep -c 'state/creds:/creds:ro' deploy/docker/compose.yaml` | 0 |
+| Harness self-test `--only golden,admin-cert-mounted` (the case that overrides the app volumes) | exit 0, 73 s |
 
 `timeout_seconds` is unchanged. The times above are warm-cache; a cold image build was not measured.
 
@@ -160,7 +161,7 @@ See `key-decisions` in the frontmatter.
 **2. [Rule 2 - Missing safeguard] The move block does not overwrite an existing key**
 - **Found during:** Task 1
 - **Issue:** With old files still in `state/creds` and a newer bundle already in the folder, a plain move would replace a key that cannot be registered again.
-- **Fix:** An `elif` branch leaves both in place and says so. This branch was not executed.
+- **Fix:** An `elif` branch leaves both in place and says so. The branch was run on stand-in files: it printed its message, exited 0 and left both keys as they were.
 - **Committed in:** `bb10a34`
 
 ### Small additions
