@@ -444,7 +444,7 @@ Ruled 2026-12-27; 04-CONTEXT.md is authoritative.
 - 2 RESOLVED: per-client bundle folder and mount for the hero app (D-25).
 - 3 RESOLVED: unreadable key is enough; Claude's reading, see CONTEXT § Claude's Discretion.
 - 4 RESOLVED: yes, correct the `cert.valid` catalog entry (D-26).
-- 5 RESOLVED: option (b), revoke and register a new name (D-26).
+- 5 RESOLVED: option (b), with a new thin `gaia clients revoke` command (D-26). Correction: the text of question 5 below says the TUI can revoke; it cannot. Only the `RevokeClient` RPC exists today (`apps/gaia/README.md:76`).
 - 6 RESOLVED: `main` now, release tag at the next release (D-27).
 
 1. **How may an intentional breaking change merge before a new client is published?**
