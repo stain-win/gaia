@@ -20,11 +20,11 @@ The file served at that address is the skill exactly as shipped, header included
 ## What it teaches
 
 - Before you start: checking that a daemon is reachable and unlocked.
-- Register the service: a policy that grants read and list on the service's own namespace and nothing else, then one command that issues the certificate, applies the policy and writes the bundle.
+- Register the service: a policy that grants read and list on the service's own namespace and nothing else, then one command that issues the certificate, applies the policy and writes the bundle. A registered name is refused, so for a lost certificate or key it links the revoke-and-register steps and leaves revoking to the operator.
 - Add the secret: importing a value from a file only the current user can read, and removing the file straight after.
 - Mount the bundle: one command that writes a Compose file giving the service its own bundle read-only, running it as the user that registered it and setting the four environment variables that locate the daemon and the certificates. The deployment's `compose.yaml` is not edited.
-- Connect: reading the secret from Go, Node or TypeScript, or Rust with the official client library, and what each failing status code means.
-- Check it: `gaia doctor` for the new client, and what to do for each failing check.
+- Connect: reading the secret from Go, Node or TypeScript, or Rust with the official client library, and the exact fix for each failure: a refused read, a locked daemon, and a certificate or key that is missing or cannot be read.
+- Check it: `gaia doctor` for the new client, what to do for each failing check, which printed command not to run, and what the doctor does not cover, such as the mode of the service's own key.
 - Common mistakes: the shortcuts that make a failure go away and break security, such as a passphrase on a command line, development mode, wider key permissions or switching off certificate verification.
 
 The commands in the skill run unattended: none of them asks for a person or a passphrase.

@@ -239,3 +239,75 @@ test('D-19: the skill has no Compose listing left to merge by hand', async () =>
   assert.doesNotMatch(text, /^```ya?ml/m)
   assert.doesNotMatch(text, /Add the service to/)
 })
+
+// --- the failures an agent will meet (D-19, D-26, D-33) ---
+
+const tableRows = (text) => text.split('\n').filter((line) => line.startsWith('|'))
+const flat = (text) => text.replace(/\s+/g, ' ')
+// Every shell fence, runnable or not, with continuation lines joined.
+const shellFences = (text) =>
+  [...text.matchAll(/^```(?:sh|bash|shell|console)\n([\s\S]*?)\n```/gm)].map((m) => m[1].replace(/\\\n\s*/g, ' '))
+const REVOKE = /\bclients\s+revoke\b/
+// Fixes that only weaken the setup: a key mode wider than owner-only, or root.
+const WEAKENING = [
+  /\bchmod\s+(?:-\S+\s+)*(?!0?[46]00\b)(?:[0-7]{3,4}\b|[ugoa]*[+=][rwxXst]+)/,
+  /\buser:\s*["']?(?:root\b|0\b)/,
+  /(?:--user|\s-u)[\s=]+["']?(?:root\b|0\b)/,
+  /\bsudo\b(?!\s+-u\s+gaia\b)/
+]
+
+test('D-19: a locked daemon and a missing or unreadable bundle each have a row with a published troubleshooting link', async () => {
+  const host = await defaultHost()
+  const manifest = await manifestUrls()
+  const rows = tableRows(await readFile(SKILL_FILE, 'utf8'))
+  for (const [kind, page] of [
+    ['`FAILED_PRECONDITION`', '/troubleshooting/database.unlocked'],
+    ['`no such file or directory`', '/troubleshooting/cert.valid'],
+    ['`permission denied`', '/troubleshooting/cert.permissions']
+  ]) {
+    const found = rows.filter((row) => row.startsWith(`| ${kind}`))
+    assert.equal(found.length, 1, `one row for ${kind}`)
+    assert.ok(found[0].includes(`${host}${page} `), found[0])
+    assert.ok(manifest.has(page), `${page} is in urls.manifest`)
+  }
+  assert.match(rows.find((row) => row.startsWith('| `FAILED_PRECONDITION`')), /`docker compose restart daemon`/)
+})
+
+test('D-26, D-33: the certificate rows and the doctor steps send a register command to the cert.valid page instead', async () => {
+  const host = await defaultHost()
+  const text = await readFile(SKILL_FILE, 'utf8')
+  for (const id of ['cert.valid', 'cert.permissions']) {
+    const row = tableRows(text).find((line) => line.startsWith(`| \`${id}\` |`))
+    assert.ok(row, `a row for ${id}`)
+    assert.match(row, /do not run a printed `gaia clients register`/)
+    assert.ok(row.includes(`${host}/troubleshooting/cert.valid `), row)
+  }
+  assert.ok(flat(text).includes('never run a printed `gaia clients register` command'), 'the exception is in the steps too')
+})
+
+test('D-26: no advice pairs --force with replacing a bundle', async () => {
+  const sentences = flat(await readFile(SKILL_FILE, 'utf8')).split(/(?<=\.) /).filter((s) => s.includes('--force'))
+  assert.ok(sentences.some((s) => s.includes('with or without `--force`')), 'the skill says --force does not help')
+  for (const sentence of sentences) assert.doesNotMatch(sentence, /replac/i)
+})
+
+test('D-26: no shell block in the skill revokes a client', async () => {
+  for (const bad of ['gaia clients revoke my-service', 'docker compose run --rm admin clients revoke my-service --yes']) {
+    assert.match(shellFences(`\`\`\`sh\n${bad}\n\`\`\``)[0], REVOKE)
+  }
+  const fences = shellFences(await readFile(SKILL_FILE, 'utf8'))
+  assert.ok(fences.length > 0)
+  for (const code of fences) assert.doesNotMatch(code, REVOKE)
+})
+
+test('D-19: the skill suggests no wider key mode and no root user', async () => {
+  const weakens = (s) => WEAKENING.some((pattern) => pattern.test(s))
+  for (const bad of ['chmod 644 my-service.key', 'chmod -R 0755 state/creds', 'chmod go+r my-service.key', 'user: "0:0"', 'user: root', 'docker compose run --user root admin', 'sudo cat my-service.key']) {
+    assert.ok(weakens(bad), bad)
+  }
+  for (const good of ['chmod 600 <key-file>', 'sudo -u gaia gaia status', 'a broader `chmod`, an access-control entry']) {
+    assert.ok(!weakens(good), good)
+  }
+  const text = await readFile(SKILL_FILE, 'utf8')
+  for (const pattern of WEAKENING) assert.doesNotMatch(text, pattern)
+})
