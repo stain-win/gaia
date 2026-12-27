@@ -23,11 +23,11 @@ const (
 )
 
 func main() {
-	secret, err := loadSecret()
+	secret, err := loadSecret(os.Getenv, fetchSecret)
 	if err != nil {
 		fail(err)
 	}
-	fmt.Printf("go-service: read %s/%s over mTLS (%d characters)\n", namespace, secretID, len(secret))
+	fmt.Println(loadedLine(secret))
 	if err := serve(secret); err != nil {
 		fail(err)
 	}
@@ -40,16 +40,21 @@ func fail(err error) {
 	os.Exit(1)
 }
 
-// loadSecret connects with the client bundle named by the four GAIA_* variables
-// and reads the secret once. An empty value is an error.
-func loadSecret() (string, error) {
+// loadedLine is the one line printed once the secret is in memory.
+func loadedLine(secret string) string {
+	return fmt.Sprintf("go-service: read %s/%s over mTLS (%d characters)", namespace, secretID, len(secret))
+}
+
+// loadSecret reads the secret once, with the client bundle that getenv names.
+// An empty value is an error.
+func loadSecret(getenv func(string) string, fetch func(client.Config) (string, error)) (string, error) {
 	env := map[string]string{}
 	for _, k := range []string{"GAIA_ADDRESS", "GAIA_CA_CERT", "GAIA_CLIENT_CERT", "GAIA_CLIENT_KEY"} {
-		if env[k] = os.Getenv(k); env[k] == "" {
+		if env[k] = getenv(k); env[k] == "" {
 			return "", fmt.Errorf("%s is not set", k)
 		}
 	}
-	c, err := client.NewClient(client.Config{
+	value, err := fetch(client.Config{
 		Address:        env["GAIA_ADDRESS"],
 		CACertFile:     env["GAIA_CA_CERT"],
 		ClientCertFile: env["GAIA_CLIENT_CERT"],
@@ -58,17 +63,22 @@ func loadSecret() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer c.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	value, err := c.GetSecret(ctx, namespace, secretID)
-	if err != nil {
-		return "", err
-	}
 	if value == "" {
 		return "", fmt.Errorf("%s/%s is empty", namespace, secretID)
 	}
 	return value, nil
+}
+
+// fetchSecret connects over mTLS and reads the secret.
+func fetchSecret(cfg client.Config) (string, error) {
+	c, err := client.NewClient(cfg)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return c.GetSecret(ctx, namespace, secretID)
 }
 
 // server holds what the routes need. Use secret to open your database or call
