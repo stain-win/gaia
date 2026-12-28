@@ -87,7 +87,7 @@ The user did not constrain these; research and planning decide them:
 
 ### Open questions for research
 
-- **D-13 and the existing CLI error catalog.** `apps/gaia/cmd/errors.go` already carries hints and docs links for many CLI errors (`WithHint`, `WithDocs`). The user chose a hand-written data file without being told this. Keep D-13, but find how the file and that catalog avoid becoming two copies of the same fix, given the constraint that derivable content is generated. Bring it back to the user if they cannot be reconciled.
+- **The existing CLI error catalog (D-13).** `apps/gaia/cmd/errors.go` already carries hints and docs links for many CLI errors (`WithHint`, `WithDocs`). The user chose a hand-written data file without being told this. Keep D-13, but find how the file and that catalog avoid becoming two copies of the same fix, given the constraint that derivable content is generated. Bring it back to the user if they cannot be reconciled.
 - **How the API pages (D-03) meet the same constraint.** The user chose pages with a CI check. Establish whether the method lists can be generated from each library, with only the prose written by hand.
 - **Automated edits to skills (D-18).** `make release-pins` rewrites `REF=` in the skills, a different docs host rewrites their links, and their listings are kept equal to `examples/`. Decide how each gets its version bump without blocking a release.
 - **Journal text already in git.** The tracked `.idea/copilotDiffState.xml` holds text from `docs/RELEASING.md` and names its path. Decide whether to untrack it; success criterion 3 says nothing in the repo links back to the journal.
