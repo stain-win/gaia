@@ -10,3 +10,8 @@
   **Found by:** plan 04-05, testing `examples/rust-actix` against bundle files that are not PEM.
   **What:** `libs/rust/src/tls.rs` turns the `tls_config` error into `GaiaError::TlsError(e.to_string())`, whose text is only "transport error", and its file errors carry no path. The example opens the files itself and reports `TlsError` on `cert.valid`, but cannot say which file is bad.
   **Fix idea:** keep the source error and the path in `GaiaError`, at the next `libs/rust` release.
+- The JavaScript client reports a CA file that is not a certificate as a connection deadline
+  status: open
+  **Found by:** plan 04-08, probing `@stain-win/gaia-client` 0.0.2 on Node 24.
+  **What:** a CA file that is junk, empty, a private key or a damaged PEM block is ignored, and `createClient` fails after 5 s with "Failed to connect before the deadline", the message a stopped daemon gives. A bad client certificate or key throws an `ERR_OSSL_*` error that names no file. `getSecret` has no time limit. `examples/nextjs` parses the three files itself and sets its own 10 s limit.
+  **Fix idea:** parse the files and keep the cause of a failed handshake in `libs/js`, and give `getSecret` a deadline, at the next `libs/js` release.
