@@ -21,7 +21,7 @@ expected: All jobs pass, including each Guide job and its '(local libs)' twin on
 result: [pending]
 
 ### 2. Run the clients-revoke guide spec (CI job 'Guide clients-revoke'); with a reference service running as the revoked client, read its startup line
-expected: Spec passes; the service says 'client has been revoked' and links cert.valid
+expected: Spec passes; the service says 'client has been revoked', says to ask the operator before any new name is registered, and links cert.valid
 result: [pending]
 
 ### 3. D-23: one headless Claude Code run per language
