@@ -39,14 +39,14 @@ The user also folded in four pending todos (see Folded Todos). The doctor bundle
 
 - **D-06:** Before deletion, `docs/` is written to **one dated archive outside the repo**, in a folder the user names, and the archive is checked to open and hold all 100 files. The archive and the folder are **never committed**. `docs/` was never tracked by git, so the claim in `.planning/research/SUMMARY.md` that "git history preserves it" is false. — **Reversibility:** one-way — after deletion that archive is the only copy.
 - **D-07:** A journal claim moves to the site only after it is **checked against the current code**.
-- **D-08:** A **committed ledger** has one line for each of the 100 files: moved (to which page), already covered, or dropped, with the reason.
+- **D-08:** A **committed ledger** has one line for each of the 100 files: moved (to which page), already covered, or dropped, with the reason. **Ruling (User 2026-12-28):** tracked files under `.planning/` that name `docs/` paths are historical record and are exempt from success criterion 3.
 - **D-09:** **The user reviews the ledger before `docs/` is deleted.** Deletion does not go ahead without that approval. — **Reversibility:** one-way — same deletion as D-06.
 - **D-10:** Maintainer material (building from source, releasing, npm and crates.io publishing, the core-value harness, the contributor READMEs in D-04) goes to a **Contributing section on the site under `/contributing`**, listed last in the sidebar and in **its own `llms.txt` group**, so agents wiring in Gaia are not distracted by it. — **Reversibility:** one-way — published URLs under the append-only manifest.
 - **D-11:** The root **`CLAUDE.md` is trimmed to agent instructions**: repo layout, build and test commands, conventions, security rules, and the Nx and context-mode rules stay. Product documentation and the finished unsafe-mode implementation plan are removed, with a link to the site instead. The **Security Boundaries table and the four-row safe/unsafe database matrix**, which sit inside that plan section, are security rules and stay: ROADMAP.md § Carried Constraints checks plans against them.
 
 ### Error table (DOCS-05)
 
-- **D-12:** The table covers **every error a user can meet**: the five doctor checks, the daemon's defined errors, CLI errors, and what the Go, Rust and JS client libraries print.
+- **D-12:** The table covers **every error a user can meet**: the five doctor checks, the daemon's defined errors, CLI errors, and what the Go, Rust and JS client libraries print. **Ruling (User 2026-12-28):** a "defined error" for D-13 is what 05-RESEARCH.md Q9 lists (sentinels, daemon gRPC status messages, `NewGaiaError` messages, doctor messages, and the errors the three libraries define). Inline CLI errors get rows by hand where users meet them, and those rows are still checked against the source.
 - **D-13:** Causes and fixes are **hand-written in one data file** and **checked in CI in both directions**: a row whose message no longer appears in the source fails, and a defined error without a row fails. This applies to Go, Rust and TypeScript alike.
 
 ### Search (DOCS-06)
@@ -69,7 +69,7 @@ The user also folded in four pending todos (see Folded Todos). The doctor bundle
 - **D-23:** An **interrupted guide run no longer leaves its sandbox behind** with keys and a passphrase file in it.
 - **D-24:** `cargo fmt --check` passes in `examples/rust-actix`.
 - **D-25:** The guide runner's **client proof reads the image the page ran**, or fails when it cannot, as the todo describes.
-- **D-26:** The Rust client moves off **`tonic` 0.11**, so `rustls-webpki` 0.102.x is no longer pulled in.
+- **D-26:** The Rust client moves off **`tonic` 0.11**, so `rustls-webpki` 0.102.x is no longer pulled in. **Ruling (User 2026-12-28):** done when `libs/rust` has moved and is tested. `examples/rust-actix` keeps its published pin until the next release (`bump-client-pins-after-release.md`).
 
 ### Claude's Discretion
 

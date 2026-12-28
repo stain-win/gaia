@@ -500,14 +500,14 @@ The one thing to hand-write is the template matcher: no Pagefind option does it.
 | A9 | Arrow keys move between results (not tested) | UI contract states wrong keyboard behaviour |
 | A10 | The `api.json` snapshot design works for all three libraries (not prototyped) | D-03 check needs another route |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Harness README on the public site (D-04, D-10).** Moving it as written puts grading rules where the graded agent reads. Known: the freeze is unaffected; agents can already read the repo by absolute path. Recommendation: publish only "what the harness is and how to run it", keep grader details in the repo, and reduce the README to that split. This narrows D-04, so the user must rule.
-2. **D-26 and the example lock.** The library can move now; the example keeps webpki 0.102 until a published release and pin bump. Recommendation: count D-26 done when `libs/rust` has moved and leave the example to the `bump-client-pins-after-release` todo.
-3. **What is a "defined error" (D-12 says every error a user can meet, D-13 checks defined ones)?** Recommendation: the definition in Q9; inline `fmt.Errorf` rows are added by hand where users meet them and still checked forward.
-4. **Criterion 3 and `.planning/`.** Up to 37 tracked planning files name `docs/` paths. Recommendation: exempt `.planning/` as historical record.
-5. **Narrower CSP than D-14 (optional).** Serving `'wasm-unsafe-eval'` only on `/_pagefind/pagefind-worker.js` also worked in Chrome (Caddy needs `header @m >Content-Security-Policy ...`; without `>` the override is silently lost). Pages keep today's policy. Risk: Pagefind's no-worker fallback runs under the page policy, and it is untested in Firefox and Safari. Recommendation: use the single change D-14 authorises unless the user wants the narrower one.
-6. **Do the skill and guide failure tables count as copies of the fixes?** Recommendation: no; they stay stack-specific prose.
+1. **Harness README on the public site (D-04, D-10).** Moving it as written puts grading rules where the graded agent reads. Known: the freeze is unaffected; agents can already read the repo by absolute path. Recommendation: publish only "what the harness is and how to run it", keep grader details in the repo, and reduce the README to that split. This narrows D-04, so the user must rule. **RESOLVED:** overview only on the public page (User 2026-12-28, UI-SPEC Harness Page).
+2. **D-26 and the example lock.** The library can move now; the example keeps webpki 0.102 until a published release and pin bump. Recommendation: count D-26 done when `libs/rust` has moved and leave the example to the `bump-client-pins-after-release` todo. **RESOLVED:** as recommended (User 2026-12-28).
+3. **What is a "defined error" (D-12 says every error a user can meet, D-13 checks defined ones)?** Recommendation: the definition in Q9; inline `fmt.Errorf` rows are added by hand where users meet them and still checked forward. **RESOLVED:** as recommended (User 2026-12-28).
+4. **Criterion 3 and `.planning/`.** Up to 37 tracked planning files name `docs/` paths. Recommendation: exempt `.planning/` as historical record. **RESOLVED:** as recommended (User 2026-12-28).
+5. **Narrower CSP than D-14 (optional).** Serving `'wasm-unsafe-eval'` only on `/_pagefind/pagefind-worker.js` also worked in Chrome (Caddy needs `header @m >Content-Security-Policy ...`; without `>` the override is silently lost). Pages keep today's policy. Risk: Pagefind's no-worker fallback runs under the page policy, and it is untested in Firefox and Safari. Recommendation: use the single change D-14 authorises unless the user wants the narrower one. **RESOLVED:** the single `script-src` change D-14 authorises; the user did not ask for the narrower variant.
+6. **Do the skill and guide failure tables count as copies of the fixes?** Recommendation: no; they stay stack-specific prose. **RESOLVED:** as recommended (default, not put to the user).
 
 ## Environment Availability
 
