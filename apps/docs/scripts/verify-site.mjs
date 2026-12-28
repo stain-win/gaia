@@ -9,15 +9,13 @@ import { request } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseManifest, RAW_URLS } from './check-urls.mjs'
+import { pageUrlOf, rawUrlOf, SKILLS } from './lib/skills.mjs'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI_PAGE = '/reference/cli/clients-register'
-// The shipped agent skill (D-21): its page, and the raw file the install command fetches.
-const SKILL_PAGE = '/skills/consuming-gaia-secrets'
-const SKILL_RAW = `${SKILL_PAGE}/skill.md`
 
 let checks = 0
 let failed = 0
@@ -314,30 +312,35 @@ async function main() {
     })
   }
 
-  // The shipped skill (D-21, D-22): the raw file, its page and the install
-  // command must all be served, and the command must carry the host under test.
-  await check(`GET ${SKILL_RAW} is the raw skill served as text/markdown`, async () => {
-    const res = await get(base, SKILL_RAW)
-    const problem = markdownProblem(res)
-    if (problem) return problem
-    if (!res.body.startsWith('---\n')) return `body starts with ${JSON.stringify(res.body.slice(0, 20))}, want the frontmatter fence`
-    if (!/^name: consuming-gaia-secrets$/m.test(res.body)) return 'frontmatter lacks "name: consuming-gaia-secrets"'
-    return undefined
-  })
-  await check(`GET ${SKILL_PAGE} is the HTML page next to the ${SKILL_PAGE}/ directory`, async () => {
-    const res = await get(base, SKILL_PAGE, 'text/html')
-    if (res.status !== 200) return `status ${res.status}, want 200`
-    if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
-    return undefined
-  })
-  await check(`GET ${SKILL_PAGE}.md carries the install command for ${host}`, async () => {
-    const res = await get(base, `${SKILL_PAGE}.md`)
-    const problem = markdownProblem(res)
-    if (problem) return problem
-    const want = `curl -fsSL ${host}${SKILL_RAW}`
-    if (!res.body.includes(want)) return `no "${want}" in the install command`
-    return undefined
-  })
+  // The shipped skills (D-21, D-22): for each, the raw file, its page and the
+  // install command must all be served, and the command must carry the host
+  // under test.
+  for (const skill of SKILLS) {
+    const page = pageUrlOf(skill)
+    const rawUrl = rawUrlOf(skill)
+    await check(`GET ${rawUrl} is the raw skill served as text/markdown`, async () => {
+      const res = await get(base, rawUrl)
+      const problem = markdownProblem(res)
+      if (problem) return problem
+      if (!res.body.startsWith('---\n')) return `body starts with ${JSON.stringify(res.body.slice(0, 20))}, want the frontmatter fence`
+      if (!res.body.split('\n').includes(`name: ${skill.name}`)) return `frontmatter lacks "name: ${skill.name}"`
+      return undefined
+    })
+    await check(`GET ${page} is the HTML page next to the ${page}/ directory`, async () => {
+      const res = await get(base, page, 'text/html')
+      if (res.status !== 200) return `status ${res.status}, want 200`
+      if (!res.type.startsWith('text/html')) return `content-type ${JSON.stringify(res.type)}, want text/html`
+      return undefined
+    })
+    await check(`GET ${page}.md carries the install command for ${host}`, async () => {
+      const res = await get(base, `${page}.md`)
+      const problem = markdownProblem(res)
+      if (problem) return problem
+      const want = `curl -fsSL ${host}${rawUrl}`
+      if (!res.body.includes(want)) return `no "${want}" in the install command`
+      return undefined
+    })
+  }
 
   console.log(`verify-site: ${checks} checks, ${failed} failed`)
   process.exit(failed > 0 ? 1 : 0)
