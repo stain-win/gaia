@@ -77,6 +77,44 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           cd apps/gaia && govulncheck ./...
 
+  # The reference services' own tests; the Go one's are in `test`. The `guides`
+  # jobs build and start the services but run none of these. No path filter, job
+  # condition, needs or continue-on-error; ci-workflow.test.mjs fails if one is
+  # added.
+  example-tests:
+    name: Example tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: examples/nextjs/package-lock.json
+
+      - name: Test the Rust reference service
+        working-directory: examples/rust-actix
+        run: cargo test --locked
+
+      - name: Install the Next.js reference app's dependencies
+        working-directory: examples/nextjs
+        run: npm ci --ignore-scripts
+
+      - name: Test the Next.js reference app
+        working-directory: examples/nextjs
+        run: npm test
+
   build:
     name: Build
     runs-on: ubuntu-latest
