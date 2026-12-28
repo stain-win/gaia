@@ -1,46 +1,46 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
-current_phase: 04
-current_phase_name: Language Reference Integrations
-status: verifying
-stopped_at: "Phase 4 executed (13/13 plans), human verification pending: run /gsd-verify-work 4"
-last_updated: "2026-12-28T17:15:55.119Z"
+current_phase: 5
+current_phase_name: Canonical Source of Truth
+status: planning
+stopped_at: Phase 4 complete, ready to plan Phase 5
+last_updated: "2026-12-28T18:59:54.274Z"
 last_activity: 2026-12-28
-state_head: 7744a95ace9212e7298761929298988ca8026285
+last_activity_desc: Phase 4 complete, transitioned to Phase 5
+state_head: 68a725d4b4760bfa75e995cfc73c714b8267ee8a
 progress:
   total_phases: 8
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 20
   completed_plans: 7
-  percent: 38
+  percent: 50
 milestone_name: milestone
-last_activity_desc: Phase 04 execution started
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-18)
+See: .planning/PROJECT.md (updated 2026-12-28)
 
 **Core value:** An AI coding agent can wire Gaia into a new project unattended, end to end — register the client, place the certs, add the code — with no human hand-holding.
-**Current focus:** Phase 04 — Language Reference Integrations
+**Current focus:** Phase 5 — Canonical Source of Truth
 
 ## Current Position
 
-Phase: 04 (Language Reference Integrations) — EXECUTING
-Plan: 13 of 13
-Status: Verifying Phase 04
-Last activity: 2026-12-28
+Phase: 5 — Canonical Source of Truth
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-28 — Phase 4 complete, transitioned to Phase 5
 
-Progress: [████░░░░░░] 38%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 70
+- Total plans completed: 83
 - Average duration: —
 - Total execution time: 0.0 hours
 
@@ -51,6 +51,7 @@ Progress: [████░░░░░░] 38%
 | 01 | 8 | - | - |
 | 02 | 16 | - | - |
 | 03 | 46 | - | - |
+| 4 | 13 | - | - |
 
 **Recent Trend:**
 
@@ -85,6 +86,9 @@ Recent decisions affecting current work:
 - [Phase 03]: 2026-12-20: user approved a fourth unfreeze of harness/core-value/check.sh and postcheck.sh (verbatim: 'i approve a fourth unfreeze of check.sh and postcheck.sh'), limited to the two harness findings logged in 03-DEFECTS.md from the first real Codex run (named-volume certificates not inspected; ${HOME} in Compose resolved differently at grading). This is a grader change after a real agent run.
 - [Phase 03]: 2026-12-27: user accepted the Codex run's reuse of the host gaia-hero:local image, accepted the recorded 2026-12-20 grader selftest instead of a rerun, and chose to leave harness evidence folders untracked (D-13 override)
 - [Phase 03]: 2026-12-27: user read the 2026-12-27 Claude harness transcript and decided that is enough; the Codex transcript was not read by a person (override recorded in 03-VERIFICATION.md)
+- [Phase 4]: A revoked client is a stop sign: messages and skills send the reader to the operator before any new name is registered
+- [Phase 4]: Every guide runs in CI against the published and the in-repo client library; only a block that exits non-zero can be waived
+- [Phase 4]: 2026-12-28: user passed all six UAT items and had the "required CI checks" ruleset created on `main`, with an admin bypass
 
 ### Pending Todos
 
@@ -93,6 +97,7 @@ See `.planning/todos/pending/`:
 - `stale-gaia-binary-shadows-new-commands.md` (major) — an old `gaia` on PATH hides `dev`, `doctor`, `config`
 - `register-json-stdout-not-pure-json.md` (major) — `clients register --json` prints a prose line before the JSON
 - `daemon-has-no-signal-handler.md` (minor) — optional follow-up to the accepted UAT 11 deviation
+- `bump-client-pins-after-release.md`, `client-proof-examines-rebuilt-image.md`, `phase-04-small-follow-ups.md`, `rust-client-tonic-upgrade.md`, `doctor-misses-open-service-key.md`
 
 ### Blockers/Concerns
 
@@ -101,6 +106,8 @@ See `.planning/todos/pending/`:
 - [Research] Skills versioning mechanism undefined — decide the model during Phase 5 (AGENT-07)
 - ⚠️ [Phase 1] Pre-existing data race under `go test -race ./daemon/...` (`Status()` vs `Start()` in the doctor test helpers) — deferred, no owning plan (see `01-.../deferred-items.md`)
 - ⚠️ [Phase 2] Open review findings awaiting a user decision (`02-REVIEW-DISPOSITION.md`): CR-01 (`make clean` deletes tracked `libs/js` and `libs/rust` source) and WR-04 (5 s forced exit after a signal versus the 30 s graceful stop — relevant to Phase 3 systemd/Docker stop behaviour)
+- ⚠️ [Phase 4] Revocation covers only the client API: a certificate marked admin, or named in `tls.admin_common_names`, keeps admin access. Recommended as a separate task; relevant to the Phase 6 threat model; no user decision yet
+- ⚠️ [Phase 4] GitHub reports dependency alerts in `apps/docs` and `libs/js` (some critical); no owning plan
 
 ### Quick Tasks Completed
 
@@ -128,5 +135,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-12-28T17:15:45.789Z
-Stopped at: Phase 4 executed (13/13 plans), human verification pending: run /gsd-verify-work 4
+Stopped at: Phase 4 complete, ready to plan Phase 5
 Resume file: .planning/phases/04-language-reference-integrations/04-UAT.md

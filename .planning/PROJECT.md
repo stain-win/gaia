@@ -40,17 +40,17 @@ Inferred from the existing codebase (see `.planning/codebase/`). These are shipp
 - ✓ Self-hosted docs site serving CLI, gRPC and config reference generated from source (Cobra tree, both protos, config struct): Nextra static export in `apps/docs`, served by a hardened Caddy container (`make docs-up`) — Phase 2
 - ✓ Agent-readable documentation output: a flat-markdown `.md` sibling for every page (also via `Accept: text/markdown`), `llms.txt` and `llms-full.txt` built from the same page list, a locked URL manifest with redirects — Phase 2
 - ✓ Generated reference cannot drift: CI regenerates it and fails with the stale page named when the committed output differs (`make docs-check-drift`, `Docs drift` job) — Phase 2
+- ✓ Docker Compose and systemd deployment guides with certificate volumes and unattended unlock, plus quickstart and concepts pages; every command block runs in CI — Phase 3
+- ✓ Working reference integrations for Go, Rust/Actix and Next.js (`examples/{go-service,rust-actix,nextjs}`), each with a guide, startup errors that link to their fix, and CI runs against the published and in-repo client library — Phase 4
+- ✓ Agent skills shipped in the repository: `consuming-gaia-secrets` and one per language, confirmed by one headless agent run per language — Phases 3 and 4
+- ✓ Client contract is CI-gated: a proto drift check, and a waiver file for planned breaking changes — Phase 4
 
 ### Active
 
 Current scope. Hypotheses until shipped and validated against the Core Value test.
 
-- [ ] Docs site as the canonical source of truth for Gaia beyond reference: narrative guides, quickstart and integration pages (the site and its generated reference shipped in Phase 2)
-- [ ] Working reference integration: Go service consuming Gaia via the native client
-- [ ] Working reference integration: Rust / Actix service (build on `RUST_ACTIX_GAIA_INTEGRATION_GUIDE.md`)
-- [ ] Working reference integration: Next.js / Node (harden the existing playground SSR demo)
-- [ ] Working reference integration: Docker Compose / systemd deployment with cert volumes and unlock story
-- [ ] Versioned, shipped agent skills in-repo (expand the `consuming-gaia-secrets` pattern)
+- [ ] Docs site as the only source of truth for Gaia: searchable, READMEs reduced to pointers, one troubleshooting table (reference, guides, quickstart and integration pages shipped in Phases 2 to 4)
+- [ ] Skills carry an explicit version, and breaking changes require a version bump (the skills themselves shipped in Phases 3 and 4)
 - [ ] MCP server exposing full `GaiaAdmin` capability to coding agents, with guardrails: explicit opt-in, admin mTLS cert required, every action audited, confirmation on destructive operations
 - [ ] Mine the 100-file `docs/` work journal for anything still true, migrate it into the docs site, then delete the journal
 - [ ] Eliminate documentation drift in hand-written docs (generated reference is CI-gated since Phase 2; e.g. the Rust README documents `get_status`, `is_unlocked`, `get_namespaces` — methods marked broken/removed in `client_libs_review.md`)
@@ -85,7 +85,7 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Core value is "an agent can wire Gaia in unattended" | Gives a single brutal pass/fail test; anywhere an agent stalls, a human would stall too | — Pending |
+| Core value is "an agent can wire Gaia in unattended" | Gives a single brutal pass/fail test; anywhere an agent stalls, a human would stall too | ✓ Phase 3 — the core-value harness passed; Phase 4 repeated a smaller check per language |
 | Audience is own team + AI agents, not public OSS | Not a stars play; removes the need for community scaffolding and marketing, sharpens the doc shape toward reference accuracy | — Pending |
 | MCP server gets **full admin** authority (read/write/delete/rotate) | User's explicit choice after being shown the narrower metadata-only and read-only options. Accepted tradeoff: an admin mTLS identity lives in the agent's hands, and secret values pass through agent context and any transcript or log it writes. Mitigated by explicit opt-in, admin cert requirement, full audit coverage, and confirmation gates on destructive ops — not by narrowing capability. | — Pending |
 | Docs site built with Next.js / Nextra, self-hosted | Matches existing playground stack and Node tooling; self-hosting matches Gaia's philosophy | ✓ Phase 2 — Nextra static export in `apps/docs`, served from a Caddy container with no third-party assets; `next` held at one exact pin (16.1.7), its published advisories accepted because a static export never runs the affected server features |
@@ -94,6 +94,8 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 | `docs/` journal will be mined then deleted | It is a work journal masquerading as documentation and an active drift source; git history preserves it | — Pending |
 | Fix onboarding friction *in the product*, not just document around it | Four friction points (certs, unlock, entry points, config discovery) are the exact places an unattended agent stalls — documentation cannot route around them | ✓ Phase 1 — all four fixed in the product; the unattended chain (init → self-unlocking start → register → doctor → remediation → all-pass) runs end to end and is gated in CI by `apps/gaia/e2e/uat_test.go` |
 | Daemon has no SIGINT/SIGTERM handler; accepted as-is for Phase 1 | Deferred wipes do not run on a signal, but the process dies and the OS reclaims its memory; the observable guarantee (non-zero exit, no listener bound) holds and is tested. User decision 2026-12-15 | Superseded — Phase 2 (02-02): SIGINT/SIGTERM route to Daemon.RequestStop; a running daemon stops gracefully (key zeroed, BoltDB closed, exit 0); an interrupted start exits 130/143 with no listener bound; gated by e2e UAT 11 |
+| Example downloads follow `REF=main` until a release pins them | The examples need client fixes newer than the last release | Phase 4 — run `make release-pins VERSION=x.y.z` in the next release commit |
+| `main` requires 24 CI checks; repository admins may bypass | A failing guide or drift check should block a merge without blocking the owner. User decision 2026-12-28 | Phase 4 — GitHub ruleset "required CI checks"; update it when a guide job is added or renamed |
 | TUI completion and test-coverage debt deferred to a later milestone | Real and tracked, but orthogonal to the adoption goal; bundling them would dilute the milestone | — Pending |
 
 ## Evolution
@@ -114,4 +116,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-18 after Phase 2*
+*Last updated: 2026-12-28 after Phase 4*

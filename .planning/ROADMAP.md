@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Unattended Onboarding Path** - The four friction points fixed in the product, so a machine can get credentials, unlock, and self-diagnose with no human at a terminal (completed 2026-12-15)
 - [x] **Phase 2: Docs Site & Drift-Proof Reference** - A self-hosted static site serving CLI/gRPC/config reference generated from source, agent-fetchable, with CI failing on drift (completed 2026-12-18)
 - [x] **Phase 3: Hero Deployment & Core-Value Proof** - Docker Compose/systemd deployment plus the quickstart, concepts, and skill an agent needs — validated by the actual core-value test (completed 2026-12-27)
-- [ ] **Phase 4: Language Reference Integrations** - Copy-ready, CI-verified Go, Rust/Actix, and Next.js integrations with documented failure states and per-integration skills
+- [x] **Phase 4: Language Reference Integrations** - Copy-ready, CI-verified Go, Rust/Actix, and Next.js integrations with documented failure states and per-integration skills (completed 2026-12-28)
 - [ ] **Phase 5: Canonical Source of Truth** - Journal mined and deleted, every README reduced to a pointer, search working, skills versioned
 - [ ] **Phase 6: MCP Threat Model & Design Gate** - An approved threat model that defines what the MCP server may do, must refuse, and how each control is proven — before any MCP code
 - [ ] **Phase 7: MCP Attributable Admin Surface** - Opt-in stdio MCP server with a dedicated identity, non-destructive tools only, every call attributable in the audit trail
@@ -227,7 +227,7 @@ Plans:
   4. Each of the four integrations shows at least two failure states — daemon locked, certificate missing or mis-permissioned — with the exact remediation, and an agent facing that task shape finds the matching skill
   5. Changing the daemon or a `.proto` file causes CI to rebuild and re-verify every reference integration, and a breaking change fails the build rather than shipping a stale example
 
-**Plans:** 13/13 plans executed in 7 waves
+**Plans:** 13/13 plans complete in 7 waves
 
 Plans:
 **Wave 1**
@@ -360,7 +360,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
-| 4. Language Reference Integrations | 13/13 | In Progress | - |
+| 4. Language Reference Integrations | 13/13 | Complete    | 2026-12-28 |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
