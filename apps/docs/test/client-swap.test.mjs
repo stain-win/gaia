@@ -494,8 +494,15 @@ async function fixtureGuide(page, { client } = {}) {
     path.join(dir, 'fixture.yaml'),
     `source: ${pagePath}\nenv: dir\nafter: []\nteardown: ""\ntimeout_seconds: 60\n${clientYaml}`
   )
+  // JSON is YAML. No fixture run reads the committed data/client-waiver.yaml: an
+  // entry there must not change what these tests see.
+  await writeFile(path.join(dir, NO_WAIVERS), '{"waivers": []}')
   return dir
 }
+
+const NO_WAIVERS = 'waivers.txt'
+const runFixture = (dir, options) =>
+  runner.runGuide('fixture', { guidesDir: dir, waiverFile: path.join(dir, NO_WAIVERS), ...options })
 
 /** A recipe that records what the runner asked of it and reports `source`. */
 function fakeClients(events, source) {
@@ -531,8 +538,7 @@ test('the runner swaps once, when the project is complete, before the next block
   try {
     const events = []
     const lines = []
-    const result = await runner.runGuide('fixture', {
-      guidesDir: dir,
+    const result = await runFixture(dir, {
       localLibs: true,
       clients: fakeClients(events),
       log: (line) => lines.push(line)
@@ -552,13 +558,13 @@ test('a run as committed swaps nothing and is still proven', async () => {
   const anyTree = await fixtureGuide(block(WRITE_MANIFEST, WRITE_DOCKERFILE) + block('echo done') + done, { client: CLIENT })
   try {
     const events = []
-    const base = { guidesDir: dir, log: () => {} }
-    assert.deepEqual(await runner.runGuide('fixture', { ...base, clients: fakeClients(events) }), { ok: true, reason: '' })
+    const base = { log: () => {} }
+    assert.deepEqual(await runFixture(dir, { ...base, clients: fakeClients(events) }), { ok: true, reason: '' })
     assert.deepEqual(events, ['proof app'])
-    const wrong = await runner.runGuide('fixture', { ...base, clients: fakeClients([], 'local') })
+    const wrong = await runFixture(dir, { ...base, clients: fakeClients([], 'local') })
     assert.equal(wrong.ok, false)
     assert.match(wrong.reason, /published client.*libs/)
-    const silent = await runner.runGuide('fixture', { ...base, guidesDir: anyTree, localLibs: true, clients: fakeClients([], 'published') })
+    const silent = await runFixture(anyTree, { ...base, localLibs: true, clients: fakeClients([], 'published') })
     assert.equal(silent.ok, false, 'a swap that silently does nothing fails the run')
     assert.match(silent.reason, /libs.*published/)
   } finally {
@@ -572,7 +578,7 @@ test('a client project that never becomes complete fails, naming the directory',
   try {
     for (const localLibs of [false, true]) {
       const events = []
-      const result = await runner.runGuide('fixture', { guidesDir: dir, localLibs, clients: fakeClients(events), log: () => {} })
+      const result = await runFixture(dir, { localLibs, clients: fakeClients(events), log: () => {} })
       assert.equal(result.ok, false)
       assert.match(result.reason, /~\/app never became complete/)
       assert.deepEqual(events, [])
@@ -587,7 +593,7 @@ test('a project completed only by the last block fails under --local-libs: nothi
   const dir = await fixtureGuide(page, { client: CLIENT })
   try {
     const events = []
-    const result = await runner.runGuide('fixture', { guidesDir: dir, localLibs: true, clients: fakeClients(events), log: () => {} })
+    const result = await runFixture(dir, { localLibs: true, clients: fakeClients(events), log: () => {} })
     assert.equal(result.ok, false)
     assert.match(result.reason, /~\/app.*not swapped/)
     assert.deepEqual(events, [])
@@ -612,7 +618,7 @@ test('--local-libs with a spec that has no client key is a usage error', async (
 test('a failing block is reported with its spec and its combined output', async () => {
   const dir = await fixtureGuide(block('echo to-stdout', 'echo to-stderr >&2', 'exit 3') + block('echo done') + done)
   try {
-    const result = await runner.runGuide('fixture', { guidesDir: dir, log: () => {} })
+    const result = await runFixture(dir, { log: () => {} })
     assert.equal(result.ok, false)
     assert.equal(result.spec, 'fixture')
     assert.match(result.output, /to-stdout/)
