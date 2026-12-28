@@ -44,7 +44,7 @@ const problemsOf = async (t, markdown) =>
   excerpts.excerptProblems(markdown, { name: 'SKILL.md', example: 'examples/demo', repoRoot: await repo(t) })
 
 test('an excerpt of consecutive lines passes, whatever common indentation the listing removed', async (t) => {
-  for (const code of [MAIN.trimEnd(), INNER, INNER.replace(/^/gm, '\t'), INNER.replace(/^/gm, '  '), '}\n\n\tuse(value)']) {
+  for (const code of [MAIN.trimEnd(), INNER, INNER.replace(/^/gm, '\t'), INNER.replace(/^/gm, '  '), '}\n\nuse(value)']) {
     assert.deepEqual(await problemsOf(t, listing(code)), [], code)
   }
 })

@@ -7,6 +7,7 @@ description: "Claude Code skills that the Gaia docs ship, and how to install the
 
 A Claude Code skill is a markdown file with a short header that tells an agent when to use it and then teaches it a task. An agent that finds one in `.claude/skills/<name>/SKILL.md` loads it when the task matches, so it can do the task without a person explaining the steps first.
 
-The docs ship one skill, and every page that mentions it links the same raw file.
+`consuming-gaia-secrets` does the steps that every language shares. A language skill adds the code, the build and the failure output of one stack, and starts where the base skill ends, so install both. Every page that mentions a skill links the same raw file.
 
 - [consuming-gaia-secrets](/skills/consuming-gaia-secrets): wires one service into a Gaia deployment that is already running. It registers a client, places its certificate bundle, adds a secret and connects the service with an official client library.
+- [consuming-gaia-secrets-go](/skills/consuming-gaia-secrets-go): builds a Go service from the reference example, starts it, checks that it read its secret and names the fix when it did not.

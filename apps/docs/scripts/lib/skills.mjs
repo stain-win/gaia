@@ -22,6 +22,12 @@ export const SKILLS = [
     name: 'consuming-gaia-secrets',
     title: 'consuming-gaia-secrets',
     description: 'Agent skill: install into .claude/skills/consuming-gaia-secrets/SKILL.md'
+  },
+  {
+    name: 'consuming-gaia-secrets-go',
+    title: 'consuming-gaia-secrets-go',
+    description: 'Agent skill for a Go service, after consuming-gaia-secrets: install into .claude/skills/consuming-gaia-secrets-go/SKILL.md',
+    example: 'examples/go-service'
   }
 ]
 

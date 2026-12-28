@@ -53,6 +53,8 @@
 /reference/grpc/gaia-client
 /skills
 /skills/consuming-gaia-secrets
+/skills/consuming-gaia-secrets-go
+/skills/consuming-gaia-secrets-go/skill.md
 /skills/consuming-gaia-secrets/skill.md
 /troubleshooting
 /troubleshooting/cert.permissions
