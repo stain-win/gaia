@@ -29,8 +29,22 @@ const SPEC_NAME = /^[a-z0-9-]+$/
 // a container image build context; `ansible` is the repository's deploy/ansible
 // tree (Plan 12). Beside these fixed keys, `example/<name>` is the reference
 // integration in the repository's examples/<name> folder.
-const DOWNLOAD_KEYS = ['gaia', 'gaia-linux', 'ansible']
+// `nextjs-leak` is test material: the browser leak scanner and a copy of the
+// Next.js page that leaks the secret on purpose (D-16).
+const DOWNLOAD_KEYS = ['gaia', 'gaia-linux', 'ansible', 'nextjs-leak']
 const EXAMPLE_KEY = /^example\/[a-z0-9-]+$/
+
+/** Keys that only a page nobody reads may use: what they place must not be copied. */
+export const TEST_ONLY_KEYS = ['nextjs-leak']
+
+/**
+ * Whether a reader, or an agent, is told to copy commands from this page: a
+ * page under content/ or a file of a skill. `file` is relative to apps/docs.
+ */
+export function isPublishedPage(file) {
+  const parts = file.replaceAll('\\', '/').split('/')
+  return parts[0] === 'content' || parts.includes('skills') || parts.at(-1) === 'SKILL.md'
+}
 
 // Spec keys. Every key of SPEC_KEYS is required; `assets` and `client` are
 // optional. `env` is
@@ -108,7 +122,7 @@ export function parseRequires(line) {
 
 /**
  * `# step: download key=path [key=path]` ->
- * `{ gaia?, 'gaia-linux'?, ansible?, 'example/<name>'? }`. Any other key, a
+ * `{ gaia?, 'gaia-linux'?, ansible?, 'nextjs-leak'?, 'example/<name>'? }`. Any other key, a
  * missing `=`, or a line that is not a download step throws.
  *
  * @param {string} line
@@ -160,7 +174,10 @@ export function validateBlock(block) {
   }
   if (STEP_LINE.test(lines[2] ?? '')) {
     try {
-      parseDownload(lines[2])
+      const keys = Object.keys(parseDownload(lines[2]))
+      for (const key of keys.filter((k) => TEST_ONLY_KEYS.includes(k) && isPublishedPage(block.file))) {
+        errors.push(`${where}: the ${key} download key is for tests; a published page or a skill cannot use it`)
+      }
     } catch (err) {
       errors.push(`${where}: ${err.message}`)
     }

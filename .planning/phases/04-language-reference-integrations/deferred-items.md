@@ -15,3 +15,8 @@
   **Found by:** plan 04-08, probing `@stain-win/gaia-client` 0.0.2 on Node 24.
   **What:** a CA file that is junk, empty, a private key or a damaged PEM block is ignored, and `createClient` fails after 5 s with "Failed to connect before the deadline", the message a stopped daemon gives. A bad client certificate or key throws an `ERR_OSSL_*` error that names no file. `getSecret` has no time limit. `examples/nextjs` parses the three files itself and sets its own 10 s limit.
   **Fix idea:** parse the files and keep the cause of a failed handshake in `libs/js`, and give `getSecret` a deadline, at the next `libs/js` release.
+- Guide runs on one machine share the image tag `gaia-hero:local`
+  status: open
+  **Found by:** plan 04-11, running `integration-rust-actix` while another worktree ran skill guides.
+  **What:** every guide run builds the stack's image under that one tag. A run from another checkout builds a different binary, retags it, and the next `docker compose up` of the first run recreates its daemon in the middle of the page. `integration-rust-actix` failed this way once at `content/integrations/rust-actix.md:157` and passed when run again alone (likely cause: the log shows the daemon being recreated). CI is not affected: each run has its own runner.
+  **Fix idea:** let the runner give each run its own image tag.

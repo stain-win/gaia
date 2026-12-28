@@ -186,6 +186,7 @@ written. The runner places a build from the commit under test at the named path:
 | `gaia` | the file given by `--binary` |
 | `gaia-linux` | the file given by `--linux-binary`, which defaults to `--binary` on a Linux host; a page that needs it with no Linux binary available fails and names `--linux-binary` |
 | `ansible` | the repository's `deploy/ansible` tree |
+| `nextjs-leak` | test only: `scripts/scan-browser-leak.mjs` and the files of `test/fixtures/nextjs-leak`, which make the Next.js app leak its secret; refused for a page under `content/` or in a skill |
 
 **Expected output.** A `text` block that is the immediate next sibling of an `sh`
 block (no prose between them) is its expected output: every non-blank line must
