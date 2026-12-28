@@ -95,9 +95,10 @@ dials and names the one that fails:
 ```
 
 A PEM block that does not load comes back as `GaiaError::TlsError`, whose text
-says only "transport error", and a key of another certificate only as the
-daemon's `DecryptError` alert. An answer of the daemon is a boxed gRPC status. Compare its code by number, so the service needs
-no `tonic` dependency whose version has to match the client's:
+says only "transport error", and a key of another certificate as the daemon's
+`DecryptError` alert or as a closed connection. An answer of the daemon is a
+boxed gRPC status. Compare its code by number, so the service needs no `tonic`
+dependency whose version has to match the client's:
 
 ```rust file=examples/rust-actix/src/startup.rs
         GaiaError::StatusError(status) => {
@@ -210,7 +211,8 @@ registered already.
 | `client is not registered` | register `my-service` as the base skill does, import its secret and mount the new bundle; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `the policy of this client does not allow it` | the client needs read and list on `my-service/production/*`; https://docs.gaia.dev/troubleshooting/policy.access |
 | `no such secret` or `is empty` | add `production/database_url` for `my-service` as the base skill does |
-| `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a name its certificate carries (after a `broken pipe`, also that the key belongs to the certificate); https://docs.gaia.dev/troubleshooting/daemon.reachable |
+| `the daemon closed the connection before it answered` | use the three files of one registration: the key must belong to the certificate; if they match, check that the daemon still runs; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a name its certificate carries; https://docs.gaia.dev/troubleshooting/daemon.reachable |
 
 The Rust guide causes and fixes each certificate and key failure:
 https://docs.gaia.dev/integrations/rust-actix.

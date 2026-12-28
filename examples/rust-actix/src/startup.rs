@@ -184,6 +184,15 @@ fn unreachable_daemon(detail: &str) -> StartupError {
             url: URL_CERT_VALID,
         };
     }
+    // The same refusal when the closed connection is seen before the alert. The
+    // daemon was reached, but it can also have stopped just then.
+    if detail.contains("closed because of a broken pipe") {
+        return StartupError {
+            cause: format!("the daemon closed the connection before it answered: {detail}"),
+            fix: "use the three files that `gaia clients register rust-actix` wrote, all from the same registration; if they are, check that the daemon still runs",
+            url: URL_CERT_VALID,
+        };
+    }
     StartupError {
         cause: format!("cannot reach the Gaia daemon: {detail}"),
         fix: "check that the daemon runs and that GAIA_ADDRESS is a name its server certificate carries",
@@ -595,6 +604,23 @@ mod tests {
             &message,
             CERT_VALID,
             &["the daemon rejected the client certificate and key"],
+        );
+        assert!(!message.contains("cannot reach"), "{message:?}");
+    }
+
+    // The other text the client has for that refusal, seen in some runs against a
+    // live daemon.
+    #[actix_web::test]
+    async fn a_connection_the_daemon_closes_is_not_called_unreachable() {
+        let closed = "transport error: stream closed because of a broken pipe";
+        let message = answered(Err(GaiaError::ConnectionError(closed.into())))
+            .await
+            .err()
+            .expect("the loader succeeded");
+        check(
+            &message,
+            CERT_VALID,
+            &["the daemon closed the connection before it answered"],
         );
         assert!(!message.contains("cannot reach"), "{message:?}");
     }
