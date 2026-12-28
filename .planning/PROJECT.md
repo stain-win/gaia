@@ -76,7 +76,7 @@ Current scope. Hypotheses until shipped and validated against the Core Value tes
 
 - **Audience**: Author's own team + AI coding agents — Documents must serve both a narrative human path and unambiguous, addressable, copy-exact agent reference. A site that only does the first fails half the audience.
 - **Hosting**: Self-hosted docs site — Consistent with Gaia's self-hosted philosophy; no dependency on a third-party docs host.
-- **Tech stack**: Next.js / Nextra for the docs site — Matches the existing `playground/web` stack; Node tooling already present in the Nx workspace.
+- **Tech stack**: Next.js / Nextra for the docs site (`apps/docs`) — Node tooling already present in the Nx workspace.
 - **Security**: MCP server carries full admin authority — Requires an admin mTLS identity, explicit opt-in, full audit coverage, and confirmation gates on destructive operations. Not shipped enabled by default.
 - **Timeline**: None — Depth over speed. No deadline pressure; do it properly.
 - **Compatibility**: Must not weaken the existing security model — mTLS, at-rest encryption, memory wiping, audit logging, and rate limiting stay fully active in every new surface.

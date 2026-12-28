@@ -1,17 +1,17 @@
 ---
 name: consuming-gaia-secrets
-description: Use when adding Gaia secret consumption to a Go, Node/TypeScript, or Rust application; registering a new Gaia client and distributing its mTLS certs; wiring a service into an existing Gaia deployment; or debugging "permission denied", "no such file", or gRPC auth errors when a service tries to read its Gaia-issued certificate/key or fetch secrets.
+description: Use when registering a service as a Gaia client, giving it a policy, importing its secret, mounting its certificate bundle, or debugging a "permission denied", "no such file or directory" or gRPC access error such as PERMISSION_DENIED when it reads that bundle or its secret; it also holds connect snippets for other stacks, while for connect code in Go, Rust/Actix or Next.js use the matching language skill together with it.
 ---
 
 # Consuming Gaia Secrets
 
 ## Overview
 
-This skill wires one service into a Gaia deployment that is already running. It
-does not deploy Gaia. A service needs three things: a registered client identity
-with its own CA-signed certificate bundle, a policy that grants it access to its
-own secrets, and one of the three official client libraries pointed at the
-bundle.
+This is the skill for the Docker Compose deployment of Gaia. It wires one
+service into a deployment that is already running, and it does not deploy Gaia.
+A service needs three things: a registered client identity with its own
+CA-signed certificate bundle, a policy that grants it access to its own secrets,
+and one of the three official client libraries pointed at the bundle.
 
 The commands below run in the Docker Compose deployment from
 https://docs.gaia.dev/deployment/docker-compose, whose project directory is
@@ -181,7 +181,18 @@ and point the same four variables at them.
 
 ## Connect
 
-Install the client library for your language: `go get
+For a Go, Rust/Actix or Next.js service, use the matching skill together with
+this one. Each builds a tested reference service into `./my-service`, checks the
+bundle files before it connects and names the fix for each startup failure:
+
+- Go: `consuming-gaia-secrets-go`,
+  https://docs.gaia.dev/skills/consuming-gaia-secrets-go
+- Rust and Actix: `consuming-gaia-secrets-rust-actix`,
+  https://docs.gaia.dev/skills/consuming-gaia-secrets-rust-actix
+- Next.js: `consuming-gaia-secrets-nextjs`,
+  https://docs.gaia.dev/skills/consuming-gaia-secrets-nextjs
+
+For any other framework, install the client library for your language: `go get
 github.com/stain-win/gaia/libs/go/client`, `npm install @stain-win/gaia-client`
 or `cargo add gaia-client`. Read the four variables, create the client once per
 process, and fetch your secret by namespace and key.
@@ -250,7 +261,7 @@ cannot open fails at startup, with the error of the operating system.
 | `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path | grant `read` on `my-service/production/*` in `seed/my-service-policy.json`, then `docker compose run --rm admin policy set my-service /seed/my-service-policy.json` |
 | `NOT_FOUND` | the policy permits the read, but the secret does not exist | import that namespace and key with the block under [Add the secret](#add-the-secret) |
 | `FAILED_PRECONDITION` | the daemon is locked; this is not a client bug | `docker compose restart daemon`, which unlocks again from the passphrase file; when `docker compose up -d --wait daemon` returns, restart the service with `docker compose -f compose.yaml -f compose.my-service.yaml restart my-service`; https://docs.gaia.dev/troubleshooting/database.unlocked |
-| `no such file or directory` or `ENOENT` for a bundle file | a wrong mount or variable, or the file is gone | correct the mount or the `GAIA_*` path in `compose.my-service.yaml`, or put the bundle back in `state/creds/my-service/`; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `no such file or directory` or `ENOENT` for a bundle file, `that file does not exist` from a reference service, or `bind source path does not exist` from Compose | a wrong mount or variable, or the file, or for the Compose message the whole bundle folder, is gone | correct the mount or the `GAIA_*` path in `compose.my-service.yaml`; if the client was never registered, run the block under [Register the service](#register-the-service); if it was, put the bundle back in `state/creds/my-service/`; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `permission denied` or `EACCES` for a bundle file | the process runs as a user that cannot read the key | run the service as the user that registered the client (`user: "${GAIA_UID}:${GAIA_GID}"`); the key stays 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
 
 An empty value means that the client and the daemon do not match, or that the

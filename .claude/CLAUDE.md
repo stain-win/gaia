@@ -16,7 +16,7 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 
 - **Audience**: Author's own team + AI coding agents — Documents must serve both a narrative human path and unambiguous, addressable, copy-exact agent reference. A site that only does the first fails half the audience.
 - **Hosting**: Self-hosted docs site — Consistent with Gaia's self-hosted philosophy; no dependency on a third-party docs host.
-- **Tech stack**: Next.js / Nextra for the docs site — Matches the existing `playground/web` stack; Node tooling already present in the Nx workspace.
+- **Tech stack**: Next.js / Nextra for the docs site (`apps/docs`) — Node tooling already present in the Nx workspace.
 - **Security**: MCP server carries full admin authority — Requires an admin mTLS identity, explicit opt-in, full audit coverage, and confirmation gates on destructive operations. Not shipped enabled by default.
 - **Timeline**: None — Depth over speed. No deadline pressure; do it properly.
 - **Compatibility**: Must not weaken the existing security model — mTLS, at-rest encryption, memory wiping, audit logging, and rate limiting stay fully active in every new surface.
@@ -398,7 +398,7 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 
 | Skill | Description | Path |
 |-------|-------------|------|
-| consuming-gaia-secrets | Use when adding Gaia secret consumption to a Go, Node/TypeScript, or Rust application; registering a new Gaia client and distributing its mTLS certs; or debugging "permission denied", "no such file", or gRPC auth errors when a service tries to read its Gaia-issued certificate/key or fetch secrets. | `.claude/skills/consuming-gaia-secrets/SKILL.md` |
+| consuming-gaia-secrets | Use when registering a service as a Gaia client, giving it a policy, importing its secret, mounting its certificate bundle, or debugging a "permission denied", "no such file or directory" or gRPC access error such as PERMISSION_DENIED when it reads that bundle or its secret; it also holds connect snippets for other stacks, while for connect code in Go, Rust/Actix or Next.js use the matching language skill together with it. | `.claude/skills/consuming-gaia-secrets/SKILL.md` |
 <!-- GSD:skills-end -->
 
 <!-- GSD:workflow-start source:GSD defaults -->
