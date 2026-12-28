@@ -1,5 +1,7 @@
-// Fetches the secret once, at server start. Nothing printed here holds anything
-// derived from the value except its length.
+// Fetches the secret once, at server start. Pages and routes get it from
+// globalThis through lib/secret-store.ts: a module variable set here would not
+// reach them. Nothing printed here holds anything derived from the value except
+// its length.
 import { loadSecret } from './lib/gaia'
 import { secretLength } from './lib/secret-store'
 import { explain, NAMESPACE, SECRET_ID } from './lib/startup-error'
