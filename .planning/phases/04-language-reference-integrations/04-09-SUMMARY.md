@@ -16,6 +16,10 @@ provides:
   - "example-tests CI job for the Rust and Next.js examples' own tests"
 affects: [04-11 browser leak scan, 04-12 skill excerpts, 04-13]
 
+commits: 4
+plan_head_before: 38c69b6cb4ee03edbf05f58d2f679e21f55cf0f3
+plan_head_after: 3bfb5123a58a51ae711884158962dd550295049f
+
 actuals:
   tokens: 45500
   tasks: 2
