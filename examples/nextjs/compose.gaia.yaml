@@ -1,0 +1,32 @@
+# Adds the Next.js reference app to the stack of the Docker Compose guide
+# (https://docs.gaia.dev/deployment/docker-compose) without editing its
+# compose.yaml. Copy this folder into the stack's directory and name both files:
+#
+#   docker compose -f compose.yaml -f nextjs/compose.gaia.yaml up -d --build --wait nextjs
+#
+# Compose reads every path in this file from the directory of the first file, the
+# stack's, so the paths here are relative to that directory.
+services:
+  nextjs:
+    build: ./nextjs
+    user: "${GAIA_UID}:${GAIA_GID}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      GAIA_ADDRESS: "daemon:50051"
+      GAIA_CA_CERT: /creds/ca.crt
+      GAIA_CLIENT_CERT: /creds/nextjs.crt
+      GAIA_CLIENT_KEY: /creds/nextjs.key
+    volumes:
+      # Only this client's own bundle, read-only. Compose must not create a
+      # missing directory: it would belong to root and block registration.
+      - type: bind
+        source: ./state/creds/nextjs
+        target: /creds
+        read_only: true
+        bind: { create_host_path: false }
+    ports: ["127.0.0.1:8083:8080"]
+    depends_on:
+      daemon:
+        condition: service_healthy
+    restart: on-failure:3

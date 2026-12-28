@@ -1,0 +1,15 @@
+# Run spec for the Next.js integration guide (INTEG-05, INTEG-06):
+# scripts/run-guide.mjs runs the Docker Compose guide first, then every sh block of
+# the Next.js page in the same sandbox. The page's download step is replaced with
+# this checkout's examples/nextjs folder, so the example under test is the
+# committed one.
+#
+# The Compose guide's teardown removes the run's own Compose project, orphans
+# included (nextjs is one for its compose.yaml), so this spec needs none.
+source: content/integrations/nextjs.md
+env: dir
+after: [deployment-docker-compose]
+teardown: ""
+# The Compose guide's own limit (900) plus the app's image build, which took 20
+# seconds uncached on an Apple Silicon host, and a margin for a CI runner.
+timeout_seconds: 1200

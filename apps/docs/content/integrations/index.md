@@ -13,3 +13,4 @@ Each guide is tested: a script runs the commands on the page against that stack 
 
 - [Go](/integrations/go): an HTTP service built on the Go client library.
 - [Rust and Actix](/integrations/rust-actix): an Actix Web service built on the Rust client library.
+- [Next.js](/integrations/nextjs): a Next.js app built on the JavaScript client library.

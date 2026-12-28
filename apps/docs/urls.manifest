@@ -10,6 +10,7 @@
 /deployment/systemd
 /integrations
 /integrations/go
+/integrations/nextjs
 /integrations/rust-actix
 /quickstart
 /reference
