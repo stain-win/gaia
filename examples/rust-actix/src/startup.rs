@@ -11,7 +11,7 @@ use std::io::{self, Read};
 use std::time::Duration;
 
 use actix_web::rt::time::timeout;
-use gaia_client::{GaiaClient, GaiaClientConfig, GaiaError};
+use gaia_client::GaiaError;
 
 pub const NAMESPACE: &str = "production";
 pub const SECRET_ID: &str = "database_url";
@@ -216,18 +216,6 @@ where
         });
     }
     Ok(Secret(value))
-}
-
-/// Connects over mTLS and reads the secret.
-pub async fn fetch_secret(bundle: Bundle) -> Result<String, GaiaError> {
-    let config = GaiaClientConfig::new(
-        bundle.address,
-        bundle.ca_cert,
-        bundle.client_cert,
-        bundle.client_key,
-    );
-    let mut client = GaiaClient::connect(config).await?;
-    Ok(client.get_secret(NAMESPACE, SECRET_ID).await?.value)
 }
 
 #[cfg(test)]
@@ -494,11 +482,15 @@ mod tests {
     #[actix_web::test]
     async fn a_bundle_the_client_cannot_load_is_not_called_unreachable() {
         let fixture = Fixture::new();
-        let message = load_secret(fixture.getenv(), fetch_secret, Duration::from_secs(5))
-            .await
-            .err()
-            .expect("the loader succeeded")
-            .to_string();
+        let message = load_secret(
+            fixture.getenv(),
+            crate::fetch_secret,
+            Duration::from_secs(5),
+        )
+        .await
+        .err()
+        .expect("the loader succeeded")
+        .to_string();
         check(&message, CERT_VALID, &["cannot set up TLS"]);
     }
 

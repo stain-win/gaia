@@ -8,7 +8,8 @@ use std::fmt::Display;
 use std::time::Duration;
 
 use actix_web::{get, web, App, HttpServer};
-use startup::{fetch_secret, load_secret, Secret, NAMESPACE, SECRET_ID};
+use gaia_client::{GaiaClient, GaiaClientConfig, GaiaError};
+use startup::{load_secret, Bundle, Secret, NAMESPACE, SECRET_ID};
 
 /// One limit over connecting and reading the secret.
 const STARTUP_LIMIT: Duration = Duration::from_secs(10);
@@ -26,6 +27,18 @@ async fn main() {
     if let Err(err) = serve(secret).await {
         fail(err);
     }
+}
+
+/// Connects over mTLS and reads the secret.
+pub async fn fetch_secret(bundle: Bundle) -> Result<String, GaiaError> {
+    let config = GaiaClientConfig::new(
+        bundle.address,
+        bundle.ca_cert,
+        bundle.client_cert,
+        bundle.client_key,
+    );
+    let mut client = GaiaClient::connect(config).await?;
+    Ok(client.get_secret(NAMESPACE, SECRET_ID).await?.value)
 }
 
 /// Prints one line and exits.
