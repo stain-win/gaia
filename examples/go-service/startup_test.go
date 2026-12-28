@@ -287,6 +287,19 @@ func TestLoadSecretDaemonErrors(t *testing.T) {
 	}
 }
 
+// The Rust and Next.js services count characters, not bytes; so does this one.
+func TestLengthCountsCharacters(t *testing.T) {
+	const secret = "pässwörd-€" // 10 characters, 14 bytes
+	if got := loadedLine(secret); !strings.HasSuffix(got, "(10 characters)") {
+		t.Errorf("loadedLine = %q", got)
+	}
+	rec := httptest.NewRecorder()
+	(&server{secret: secret}).routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := rec.Body.String(); got != "secret loaded (10 characters)\n" {
+		t.Errorf("GET / = %q", got)
+	}
+}
+
 func TestLoadSecretEmptyValue(t *testing.T) {
 	failure(t, bundle(t), returns("", nil), wantGuide, "production/database_url is empty")
 }

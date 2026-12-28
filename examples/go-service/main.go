@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stain-win/gaia/libs/go/client"
 )
@@ -42,7 +43,7 @@ func fail(err error) {
 
 // loadedLine is the one line printed once the secret is in memory.
 func loadedLine(secret string) string {
-	return fmt.Sprintf("go-service: read %s/%s over mTLS (%d characters)", namespace, secretID, len(secret))
+	return fmt.Sprintf("go-service: read %s/%s over mTLS (%d characters)", namespace, secretID, utf8.RuneCountInString(secret))
 }
 
 // loadSecret reads the secret once, with the client bundle that getenv names.
@@ -91,7 +92,7 @@ func (s *server) routes() http.Handler {
 		fmt.Fprintln(w, "ok")
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, "secret loaded (%d characters)\n", len(s.secret))
+		fmt.Fprintf(w, "secret loaded (%d characters)\n", utf8.RuneCountInString(s.secret))
 	})
 	return mux
 }
