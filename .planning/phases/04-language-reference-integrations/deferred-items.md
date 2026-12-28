@@ -15,3 +15,9 @@
   **Found by:** plan 04-08, probing `@stain-win/gaia-client` 0.0.2 on Node 24.
   **What:** a CA file that is junk, empty, a private key or a damaged PEM block is ignored, and `createClient` fails after 5 s with "Failed to connect before the deadline", the message a stopped daemon gives. A bad client certificate or key throws an `ERR_OSSL_*` error that names no file. `getSecret` has no time limit. `examples/nextjs` parses the three files itself and sets its own 10 s limit.
   **Fix idea:** parse the files and keep the cause of a failed handshake in `libs/js`, and give `getSecret` a deadline, at the next `libs/js` release.
+
+- A guide run can fail when another run on the same machine rewrites `gaia-hero:local`
+  status: open
+  **Found by:** plan 04-12, one of five published-client runs of the Rust skill spec.
+  **What:** the last block (restart the daemon, then `up -d --wait my-service`) failed with "my-service exited (1)"; its output shows Compose recreating `init` and `daemon`, and the spec passed when run again alone. The likely cause, not observed for the failing window, is that the shared image tag changed under the run, so `up` replaced the daemon while the service was still restarting. CI gives each spec its own runner.
+  **Fix idea:** give the hero image a tag per run in the guide runner, or wait for the daemon (`up -d --wait daemon`) and `restart my-service` in the skills' recovery block, as the base skill's failure table says.
