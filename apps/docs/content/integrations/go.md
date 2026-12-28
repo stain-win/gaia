@@ -238,7 +238,7 @@ secret loaded (34 characters)
 ### Two things no message tells you
 
 - A key that other users can read loads without any message. Neither the client nor `gaia doctor` reports it for a service, so keep it at mode `0600`.
-- A certificate that is lost for good cannot be issued again under the same name: the daemon refuses to register a name a second time. See [cert.valid](/troubleshooting/cert.valid).
+- `gaia clients register` refuses a name that is already registered, so it cannot write a lost certificate again. See [cert.valid](/troubleshooting/cert.valid).
 
 ## Use it in your own project
 

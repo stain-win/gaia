@@ -575,7 +575,7 @@ docker compose run --rm --no-deps app
 sample-app: read production/database_url over mTLS (35 characters)
 ```
 
-A certificate that is lost for good cannot be issued again under the same name: `gaia clients register` refuses a name that is already registered. Back up `state/creds` along with the database. See [cert.valid](/troubleshooting/cert.valid).
+`gaia clients register` refuses a name that is already registered, so it cannot write a lost certificate again. Back up `state/creds` along with the database. See [cert.valid](/troubleshooting/cert.valid).
 
 ### The client key cannot be read
 
