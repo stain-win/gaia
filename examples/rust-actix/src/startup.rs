@@ -1,40 +1,59 @@
-//! What happens before the service listens. Signatures only so far.
+//! What happens before the service listens: read the four variables, check that
+//! each bundle file can be read, then connect and fetch the secret within one
+//! time limit. Every failure is one line with its cause, fix and docs page, and
+//! none holds anything taken from the secret.
 
 use std::error::Error;
 use std::fmt;
+use std::fs::File;
 use std::future::Future;
+use std::io::{self, Read};
 use std::time::Duration;
 
-use gaia_client::GaiaError;
+use actix_web::rt::time::timeout;
+use gaia_client::{GaiaClient, GaiaClientConfig, GaiaError};
 
 pub const NAMESPACE: &str = "production";
 pub const SECRET_ID: &str = "database_url";
 
-/// The secret, held in memory. It has no `Debug` or `Display`.
+const URL_GUIDE: &str = "https://docs.gaia.dev/integrations/rust-actix";
+const URL_CERT_VALID: &str = "https://docs.gaia.dev/troubleshooting/cert.valid";
+const URL_PERMISSIONS: &str = "https://docs.gaia.dev/troubleshooting/cert.permissions";
+const URL_LOCKED: &str = "https://docs.gaia.dev/troubleshooting/database.unlocked";
+const URL_POLICY: &str = "https://docs.gaia.dev/troubleshooting/policy.access";
+const URL_REACHABLE: &str = "https://docs.gaia.dev/troubleshooting/daemon.reachable";
+
+/// The secret, held in memory. It has no `Debug` or `Display`, so it cannot end
+/// up in a log line by accident.
 pub struct Secret(pub String);
 
 impl Secret {
+    /// The only thing about the value that this service ever shows.
     pub fn length(&self) -> usize {
-        0
+        self.0.chars().count()
     }
 }
 
+/// Why the service cannot start, what to do and where to read more.
 pub struct StartupError {
     cause: String,
+    fix: &'static str,
+    url: &'static str,
 }
 
 impl fmt::Display for StartupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.cause)
+        // A wrapped error can span lines; the report is always one line.
+        let cause = self.cause.split_whitespace().collect::<Vec<_>>().join(" ");
+        write!(
+            f,
+            "cannot read {NAMESPACE}/{SECRET_ID}: {cause}. Fix: {}. See {}",
+            self.fix, self.url
+        )
     }
 }
 
-fn not_written() -> StartupError {
-    StartupError {
-        cause: "not written".to_string(),
-    }
-}
-
+/// The four values the client is configured with.
 pub struct Bundle {
     pub address: String,
     pub ca_cert: String,
@@ -42,32 +61,173 @@ pub struct Bundle {
     pub client_key: String,
 }
 
-pub fn status_failure(_code: i32, _detail: &str) -> StartupError {
-    not_written()
+/// Returns the configuration once all four variables are set and each bundle
+/// file can be read. The client's own file errors carry no path, so the files
+/// are read here first.
+fn check_bundle(getenv: impl Fn(&str) -> Option<String>) -> Result<Bundle, StartupError> {
+    let required = |name: &str| {
+        getenv(name)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| StartupError {
+                cause: format!("{name} is not set"),
+                fix: "set the four GAIA_* variables, as compose.gaia.yaml does",
+                url: URL_GUIDE,
+            })
+    };
+    let bundle = Bundle {
+        address: required("GAIA_ADDRESS")?,
+        ca_cert: required("GAIA_CA_CERT")?,
+        client_cert: required("GAIA_CLIENT_CERT")?,
+        client_key: required("GAIA_CLIENT_KEY")?,
+    };
+    for (name, path) in [
+        ("GAIA_CA_CERT", &bundle.ca_cert),
+        ("GAIA_CLIENT_CERT", &bundle.client_cert),
+        ("GAIA_CLIENT_KEY", &bundle.client_key),
+    ] {
+        // One byte: a directory opens and only then fails.
+        File::open(path)
+            .and_then(|mut file| file.read(&mut [0u8; 1]))
+            .map_err(|err| bundle_error(name, path, &err))?;
+    }
+    Ok(bundle)
 }
 
-pub fn explain(_err: &GaiaError) -> StartupError {
-    not_written()
+/// Reports the bundle file that the variable `name` cannot read.
+fn bundle_error(name: &str, path: &str, err: &io::Error) -> StartupError {
+    match err.kind() {
+        io::ErrorKind::NotFound => StartupError {
+            cause: format!("{name} names {path}, and that file does not exist"),
+            fix: "mount the bundle that `gaia clients register rust-actix` wrote and point the variable at it",
+            url: URL_CERT_VALID,
+        },
+        io::ErrorKind::PermissionDenied => StartupError {
+            cause: format!("{name} names {path}, and this process cannot open it (permission denied)"),
+            fix: "run the service as the user that registered the client; the key stays mode 0600, readable by that user only",
+            url: URL_PERMISSIONS,
+        },
+        _ => StartupError {
+            cause: format!("{name} cannot be opened: {path}: {err}"),
+            fix: "point the variable at a file of the bundle that `gaia clients register rust-actix` wrote",
+            url: URL_CERT_VALID,
+        },
+    }
 }
 
-pub fn described(text: &str, _err: &(dyn Error + 'static)) -> String {
-    text.to_string()
+/// Maps the gRPC status code of the daemon's answer to its cause and fix.
+pub fn status_failure(code: i32, detail: &str) -> StartupError {
+    match code {
+        // FailedPrecondition
+        9 => StartupError {
+            cause: "the Gaia daemon is locked".to_string(),
+            fix: "unlock it (in the Docker Compose stack: docker compose restart daemon)",
+            url: URL_LOCKED,
+        },
+        // PermissionDenied
+        7 => StartupError {
+            cause: "the policy of this client does not allow it".to_string(),
+            fix: "give rust-actix read and list on rust-actix/production/*",
+            url: URL_POLICY,
+        },
+        // NotFound
+        5 => StartupError {
+            cause: "the daemon has no such secret for this client".to_string(),
+            fix: "import production/database_url for the client rust-actix",
+            url: URL_GUIDE,
+        },
+        _ => unreachable_daemon(detail),
+    }
 }
 
+/// A transport or TLS failure, no answer in time and anything else met on the way.
+fn unreachable_daemon(detail: &str) -> StartupError {
+    StartupError {
+        cause: format!("cannot reach the Gaia daemon: {detail}"),
+        fix: "check that the daemon runs and that GAIA_ADDRESS is a name its server certificate carries",
+        url: URL_REACHABLE,
+    }
+}
+
+/// `text` followed by the innermost cause behind `err`, when there is one. A
+/// transport error says only "transport error"; the reason is further down.
+pub fn described(text: &str, err: &(dyn Error + 'static)) -> String {
+    let mut cause = err.source();
+    while let Some(deeper) = cause.and_then(Error::source) {
+        cause = Some(deeper);
+    }
+    match cause {
+        Some(cause) => format!("{text}: {cause}"),
+        None => text.to_string(),
+    }
+}
+
+/// Maps an error of the client to its cause and fix. The library also declares
+/// `DaemonLocked` and `DaemonOffline`, but never returns them.
+pub fn explain(err: &GaiaError) -> StartupError {
+    match err {
+        GaiaError::StatusError(status) => {
+            status_failure(status.code() as i32, &described(status.message(), &**status))
+        }
+        // A file that could be read a moment ago: the client gives no path.
+        GaiaError::IoError(io) => StartupError {
+            cause: format!("the client cannot read a file of the certificate bundle: {io}"),
+            fix: "check that the three files of the bundle exist and that the service's user can read them",
+            url: if io.kind() == io::ErrorKind::PermissionDenied {
+                URL_PERMISSIONS
+            } else {
+                URL_CERT_VALID
+            },
+        },
+        // Raised before anything is dialled: a file is not the certificate or key
+        // it should be, or the host name in GAIA_ADDRESS is not a valid one. The
+        // client keeps only the text of the cause.
+        GaiaError::TlsError(text) => StartupError {
+            cause: format!("the client cannot set up TLS from the certificate bundle and GAIA_ADDRESS: {text}"),
+            fix: "use the three files that `gaia clients register rust-actix` wrote and a GAIA_ADDRESS of the form host:port",
+            url: URL_CERT_VALID,
+        },
+        other => unreachable_daemon(&described(&other.to_string(), other)),
+    }
+}
+
+/// Reads the secret once, with the client bundle that `getenv` names. `limit`
+/// covers connecting and reading together, because the client sets no connect
+/// time limit of its own. An empty value is a failure.
 pub async fn load_secret<F, Fut>(
-    _getenv: impl Fn(&str) -> Option<String>,
-    _fetch: F,
-    _limit: Duration,
+    getenv: impl Fn(&str) -> Option<String>,
+    fetch: F,
+    limit: Duration,
 ) -> Result<Secret, StartupError>
 where
     F: FnOnce(Bundle) -> Fut,
     Fut: Future<Output = Result<String, GaiaError>>,
 {
-    Err(not_written())
+    let bundle = check_bundle(getenv)?;
+    let value = match timeout(limit, fetch(bundle)).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(err)) => return Err(explain(&err)),
+        Err(_) => return Err(unreachable_daemon(&format!("no answer within {limit:?}"))),
+    };
+    if value.is_empty() {
+        return Err(StartupError {
+            cause: format!("{NAMESPACE}/{SECRET_ID} is empty"),
+            fix: "import a value for the client rust-actix that is not empty",
+            url: URL_GUIDE,
+        });
+    }
+    Ok(Secret(value))
 }
 
-pub async fn fetch_secret(_bundle: Bundle) -> Result<String, GaiaError> {
-    Ok(String::new())
+/// Connects over mTLS and reads the secret.
+pub async fn fetch_secret(bundle: Bundle) -> Result<String, GaiaError> {
+    let config = GaiaClientConfig::new(
+        bundle.address,
+        bundle.ca_cert,
+        bundle.client_cert,
+        bundle.client_key,
+    );
+    let mut client = GaiaClient::connect(config).await?;
+    Ok(client.get_secret(NAMESPACE, SECRET_ID).await?.value)
 }
 
 #[cfg(test)]
@@ -106,7 +266,10 @@ mod tests {
             ));
             std::fs::create_dir_all(&dir).unwrap();
             let mut env = HashMap::from([("GAIA_ADDRESS", "127.0.0.1:1".to_string())]);
-            for (name, file) in FILES.iter().zip(["ca.crt", "rust-actix.crt", "rust-actix.key"]) {
+            for (name, file) in FILES
+                .iter()
+                .zip(["ca.crt", "rust-actix.crt", "rust-actix.key"])
+            {
                 let path = dir.join(file);
                 std::fs::write(&path, "not a certificate\n").unwrap();
                 env.insert(name, path.display().to_string());
@@ -140,7 +303,10 @@ mod tests {
             message.ends_with(&format!(". See {url}")),
             "does not end with {url}: {message:?}"
         );
-        assert!(!message.contains(['\r', '\n']), "more than one line: {message:?}");
+        assert!(
+            !message.contains(['\r', '\n']),
+            "more than one line: {message:?}"
+        );
         for want in wanted {
             assert!(message.contains(want), "lacks {want:?}: {message:?}");
         }
@@ -171,7 +337,12 @@ mod tests {
 
     #[actix_web::test]
     async fn an_unset_variable_is_named_before_any_file() {
-        for name in ["GAIA_ADDRESS", "GAIA_CA_CERT", "GAIA_CLIENT_CERT", "GAIA_CLIENT_KEY"] {
+        for name in [
+            "GAIA_ADDRESS",
+            "GAIA_CA_CERT",
+            "GAIA_CLIENT_CERT",
+            "GAIA_CLIENT_KEY",
+        ] {
             let mut fixture = Fixture::new();
             // No bundle file exists, so opening one first would report a file.
             for file in FILES {
@@ -193,7 +364,11 @@ mod tests {
             let fixture = Fixture::new();
             fixture.remove(name);
             let message = refused_before_connecting(&fixture).await;
-            check(&message, CERT_VALID, &[name, &fixture.env[name], "does not exist"]);
+            check(
+                &message,
+                CERT_VALID,
+                &[name, &fixture.env[name], "does not exist"],
+            );
         }
     }
 
@@ -215,7 +390,7 @@ mod tests {
         for name in FILES {
             let fixture = Fixture::new();
             let path = &fixture.env[name];
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
             if std::fs::File::open(path).is_ok() {
                 return; // root opens a file of any mode
             }
@@ -223,10 +398,19 @@ mod tests {
             check(
                 &message,
                 PERMISSIONS,
-                &[name, path, "permission denied", "the user that registered the client", "mode 0600"],
+                &[
+                    name,
+                    path,
+                    "permission denied",
+                    "the user that registered the client",
+                    "mode 0600",
+                ],
             );
             for forbidden in ["0644", "0666", "0777", "sudo", "root", "--unsafe"] {
-                assert!(!message.contains(forbidden), "suggests {forbidden}: {message:?}");
+                assert!(
+                    !message.contains(forbidden),
+                    "suggests {forbidden}: {message:?}"
+                );
             }
         }
     }
@@ -243,7 +427,10 @@ mod tests {
         check(
             &message,
             CERT_VALID,
-            &["GAIA_CLIENT_CERT cannot be opened", &fixture.env["GAIA_CLIENT_CERT"]],
+            &[
+                "GAIA_CLIENT_CERT cannot be opened",
+                &fixture.env["GAIA_CLIENT_CERT"],
+            ],
         );
     }
 
@@ -271,7 +458,9 @@ mod tests {
 
     impl Error for Chain {
         fn source(&self) -> Option<&(dyn Error + 'static)> {
-            self.1.as_deref().map(|cause| cause as &(dyn Error + 'static))
+            self.1
+                .as_deref()
+                .map(|cause| cause as &(dyn Error + 'static))
         }
     }
 
@@ -279,7 +468,10 @@ mod tests {
     fn the_last_cause_is_added_to_the_text() {
         let link = |text, cause: Option<Chain>| Chain(text, cause.map(Box::new));
         let deep = link("outer", Some(link("middle", Some(link("refused", None)))));
-        assert_eq!(described("transport error", &deep), "transport error: refused");
+        assert_eq!(
+            described("transport error", &deep),
+            "transport error: refused"
+        );
         let alone = link("outer", None);
         assert_eq!(described("transport error", &alone), "transport error");
     }
@@ -290,24 +482,24 @@ mod tests {
             .await
             .err()
             .expect("the loader succeeded");
-        check(&message, REACHABLE, &["cannot reach the Gaia daemon", "refused by peer"]);
+        check(
+            &message,
+            REACHABLE,
+            &["cannot reach the Gaia daemon", "refused by peer"],
+        );
     }
 
-    // The published client's own error, not a stand-in: its transport errors keep
-    // the cause out of their text.
+    // The published client's own error, not a stand-in: the files are there and
+    // readable, but they are not a certificate and a key.
     #[actix_web::test]
-    async fn a_transport_error_of_the_client_carries_its_cause() {
+    async fn a_bundle_the_client_cannot_load_is_not_called_unreachable() {
         let fixture = Fixture::new();
         let message = load_secret(fixture.getenv(), fetch_secret, Duration::from_secs(5))
             .await
             .err()
             .expect("the loader succeeded")
             .to_string();
-        check(&message, REACHABLE, &["transport error: "]);
-        assert!(
-            !message.contains("transport error: transport error. Fix"),
-            "no cause: {message:?}"
-        );
+        check(&message, CERT_VALID, &["cannot set up TLS"]);
     }
 
     #[actix_web::test]
@@ -350,7 +542,7 @@ mod tests {
 
     #[actix_web::test]
     async fn a_value_is_kept_in_memory() {
-        let secret = answered(Ok("s3cr3t".to_string())).await.ok().expect("refused");
+        let secret = answered(Ok("s3cr3t".to_string())).await.expect("refused");
         assert_eq!(secret.0, "s3cr3t");
         assert_eq!(secret.length(), 6);
     }

@@ -1,29 +1,77 @@
-//! Reference Actix service. Signatures only so far.
+//! Reference Actix service: reads one secret from Gaia over mTLS before it
+//! listens, keeps it in memory and serves HTTP. Nothing it prints or answers
+//! holds anything derived from the value except its length.
 
 mod startup;
 
-use actix_web::web;
-use startup::{fetch_secret, load_secret, Secret};
+use std::fmt::Display;
+use std::time::Duration;
+
+use actix_web::{get, web, App, HttpServer};
+use startup::{fetch_secret, load_secret, Secret, NAMESPACE, SECRET_ID};
+
+/// One limit over connecting and reading the secret.
+const STARTUP_LIMIT: Duration = Duration::from_secs(10);
+const LISTEN: (&str, u16) = ("0.0.0.0", 8080);
 
 #[actix_web::main]
 async fn main() {
-    let limit = std::time::Duration::from_secs(10);
-    if let Err(err) = load_secret(|name| std::env::var(name).ok(), fetch_secret, limit).await {
-        eprintln!("rust-actix: {err}");
-        std::process::exit(1);
+    let getenv = |name: &str| std::env::var(name).ok();
+    let secret = match load_secret(getenv, fetch_secret, STARTUP_LIMIT).await {
+        Ok(secret) => secret,
+        // There is no retry loop: restarting is left to whatever runs the service.
+        Err(err) => fail(err),
+    };
+    println!("{}", loaded_line(&secret));
+    if let Err(err) = serve(secret).await {
+        fail(err);
     }
 }
 
-fn loaded_line(_secret: &Secret) -> String {
-    String::new()
+/// Prints one line and exits.
+fn fail(err: impl Display) -> ! {
+    eprintln!("rust-actix: {err}");
+    std::process::exit(1)
 }
 
-fn routes(_config: &mut web::ServiceConfig) {}
+/// The one line printed once the secret is in memory.
+fn loaded_line(secret: &Secret) -> String {
+    format!(
+        "rust-actix: read {NAMESPACE}/{SECRET_ID} over mTLS ({} characters)",
+        secret.length()
+    )
+}
+
+#[get("/health")]
+async fn health() -> &'static str {
+    "ok\n"
+}
+
+/// A route gets the secret as `web::Data<Secret>`. Use it to open your database
+/// or call your upstream; never write it to a response or a log.
+#[get("/")]
+async fn index(secret: web::Data<Secret>) -> String {
+    format!("secret loaded ({} characters)\n", secret.length())
+}
+
+fn routes(config: &mut web::ServiceConfig) {
+    config.service(health).service(index);
+}
+
+/// Listens until SIGINT or SIGTERM, then lets running requests finish.
+async fn serve(secret: Secret) -> std::io::Result<()> {
+    let secret = web::Data::new(secret);
+    HttpServer::new(move || App::new().app_data(secret.clone()).configure(routes))
+        .shutdown_timeout(5)
+        .bind(LISTEN)?
+        .run()
+        .await
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{test, App};
+    use actix_web::test;
 
     const MARKER: &str = "s3cr3t-marker-value-6f1d";
 
@@ -34,7 +82,11 @@ mod tests {
 
         for (path, status, body) in [
             ("/health", 200, "ok\n".to_string()),
-            ("/", 200, format!("secret loaded ({} characters)\n", MARKER.len())),
+            (
+                "/",
+                200,
+                format!("secret loaded ({} characters)\n", MARKER.len()),
+            ),
             ("/database_url", 404, String::new()),
         ] {
             let request = test::TestRequest::get().uri(path).to_request();
