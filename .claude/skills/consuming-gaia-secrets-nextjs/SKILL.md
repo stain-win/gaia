@@ -235,8 +235,10 @@ https://docs.gaia.dev/integrations/nextjs.
 ## Make it your own app
 
 - For an app you already have, take `instrumentation.ts`,
-  `instrumentation-node.ts`, `lib/` and the two settings, and keep a health route
-  like `app/api/health/route.ts`.
+  `instrumentation-node.ts`, `lib/gaia.ts`, `lib/secret-store.ts`,
+  `lib/startup-error.ts` and the two settings, and keep a health route like
+  `app/api/health/route.ts`. Leave `lib/startup-error.test.ts` behind: it
+  imports with a `.ts` extension, which your type check refuses.
 - A server component or route handler reads `store.secret`. Use it there, to
   query your database or call your upstream.
 - Change `NAMESPACE` and `SECRET_ID` in `lib/startup-error.ts` to your secret,

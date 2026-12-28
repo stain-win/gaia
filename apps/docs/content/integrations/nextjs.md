@@ -263,7 +263,7 @@ curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters
 
 ## Use it in your own project
 
-- Copy `instrumentation.ts`, `instrumentation-node.ts`, `lib/` and the two Gaia settings of `next.config.mjs`, and add `@stain-win/gaia-client` to your `package.json` at one exact version. You do not need a copy of the Gaia repository to build. `Dockerfile`, `.dockerignore` and `compose.gaia.yaml` show how the example is built and run; the `Dockerfile`'s health check asks `app/api/health/route.ts`.
+- Copy `instrumentation.ts`, `instrumentation-node.ts`, `lib/gaia.ts`, `lib/secret-store.ts`, `lib/startup-error.ts` and the two Gaia settings of `next.config.mjs`, and add `@stain-win/gaia-client` to your `package.json` at one exact version. You do not need a copy of the Gaia repository to build. `Dockerfile`, `.dockerignore` and `compose.gaia.yaml` show how the example is built and run; the `Dockerfile`'s health check asks `app/api/health/route.ts`. Leave `lib/startup-error.test.ts` behind: it imports with a `.ts` extension, which your type check refuses unless `tsconfig.json` allows it.
 - Rename the client, the service and the `nextjs` words in the messages and in `lib/startup-error.ts` together, and set the namespace and secret name there.
 - A server component or route handler reads the value from `store.secret` in `lib/secret-store.ts`. The client needs Node.js, so keep the routes that use it on the Node.js runtime, which is the default.
 - `GAIA_ADDRESS` must use a name that the daemon's server certificate carries. In the Compose stack that name is `daemon`.
