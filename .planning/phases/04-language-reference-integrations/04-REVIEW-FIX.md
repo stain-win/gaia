@@ -153,3 +153,9 @@ The guide runs rebuilt `gaia-hero:local`, which was left in place. The 16 `gaia-
 _Fixed: 2026-12-28T16:06:41Z_
 _Fixer: Claude (gsd-code-fixer)_
 _Iteration: 1_
+
+## Addendum: WR-03 in the Rust service (`a16fd7d`)
+
+The rare "cannot reach the Gaia daemon" for a foreign key was not rare against a live daemon: 4 of 20 starts read as
+`broken pipe`. That text now has its own message, which points to the bundle first and links `cert.valid`. After the
+change, 30 of 30 starts on macOS named the bundle; the verifier repeated this on macOS and in the Linux image.
