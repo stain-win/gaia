@@ -227,7 +227,7 @@ Plans:
   4. Each of the four integrations shows at least two failure states — daemon locked, certificate missing or mis-permissioned — with the exact remediation, and an agent facing that task shape finds the matching skill
   5. Changing the daemon or a `.proto` file causes CI to rebuild and re-verify every reference integration, and a breaking change fails the build rather than shipping a stale example
 
-**Plans:** 10/13 plans executed in 7 waves
+**Plans:** 12/13 plans executed in 7 waves
 
 Plans:
 **Wave 1**
@@ -251,8 +251,8 @@ Plans:
 - [x] 04-09-PLAN.md — Next.js guide with executed failure states, and the npm swap
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 04-11-PLAN.md — Browser leak scan with a deliberate leak as control; tracked playground removed
-- [ ] 04-12-PLAN.md — Rust/Actix and Next.js skills; the base skill's trigger fitted to the family; two stale lines of `.claude/CLAUDE.md` (D-30)
+- [x] 04-11-PLAN.md — Browser leak scan with a deliberate leak as control; tracked playground removed
+- [x] 04-12-PLAN.md — Rust/Actix and Next.js skills; the base skill's trigger fitted to the family; two stale lines of `.claude/CLAUDE.md` (D-30)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 04-13-PLAN.md — One install command for all skills, release pin for example downloads, links and todos
@@ -360,7 +360,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 1. Unattended Onboarding Path | 8/8 | Complete    | 2026-12-15 |
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
-| 4. Language Reference Integrations | 10/13 | In Progress | - |
+| 4. Language Reference Integrations | 12/13 | In Progress | - |
 | 5. Canonical Source of Truth | 0/TBD | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
