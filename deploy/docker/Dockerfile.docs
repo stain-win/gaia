@@ -19,6 +19,8 @@ COPY apps/docs/ ./
 # line per skill of apps/docs/scripts/lib/skills.mjs, and no other.
 COPY .claude/skills/consuming-gaia-secrets/SKILL.md /src/.claude/skills/consuming-gaia-secrets/SKILL.md
 COPY .claude/skills/consuming-gaia-secrets-go/SKILL.md /src/.claude/skills/consuming-gaia-secrets-go/SKILL.md
+COPY .claude/skills/consuming-gaia-secrets-rust-actix/SKILL.md /src/.claude/skills/consuming-gaia-secrets-rust-actix/SKILL.md
+COPY .claude/skills/consuming-gaia-secrets-nextjs/SKILL.md /src/.claude/skills/consuming-gaia-secrets-nextjs/SKILL.md
 
 # DOCS_HOST drives the canonical URLs, the llms.txt links and every other
 # occurrence of the default host in the pages, their .md copies and the skill

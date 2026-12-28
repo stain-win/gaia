@@ -11,3 +11,5 @@ A Claude Code skill is a markdown file with a short header that tells an agent w
 
 - [consuming-gaia-secrets](/skills/consuming-gaia-secrets): wires one service into a Gaia deployment that is already running. It registers a client, places its certificate bundle, adds a secret and connects the service with an official client library.
 - [consuming-gaia-secrets-go](/skills/consuming-gaia-secrets-go): builds a Go service from the reference example, starts it, checks that it read its secret and names the fix when it did not.
+- [consuming-gaia-secrets-rust-actix](/skills/consuming-gaia-secrets-rust-actix): builds a Rust and Actix service from the reference example, starts it, checks that it read its secret and names the fix when it did not.
+- [consuming-gaia-secrets-nextjs](/skills/consuming-gaia-secrets-nextjs): builds a Next.js app from the reference example, keeps the secret on the server, checks that the app read it and names the fix when it did not.

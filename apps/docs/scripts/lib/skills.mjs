@@ -28,6 +28,18 @@ export const SKILLS = [
     title: 'consuming-gaia-secrets-go',
     description: 'Agent skill for a Go service, after consuming-gaia-secrets: install into .claude/skills/consuming-gaia-secrets-go/SKILL.md',
     example: 'examples/go-service'
+  },
+  {
+    name: 'consuming-gaia-secrets-rust-actix',
+    title: 'consuming-gaia-secrets-rust-actix',
+    description: 'Agent skill for a Rust and Actix service, after consuming-gaia-secrets: install into .claude/skills/consuming-gaia-secrets-rust-actix/SKILL.md',
+    example: 'examples/rust-actix'
+  },
+  {
+    name: 'consuming-gaia-secrets-nextjs',
+    title: 'consuming-gaia-secrets-nextjs',
+    description: 'Agent skill for a Next.js app, after consuming-gaia-secrets: install into .claude/skills/consuming-gaia-secrets-nextjs/SKILL.md',
+    example: 'examples/nextjs'
   }
 ]
 
