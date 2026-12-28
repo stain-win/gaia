@@ -9,6 +9,9 @@
 source: content/integrations/nextjs.md
 env: dir
 after: [deployment-docker-compose]
+# The project this page builds with a Gaia client. The page runs twice in CI:
+# as committed, and with `--local-libs`, which swaps this client for libs/js.
+client: { lang: js, dir: ~/gaia-compose/nextjs }
 teardown: ""
 # The Compose guide's own limit (900) plus the app's image build, which took 20
 # seconds uncached on an Apple Silicon host, and a margin for a CI runner.

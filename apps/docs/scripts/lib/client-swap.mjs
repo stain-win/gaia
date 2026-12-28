@@ -12,7 +12,8 @@
 // Every tool is called with an argument array through `run(command, args,
 // { cwd, env })`, which the runner replaces with one that obeys its deadline.
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { repoFiles } from './example-files.mjs'
 
@@ -25,6 +26,20 @@ const RUST_CRATE = 'gaia-client'
 // Relative to the client project, so `COPY . .` in its Dockerfile takes it along.
 const RUST_LOCAL = '.libs/gaia-client'
 const RUST_MANIFEST = 'examples/rust-actix/Cargo.toml'
+
+const NPM_CLIENT = '@stain-win/gaia-client'
+// Relative to the client project, so `COPY . .` in its Dockerfile takes it along.
+const JS_LOCAL = '.libs'
+const JS_MANIFEST = 'examples/nextjs/package.json'
+// The version the copy of libs/js is packed as: 0.0.0-local.g<short commit>. The
+// `g` keeps a commit of digits only from being read, and rewritten, as a number.
+const JS_STAMP = '0.0.0-local.'
+// Run in the build stage: the installed version and the lock file's source for it.
+const JS_REPORT = [
+  "const lock = require('./package-lock.json')",
+  `JSON.stringify({ installed: require('./node_modules/${NPM_CLIENT}/package.json').version,`,
+  `  resolved: lock.packages['node_modules/${NPM_CLIENT}']?.resolved })`
+].join('\n')
 
 /** Run a command to completion: `{ code, output }`, standard output and error together. */
 function runTool(command, args, { cwd, env = process.env }) {
@@ -125,13 +140,38 @@ export function withPackageVersion(manifest, version) {
 }
 
 /**
- * @param {string} report what the proof command printed in the build stage
+ * What the build stage says about the client: the version of the installed
+ * package and where the lock file took it from. The published client is an x.y.z
+ * from the npm registry; this repository's is a stamped version from a tarball in
+ * .libs. Anything else, such as the unstamped version of libs/js, throws.
+ *
+ * @param {string} report what JS_REPORT printed, warnings included
  * @returns {{source: 'published' | 'local', version: string, evidence: string}}
  */
-export function jsClientSource(report) {}
+export function jsClientSource(report) {
+  const found = report.split('\n').filter((line) => line.startsWith('{'))
+  if (found.length !== 1) throw new Error(`client proof: expected one report of the installed client, found ${found.length}`)
+  const { installed, resolved } = JSON.parse(found[0])
+  const evidence = `${NPM_CLIENT} ${installed} from ${resolved}`
+  const release = /^\d+\.\d+\.\d+$/.test(installed)
+  if (release && resolved?.startsWith(`https://registry.npmjs.org/${NPM_CLIENT}/-/`)) {
+    return { source: 'published', version: installed, evidence }
+  }
+  if (installed?.startsWith(JS_STAMP) && resolved?.startsWith(`file:${JS_LOCAL}/`)) {
+    return { source: 'local', version: installed, evidence }
+  }
+  throw new Error(`client proof: neither the published client nor a stamped copy of libs/js: ${evidence}`)
+}
 
 /** The exact version a package.json requires of the client. */
-export function npmPin(manifest, file) {}
+export function npmPin(manifest, file) {
+  const required = JSON.parse(manifest).dependencies?.[NPM_CLIENT]
+  if (required === undefined) throw new Error(`${file} does not require ${NPM_CLIENT}`)
+  if (!/^\d+\.\d+\.\d+$/.test(required)) {
+    throw new Error(`${file} requires ${NPM_CLIENT} ${JSON.stringify(required)}, not an exact x.y.z`)
+  }
+  return required
+}
 
 /**
  * Why a proof is not the one the run needs, or null.
@@ -236,7 +276,48 @@ const rust = {
   }
 }
 
-export const RECIPES = { go, rust }
+const js = {
+  files: ['package.json', 'package-lock.json', 'Dockerfile'],
+
+  async pin(repoRoot) {
+    return npmPin(await readFile(path.join(repoRoot, JS_MANIFEST), 'utf8'), JS_MANIFEST)
+  },
+
+  /**
+   * Pack a stamped copy of libs/js into the project and point the manifest and
+   * the lock file at it. Nothing is installed here: the image's own `npm ci`
+   * does that. The copy is built outside the project, so `COPY . .` takes the
+   * tarball alone.
+   */
+  async swap(dir, repoRoot, { run = runTool } = {}) {
+    const env = process.env
+    const commit = (await must(run, 'git', ['rev-parse', '--short', 'HEAD'], { cwd: repoRoot, env })).trim()
+    const version = `${JS_STAMP}g${commit}`
+    const tarball = `${JS_LOCAL}/stain-win-gaia-client-${version}.tgz`
+    const npm = (cwd, ...args) => must(run, 'npm', args, { cwd, env })
+    const quiet = ['--no-fund', '--no-audit']
+    const work = await mkdtemp(path.join(os.tmpdir(), 'gaia-swap-js-'))
+    try {
+      await copyLibrary('js', repoRoot, work)
+      await npm(work, 'ci', '--ignore-scripts', ...quiet)
+      await npm(work, 'version', version, '--no-git-tag-version')
+      await npm(work, 'run', 'build')
+      await mkdir(path.join(dir, JS_LOCAL), { recursive: true })
+      await npm(work, 'pack', '--ignore-scripts', '--pack-destination', path.join(dir, JS_LOCAL))
+    } finally {
+      await rm(work, { recursive: true, force: true })
+    }
+    await npm(dir, 'install', `./${tarball}`, '--package-lock-only', '--ignore-scripts', '--save-exact', ...quiet)
+    return `${NPM_CLIENT} => ${tarball} (libs/js packed as version ${version})`
+  },
+
+  /** Read the installed version and the lock file's source in the build stage. */
+  async proof(dir, tag, { run = runTool } = {}) {
+    return jsClientSource(await inBuildStage(dir, tag, ['node', '-p', JS_REPORT], run))
+  }
+}
+
+export const RECIPES = { go, rust, js }
 
 /** Whether every file the recipe needs is in `dir`. A page may write them one by one. */
 export async function isComplete(dir, recipe) {
