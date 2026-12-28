@@ -178,6 +178,11 @@ commands (`curl`, `docker`), or `none` alone. The runner fails a block whose
 named path or command is missing. Line 3 may be `# step: download key=path`.
 A block that breaks these rules is reported as `file:line`.
 
+In the integration guides and the skills, a block of several commands also runs
+them between `(set -eu; cd <dir>` and `)`, so that pasted into a shell it stops at
+the first failure; any `export` stays above. Set `trap 'rm -f <file>' EXIT` before
+writing a `*-secrets.json` file.
+
 **Download markers.** The block holding a `# step: download` line is not run as
 written. The runner places a build from the commit under test at the named path:
 
