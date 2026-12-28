@@ -391,10 +391,12 @@ test('D-20: the index page installs every listed skill with one command, in the 
   const index = await readFile(path.join(appDir, 'content', 'skills', 'index.md'), 'utf8')
   const commands = [...index.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
   assert.equal(commands.length, 1, 'one install command')
-  assert.equal(
-    commands[0],
-    ['curl -fsSL --fail-early --create-dirs', ...list.SKILLS.map((skill) => `  -o ${list.sourceOf(skill)} ${host}${list.rawUrlOf(skill)}`)].join(' \\\n')
-  )
+  const wanted = ['curl -fsSL --fail-early --create-dirs', ...list.SKILLS.map((skill) => `  -o ${list.sourceOf(skill)} ${host}${list.rawUrlOf(skill)}`)].join(' \\\n')
+  assert.equal(commands[0], wanted)
+  // scripts/verify-site.mjs never runs the served block: it compares it with this
+  // text and runs curl with these arguments, which must be the same command.
+  assert.equal(list.installAllCommandOf(list.SKILLS, host), wanted)
+  assert.deepEqual(['curl', ...list.installAllArgsOf(list.SKILLS, host)], wanted.split(/\s+/).filter((word) => word !== '\\'))
 })
 
 test('D-23: the skills URLs are published and /skills is no longer reserved', async () => {
