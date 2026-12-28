@@ -438,43 +438,43 @@ Applicable state considerations: 55 (27 covered, 14 backstop, 14 dismissed with 
 | zero-one-many | E2 search result panel | ✅ covered | The group title is Matching error for one match and Matching errors for two or three; no more than three are listed. |
 | long-text | E2 search result panel | 🧪 backstop | `{ statement: "A long error message in a result title wraps inside the panel at phone width and is never truncated.", verification: backstop }` |
 | empty | E3 error table | ✅ covered | The error table is never published empty: CI fails when a defined error has no row (D-13). |
-| loading | E3 error table | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
-| error | E3 error table | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. A failed page load is the browser's own error, and an unknown URL gets the 404 page. |
+| loading | E3 error table | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
+| error | E3 error table | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. A failed page load is the browser's own error, and an unknown URL gets the 404 page. |
 | populated | E3 error table | ✅ covered | The page shows one table with every error message, sorted by surface and then id. |
 | partial | E3 error table | ✅ covered | Every row has a message, a surface, a cause and a fix; the generator fails on a row that lacks one. |
 | overflow | E3 error table | 🧪 backstop | `{ statement: "At phone width the error table scrolls inside its own box and the page does not scroll sideways.", verification: backstop }` |
-| zero-one-many | E3 error table | dismissed | The table always holds many rows, and no text on the page depends on the count. |
+| zero-one-many | E3 error table | ⛔ dismissed | The table always holds many rows, and no text on the page depends on the count. |
 | long-text | E3 error table | 🧪 backstop | `{ statement: "The longest error message, including unbroken paths, leaves the Cause and Fix columns readable at desktop width.", verification: backstop }` |
 | overflow | E4 linked error row | 🧪 backstop | `{ statement: "The highlight marks the whole linked row, including when the table scrolls sideways, for a first, zebra and last row in light and dark.", verification: backstop }` |
 | long-text | E4 linked error row | 🧪 backstop | `{ statement: "A linked row that wraps over several lines is outlined around all of them, in Chrome, Firefox and Safari.", verification: backstop }` |
 | empty | E5 client library pages | ✅ covered | A section with nothing to show is omitted from a client page. |
-| loading | E5 client library pages | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
-| error | E5 client library pages | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. A method that only returns an error is content, and carries the documented warning. |
+| loading | E5 client library pages | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
+| error | E5 client library pages | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. A method that only returns an error is content, and carries the documented warning. |
 | populated | E5 client library pages | ✅ covered | Each client page lists every public type and method in a summary table, then one heading per symbol with its signature and one sentence. |
 | partial | E5 client library pages | ✅ covered | CI fails when a public method is missing from its client page or a page names a method that does not exist (D-03). |
 | overflow | E5 client library pages | 🧪 backstop | `{ statement: "At phone width the summary table and long signatures scroll inside their own boxes and the page does not scroll sideways.", verification: backstop }` |
-| zero-one-many | E5 client library pages | dismissed | Each library has several public methods, and no text on the page depends on the count. |
+| zero-one-many | E5 client library pages | ⛔ dismissed | Each library has several public methods, and no text on the page depends on the count. |
 | long-text | E5 client library pages | 🧪 backstop | `{ statement: "The longest symbol name fits or wraps in its heading and in the table of contents.", verification: backstop }` |
 | overflow | E6 Operations and Contributing pages | 🧪 backstop | `{ statement: "At phone width long commands on Operations and Contributing pages scroll inside their code block and the page does not scroll sideways.", verification: backstop }` |
 | long-text | E6 Operations and Contributing pages | ✅ covered | Page titles and headings are short, fixed text written in this contract; paragraphs wrap. |
-| empty | E7 skills index | dismissed | The site always ships skills, so the list is never empty. |
-| loading | E7 skills index | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
+| empty | E7 skills index | ⛔ dismissed | The site always ships skills, so the list is never empty. |
+| loading | E7 skills index | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
 | error | E7 skills index | ✅ covered | The compare command prints published=unknown for a skill it cannot download and exits non-zero. |
 | populated | E7 skills index | ✅ covered | Each list item ends with its version, and each language skill also names the lowest base-skill version it needs. |
 | partial | E7 skills index | ✅ covered | The compare command prints installed=none for a copy without a version and installed=missing for a skill that is not installed. |
 | overflow | E7 skills index | 🧪 backstop | `{ statement: "At phone width the compare command scrolls inside its code block and the page does not scroll sideways.", verification: backstop }` |
-| zero-one-many | E7 skills index | dismissed | The list always holds several skills, and the command prints one line for each. |
+| zero-one-many | E7 skills index | ⛔ dismissed | The list always holds several skills, and the command prints one line for each. |
 | long-text | E7 skills index | ✅ covered | Skill descriptions and version sentences wrap in the list item. |
 | empty | E8 skill changelog | ✅ covered | A changelog is never empty: it starts with the documented first entry. |
-| loading | E8 skill changelog | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
-| error | E8 skill changelog | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
+| loading | E8 skill changelog | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
+| error | E8 skill changelog | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
 | populated | E8 skill changelog | ✅ covered | The changelog is the last section of a skill page, newest version first, with one heading per version. |
 | partial | E8 skill changelog | ✅ covered | A major entry always has a What broke line and a What to do line. |
-| overflow | E8 skill changelog | dismissed | The changelog is ordinary page text and has no container of its own to overflow. |
+| overflow | E8 skill changelog | ⛔ dismissed | The changelog is ordinary page text and has no container of its own to overflow. |
 | zero-one-many | E8 skill changelog | ✅ covered | A changelog with one entry uses the same layout as one with many. |
 | long-text | E8 skill changelog | ✅ covered | Changelog entries are ordinary paragraphs and wrap. |
-| loading | E9 sidebar | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
-| error | E9 sidebar | dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. An unknown URL gets the 404 page. |
+| loading | E9 sidebar | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. |
+| error | E9 sidebar | ⛔ dismissed | Static HTML in the exported page: nothing is fetched after the page arrives. An unknown URL gets the 404 page. |
 | overflow | E9 sidebar | 🧪 backstop | `{ statement: "With every new section expanded, the sidebar scrolls by itself and its last entry can be reached, on desktop and in the menu drawer.", verification: backstop }` |
 | long-text | E9 sidebar | 🧪 backstop | `{ statement: "The longest new sidebar title is fully readable at the sidebar's width.", verification: backstop }` |
 | overflow | E10 reduced READMEs | ✅ covered | The only code in a client README is one short install command. |
