@@ -5,6 +5,8 @@
 !apps/docs
 !.claude/skills/consuming-gaia-secrets/SKILL.md
 !.claude/skills/consuming-gaia-secrets-go/SKILL.md
+!.claude/skills/consuming-gaia-secrets-rust-actix/SKILL.md
+!.claude/skills/consuming-gaia-secrets-nextjs/SKILL.md
 **/node_modules
 apps/docs/.next
 apps/docs/out

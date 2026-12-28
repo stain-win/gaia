@@ -20,3 +20,9 @@
   **Found by:** plan 04-11, running `integration-rust-actix` while another worktree ran skill guides.
   **What:** every guide run builds the stack's image under that one tag. A run from another checkout builds a different binary, retags it, and the next `docker compose up` of the first run recreates its daemon in the middle of the page. `integration-rust-actix` failed this way once at `content/integrations/rust-actix.md:157` and passed when run again alone (likely cause: the log shows the daemon being recreated). CI is not affected: each run has its own runner.
   **Fix idea:** let the runner give each run its own image tag.
+
+- A guide run can fail when another run on the same machine rewrites `gaia-hero:local`
+  status: open
+  **Found by:** plan 04-12, one of three published-client runs of the Rust skill spec.
+  **What:** the last block (restart the daemon, then `up -d --wait my-service`) failed with "my-service exited (1)"; its output shows Compose recreating `init` and `daemon`, and the spec passed when run again alone. The likely cause, not observed for the failing window, is that the shared image tag changed under the run, so `up` replaced the daemon while the service was still restarting. CI gives each spec its own runner.
+  **Fix idea:** give the hero image a tag per run in the guide runner, or wait for the daemon (`up -d --wait daemon`) and `restart my-service` in the skills' recovery block, as the base skill's failure table says.

@@ -301,6 +301,62 @@ test('a language skill downloads its example as the guide does, into my-service'
   }
 })
 
+// --- the triggers (D-19) ---
+
+const headerOf = async (skill) => parseYaml((await committed(skill)).split('\n---\n', 1)[0])
+const descriptionOf = async (skill) => (await headerOf(skill)).description
+const firstSentence = (text) => text.split(/(?<=\.)\s/)[0]
+
+// The word of its stack that each language skill's trigger must hold.
+const STACKS = {
+  'consuming-gaia-secrets-go': /\bGo service\b/,
+  'consuming-gaia-secrets-rust-actix': /\bRust or Actix service\b/,
+  'consuming-gaia-secrets-nextjs': /\bNext\.js app\b/
+}
+
+test('D-19: a skill header holds the two keys Claude Code reads and nothing else', async () => {
+  for (const skill of list.SKILLS) {
+    assert.deepEqual(Object.keys(await headerOf(skill)), ['name', 'description'], skill.name)
+  }
+})
+
+test('D-19: each language skill names its own stack, the base skill the shared steps', async () => {
+  const base = await descriptionOf(list.SKILLS[0])
+  for (const step of ['registering', 'policy', 'importing', 'mounting', '"permission denied"', '"no such file', 'gRPC']) {
+    assert.ok(base.includes(step), `the base description names ${step}`)
+  }
+  assert.ok(base.includes('for connect code in Go, Rust/Actix or Next.js use the matching language skill together with it'), base)
+  for (const skill of list.SKILLS.filter((s) => s.example)) {
+    const description = await descriptionOf(skill)
+    assert.match(description, STACKS[skill.name], skill.name)
+    for (const [other, stack] of Object.entries(STACKS)) {
+      if (other !== skill.name) assert.doesNotMatch(description, stack, `${skill.name} competes with ${other}`)
+    }
+  }
+})
+
+test('D-19: no two skill descriptions share a first sentence', async () => {
+  const sentences = await Promise.all(list.SKILLS.map(async (skill) => firstSentence(await descriptionOf(skill))))
+  assert.equal(new Set(sentences).size, list.SKILLS.length, sentences.join('\n'))
+})
+
+// .claude/CLAUDE.md repeats this line in a table cell, unquoted (D-30).
+test('D-30: the base description is one plain line that fits a table cell', async () => {
+  const line = (await committed(list.SKILLS[0])).match(/^description: (.*)$/m)[1]
+  assert.equal(line, await descriptionOf(list.SKILLS[0]), 'the line is the value, unquoted')
+  assert.doesNotMatch(line, /\||: /)
+})
+
+test('D-19: the base skill and every language skill link each other', async () => {
+  const host = await defaultHost()
+  const linksTo = (text, skill) => new RegExp(`${host}${list.pageUrlOf(skill)}(?![a-z0-9-])`).test(text)
+  const base = await committed(list.SKILLS[0])
+  for (const skill of list.SKILLS.filter((s) => s.example)) {
+    assert.ok(linksTo(base, skill), `the base skill links ${skill.name}`)
+    assert.ok(linksTo(await committed(skill), list.SKILLS[0]), `${skill.name} links the base skill`)
+  }
+})
+
 // --- order (AGENT-05) ---
 
 test('the sidebar and the index page follow the order of the list', async () => {
@@ -443,6 +499,9 @@ test('D-19: a locked daemon and a missing or unreadable bundle each have a row w
     assert.ok(manifest.has(page), `${page} is in urls.manifest`)
   }
   assert.match(rows.find((row) => row.startsWith('| `FAILED_PRECONDITION`')), /`docker compose restart daemon`/)
+  // The same row covers what the reference services print and what Compose says when the folder is gone.
+  const missing = rows.find((row) => row.startsWith('| `no such file or directory`'))
+  for (const words of ['`that file does not exist`', '`bind source path does not exist`']) assert.ok(missing.includes(words), missing)
 })
 
 test('D-26, D-33: the certificate rows and the doctor steps send a register command to the cert.valid page instead', async () => {
