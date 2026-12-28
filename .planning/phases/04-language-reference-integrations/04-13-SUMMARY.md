@@ -16,7 +16,6 @@ affects: [release, docs-site, phase-04-verification]
 
 actuals:
   tokens: 93078
-  basis: touched
   tasks: 3
   commits: 6
 
@@ -216,7 +215,7 @@ The six guide and skill files listed for Task 2 needed no edit (see `key-decisio
 ## Issues Encountered
 
 - **A consequence of the ref rule:** once the pages say `REF=<tag>`, a reference added later must use the same ref, and that tag does not hold it, so its download fails for a reader until the next release. Noted in the docs README under "Adding a reference".
-- Local runs used Node 26.7.0 and bash 3.2; CI uses Node 24 on Linux. The changed release script has not run with GNU awk or sed; the docs tests run it on Linux in CI.
+- Local runs used Node 26.7.0 and bash 3.2; CI uses Node 24 on Linux. The changed release script has not run with GNU awk or sed; the first CI run of the docs tests will be the first time.
 - The served-site install check has run with this Mac's `curl` only.
 - No guide spec was run: the plan asks only for the matrix to load, and no `sh` block of a guide changed. `clients-revoke` waits for CI.
 - The acceptance line about `git status` in the main checkout could not be checked: the isolated worktree refuses git commands there.
