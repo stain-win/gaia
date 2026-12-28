@@ -12,6 +12,7 @@ import { parse as parseYaml } from 'yaml'
 import * as surface from '../scripts/build-agent-surface.mjs'
 import * as urls from '../scripts/check-urls.mjs'
 import * as lib from '../scripts/lib/extract-commands.mjs'
+import * as list from '../scripts/lib/skills.mjs'
 
 const HOST = 'https://docs.example.test'
 const VERSION = 'v1.2.3'
@@ -26,7 +27,21 @@ const CONTENT = {
   'skills/consuming-gaia-secrets.md': front('consuming-gaia-secrets')
 }
 
-// A docs tree, the HTML the site would build for it, and a fixture skill file.
+const skillText = (name) => SKILL.replace('name: consuming-gaia-secrets', `name: ${name}`)
+
+async function writeSkill(root, name) {
+  const file = path.join(root, '.claude', 'skills', name, 'SKILL.md')
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, skillText(name), 'utf8')
+}
+
+// The fixture's skill folder holds these skills and no other.
+async function onlySkills(root, skills) {
+  await rm(path.join(root, '.claude'), { recursive: true, force: true })
+  for (const skill of skills) await writeSkill(root, skill.name)
+}
+
+// A docs tree, the HTML the site would build for it, and a fixture file for every listed skill.
 async function fixture(t, { manifest, reserved = '# reserved\n/mcp\n' } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'gaia-skill-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -43,46 +58,109 @@ async function fixture(t, { manifest, reserved = '# reserved\n/mcp\n' } = {}) {
     await writeFile(page, '<html></html>', 'utf8')
   }
   await writeFile(path.join(outDir, '404.html'), '<html></html>', 'utf8')
-  const skillFile = path.join(root, 'skill', 'SKILL.md')
-  await mkdir(path.dirname(skillFile), { recursive: true })
-  await writeFile(skillFile, SKILL, 'utf8')
+  for (const skill of list.SKILLS) await writeSkill(root, skill.name)
   if (manifest !== undefined) await writeFile(path.join(docsDir, 'urls.manifest'), `# header\n${manifest.join('\n')}\n`, 'utf8')
   await writeFile(path.join(docsDir, 'redirects.txt'), '', 'utf8')
   await writeFile(path.join(docsDir, 'reserved-prefixes.txt'), reserved, 'utf8')
-  return { root, docsDir, outDir, skillFile }
+  return { root, docsDir, outDir }
 }
 
 const build = (fx, extra = {}) =>
-  surface.buildAgentSurface({ docsDir: fx.docsDir, outDir: fx.outDir, skillFile: fx.skillFile, host: HOST, version: VERSION, commit: COMMIT, ...extra })
+  surface.buildAgentSurface({ docsDir: fx.docsDir, outDir: fx.outDir, skillsRoot: fx.root, host: HOST, version: VERSION, commit: COMMIT, ...extra })
 
 const PAGES = ['/', '/skills', '/skills/consuming-gaia-secrets']
 
-test('the raw skill URL is a single lowercase manifest-shaped path', () => {
-  assert.deepEqual(urls.RAW_URLS, ['/skills/consuming-gaia-secrets/skill.md'])
+const BASE = 'consuming-gaia-secrets'
+const llmsLines = async (fx) => (await readFile(path.join(fx.outDir, 'llms.txt'), 'utf8')).split('\n')
+
+test('every listed skill has one raw URL, the base skill first, each a lowercase manifest-shaped path', () => {
+  assert.equal(urls.RAW_URLS[0], `/skills/${BASE}/skill.md`)
+  assert.deepEqual(urls.RAW_URLS, list.SKILLS.map((skill) => `/skills/${skill.name}/skill.md`))
+  for (const url of urls.RAW_URLS) assert.match(url, /^\/[a-z0-9._/-]*$/)
 })
 
-test('D-21: the build writes the skill file byte-identical to its raw URL path, frontmatter first', async (t) => {
+// --- the one list (D-21, AGENT-05) ---
+
+const TWO = [
+  { name: BASE, title: BASE, description: 'Base description.' },
+  { name: `${BASE}-aa`, title: `${BASE}-aa`, description: 'Second description.', example: 'examples/aa' }
+]
+
+test('the list yields the raw URLs, source paths, page paths and llms.txt lines, in list order', async (t) => {
+  assert.deepEqual(TWO.map(list.rawUrlOf), [`/skills/${BASE}/skill.md`, `/skills/${BASE}-aa/skill.md`])
+  assert.deepEqual(TWO.map(list.sourceOf), [`.claude/skills/${BASE}/SKILL.md`, `.claude/skills/${BASE}-aa/SKILL.md`])
+  assert.deepEqual(TWO.map(list.pageUrlOf), [`/skills/${BASE}`, `/skills/${BASE}-aa`])
+  assert.deepEqual(TWO.map((skill) => list.llmsLineOf(skill, HOST)), [
+    `- [${BASE} skill](${HOST}/skills/${BASE}/skill.md): Base description.`,
+    `- [${BASE}-aa skill](${HOST}/skills/${BASE}-aa/skill.md): Second description.`
+  ])
+  // The order is the list's, not the alphabet's: reversed, the lines are reversed.
+  const fx = await fixture(t)
+  const reversed = [...TWO].reverse()
+  await onlySkills(fx.root, reversed)
+  await build(fx, { skills: reversed })
+  assert.deepEqual(
+    (await llmsLines(fx)).filter((line) => line.includes('/skill.md)')),
+    reversed.map((skill) => list.llmsLineOf(skill, HOST))
+  )
+})
+
+test('the list starts with the base skill, its llms.txt line unchanged, and names each skill once', () => {
+  assert.equal(
+    list.llmsLineOf(list.SKILLS[0] ?? { name: '' }, HOST),
+    `- [${BASE} skill](${HOST}/skills/${BASE}/skill.md): Agent skill: install into .claude/skills/${BASE}/SKILL.md`
+  )
+  assert.equal(new Set(list.SKILLS.map((skill) => skill.name)).size, list.SKILLS.length)
+})
+
+test('a duplicate name, a listed skill without a file and an unlisted skill directory each fail', async (t) => {
+  const fx = await fixture(t)
+  await onlySkills(fx.root, TWO)
+  assert.deepEqual(await list.skillProblems(fx.root, TWO), [])
+  for (const [skills, wanted] of [
+    [[...TWO, TWO[1]], new RegExp(`${BASE}-aa is listed twice`)],
+    [[...TWO, { name: `${BASE}-zz` }], new RegExp(`${BASE}-zz/SKILL\\.md does not exist.*/skills/${BASE}-zz/skill\\.md`)],
+    [[TWO[0]], new RegExp(`\\.claude/skills/${BASE}-aa is not in the list`)]
+  ]) {
+    const problems = await list.skillProblems(fx.root, skills)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    assert.match(problems[0], wanted)
+    await assert.rejects(build(fx, { skills }), wanted)
+  }
+  // Another project's skill in the same folder is none of this list's business.
+  await writeSkill(fx.root, 'something-else')
+  assert.deepEqual(await list.skillProblems(fx.root, TWO), [])
+})
+
+test('every skill directory of this repository is listed, and every listed skill has its file', async () => {
+  assert.ok(list.SKILLS.length > 0)
+  assert.deepEqual(await list.skillProblems(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')), [])
+})
+
+test('D-21: the build writes every skill file byte-identical to its raw URL path, frontmatter first', async (t) => {
   const fx = await fixture(t)
   await build(fx)
-  const written = await readFile(path.join(fx.outDir, urls.RAW_URLS[0].slice(1)))
-  assert.equal(Buffer.compare(written, Buffer.from(SKILL, 'utf8')), 0)
-  assert.equal(written.toString('utf8').split('\n')[0], '---')
+  for (const skill of list.SKILLS) {
+    const written = await readFile(path.join(fx.outDir, list.rawUrlOf(skill).slice(1)))
+    assert.equal(Buffer.compare(written, Buffer.from(skillText(skill.name), 'utf8')), 0, skill.name)
+    assert.equal(written.toString('utf8').split('\n')[0], '---')
+  }
 })
 
-test('D-21: llms.txt has exactly one line for the raw skill, under the Skills section', async (t) => {
+test('D-21: llms.txt has one line per raw skill, under the Skills section, in list order', async (t) => {
   const fx = await fixture(t)
   await build(fx)
   const index = await readFile(path.join(fx.outDir, 'llms.txt'), 'utf8')
-  const lines = index.split('\n').filter((l) => l.includes(`${HOST}${urls.RAW_URLS[0]}`))
-  assert.equal(lines.length, 1, lines.join('\n'))
-  assert.match(lines[0], /^- \[[^\]]+\]\(.+\): Agent skill: install into \.claude\/skills\/consuming-gaia-secrets\/SKILL\.md$/)
-  const section = index.split('\n## ').find((s) => s.startsWith('Skills\n'))
-  assert.ok(section?.includes(`${HOST}${urls.RAW_URLS[0]}`), 'the line sits in the Skills section')
+  const section = index.split('\n## ').find((s) => s.startsWith('Skills\n')) ?? ''
+  const wanted = list.SKILLS.map((skill) => list.llmsLineOf(skill, HOST))
+  assert.deepEqual(section.split('\n').filter((line) => line.includes('/skill.md)')), wanted)
+  assert.equal(index.split('\n').filter((line) => line.includes('/skill.md)')).length, list.SKILLS.length)
 })
 
 test('D-21: a missing skill file fails the build instead of shipping a site without it', async (t) => {
   const fx = await fixture(t)
-  await assert.rejects(build(fx, { skillFile: path.join(fx.root, 'nope', 'SKILL.md') }), /SKILL\.md|skill/i)
+  await rm(path.join(fx.root, '.claude', 'skills', BASE, 'SKILL.md'))
+  await assert.rejects(build(fx), /SKILL\.md does not exist/)
 })
 
 test('D-23: checkUrls names the raw skill URL when the manifest lacks it, and is clean with it', async (t) => {
@@ -116,18 +194,21 @@ test('the summary sentence names the new sections and still ends with the troubl
 // --- the committed skill and its page (D-21, D-22) ---
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SKILL_FILE = path.resolve(appDir, '..', '..', '.claude', 'skills', 'consuming-gaia-secrets', 'SKILL.md')
-const INSTALL_TARGET = '.claude/skills/consuming-gaia-secrets/SKILL.md'
+const repoRoot = path.resolve(appDir, '..', '..')
+const SKILL_FILE = path.join(repoRoot, '.claude', 'skills', BASE, 'SKILL.md')
+const committed = (skill) => readFile(path.join(repoRoot, list.sourceOf(skill)), 'utf8')
 
 const defaultHost = async () => JSON.parse(await readFile(path.join(appDir, 'generated', 'site.json'), 'utf8')).defaultDocsHost
 const manifestUrls = async () => new Set(urls.parseManifest(await readFile(path.join(appDir, 'urls.manifest'), 'utf8')).urls.map((u) => u.url))
 
-test('D-22: the committed skill has the frontmatter Claude Code reads', async () => {
-  const text = await readFile(SKILL_FILE, 'utf8')
-  assert.equal(text.split('\n')[0], '---')
-  const header = text.split('\n---\n', 1)[0]
-  assert.match(header, /^name: consuming-gaia-secrets$/m)
-  assert.match(header, /^description: \S/m)
+test('D-22: every committed skill has the frontmatter Claude Code reads', async () => {
+  for (const skill of list.SKILLS) {
+    const text = await committed(skill)
+    assert.equal(text.split('\n')[0], '---', skill.name)
+    const header = text.split('\n---\n', 1)[0]
+    assert.ok(header.split('\n').includes(`name: ${skill.name}`), skill.name)
+    assert.match(header, /^description: \S/m, skill.name)
+  }
 })
 
 test('D-22: every absolute URL in the skill is on the default docs host and maps to a manifest URL', async () => {
@@ -144,21 +225,24 @@ test('D-22: every absolute URL in the skill is on the default docs host and maps
   }
 })
 
-test('D-21: the skills page installs the skill to exactly the path Claude Code reads, from the raw URL', async () => {
+test('D-21: each skill page installs its skill to exactly the path Claude Code reads, from the raw URL', async () => {
   const host = await defaultHost()
-  const page = await readFile(path.join(appDir, 'content', 'skills', 'consuming-gaia-secrets.md'), 'utf8')
-  const commands = [...page.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
-  assert.equal(commands.length, 1, 'one install command')
-  assert.equal(
-    commands[0],
-    `mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL ${host}${urls.RAW_URLS[0]} -o ${INSTALL_TARGET}`
-  )
-  assert.equal(commands[0].split('\n').length, 1, 'a one-line install')
+  for (const skill of list.SKILLS) {
+    const page = await readFile(path.join(appDir, 'content', 'skills', `${skill.name}.md`), 'utf8')
+    assert.ok(page.includes(`\ntitle: ${JSON.stringify(skill.title)}\n`), `${skill.name}: the page title is the list's`)
+    const commands = [...page.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+    assert.equal(commands.length, 1, `${skill.name}: one install command`)
+    assert.equal(
+      commands[0],
+      `mkdir -p .claude/skills/${skill.name} && curl -fsSL ${host}${list.rawUrlOf(skill)} -o ${list.sourceOf(skill)}`
+    )
+    assert.equal(commands[0].split('\n').length, 1, 'a one-line install')
+  }
 })
 
 test('D-23: the skills URLs are published and /skills is no longer reserved', async () => {
   const manifest = await manifestUrls()
-  for (const url of ['/skills', '/skills/consuming-gaia-secrets', ...urls.RAW_URLS]) {
+  for (const url of ['/skills', ...list.SKILLS.map(list.pageUrlOf), ...urls.RAW_URLS]) {
     assert.ok(manifest.has(url), `${url} is in urls.manifest`)
   }
   const reserved = await readFile(path.join(appDir, 'reserved-prefixes.txt'), 'utf8')

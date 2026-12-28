@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { buildAgentSurface, SUMMARY } from '../scripts/build-agent-surface.mjs'
+import { SKILLS, sourceOf } from '../scripts/lib/skills.mjs'
 
 const HOST = 'https://docs.example.test'
 const VERSION = 'v1.2.3'
@@ -40,11 +41,13 @@ async function fixture(t, files, { html = true } = {}) {
       await writeFile(page, '<html></html>', 'utf8')
     }
   }
-  // The skill file every build now ships (D-21): a fixture stands in for the committed one.
-  const skillFile = path.join(root, 'skill', 'SKILL.md')
-  await mkdir(path.dirname(skillFile), { recursive: true })
-  await writeFile(skillFile, '---\nname: consuming-gaia-secrets\n---\n', 'utf8')
-  return { docsDir, outDir, skillFile }
+  // The skill files every build ships (D-21): fixtures stand in for the committed ones.
+  for (const skill of SKILLS) {
+    const file = path.join(root, sourceOf(skill))
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, `---\nname: ${skill.name}\n---\n`, 'utf8')
+  }
+  return { docsDir, outDir, skillsRoot: root }
 }
 
 const build = (fx, extra = {}) =>

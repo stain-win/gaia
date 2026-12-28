@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { buildAgentSurface } from '../scripts/build-agent-surface.mjs'
 import { remarkDocsHost, rewriteDefaultHost } from '../scripts/lib/docs-host-rewrite.mjs'
+import { imageLinesOf, SKILLS, sourceOf } from '../scripts/lib/skills.mjs'
 
 const FROM = 'https://docs.gaia.dev'
 const TO = 'http://127.0.0.1:8080'
@@ -108,15 +109,18 @@ async function fixture(t) {
   await writeFile(path.join(docsDir, 'content', 'skills', 'install.md'), page, 'utf8')
   await mkdir(path.join(outDir, 'skills'), { recursive: true })
   await writeFile(path.join(outDir, 'skills', 'install.html'), '<html></html>', 'utf8')
-  const skillFile = path.join(root, 'skill', 'SKILL.md')
-  await mkdir(path.dirname(skillFile), { recursive: true })
   const skill = `---\nname: consuming-gaia-secrets\n---\nFollow ${FROM}/deployment/systemd, then ${FROM}/concepts.\n`
-  await writeFile(skillFile, skill, 'utf8')
-  return { docsDir, outDir, skillFile, skill }
+  for (const listed of SKILLS) {
+    const file = path.join(root, sourceOf(listed))
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, skill, 'utf8')
+  }
+  const skillFile = path.join(root, '.claude', 'skills', 'consuming-gaia-secrets', 'SKILL.md')
+  return { root, docsDir, outDir, skillFile, skill }
 }
 
 const buildFor = (fx, host) =>
-  buildAgentSurface({ docsDir: fx.docsDir, outDir: fx.outDir, skillFile: fx.skillFile, host, version: 'v1', commit: 'abc1234' })
+  buildAgentSurface({ docsDir: fx.docsDir, outDir: fx.outDir, skillsRoot: fx.root, host, version: 'v1', commit: 'abc1234' })
 
 const RAW = 'skills/consuming-gaia-secrets/skill.md'
 
@@ -145,11 +149,48 @@ test('buildAgentSurface for the default host writes the raw skill byte for byte'
   assert.ok(sibling.includes(`curl -fsSL ${FROM}/skills/consuming-gaia-secrets/skill.md`))
 })
 
-test('the docs image allow-list adds the skill file and nothing else to the build context (T-03-47)', async () => {
-  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-  const ignore = await readFile(path.join(repo, 'deploy', 'docker', 'Dockerfile.docs.dockerignore'), 'utf8')
-  const allowed = ignore.split('\n').filter((line) => line.startsWith('!'))
-  assert.deepEqual(allowed, ['!apps/docs', '!.claude/skills/consuming-gaia-secrets/SKILL.md'])
-  const dockerfile = await readFile(path.join(repo, 'deploy', 'docker', 'Dockerfile.docs'), 'utf8')
-  assert.match(dockerfile, /^COPY \.claude\/skills\/consuming-gaia-secrets\/SKILL\.md \/src\/\.claude\/skills\/consuming-gaia-secrets\/SKILL\.md$/m)
+// Why the docs image would hold something from .claude/ other than the listed
+// skills (T-04-45), or miss one of them. Empty when it would not.
+function imageProblems(dockerfile, ignore, skills) {
+  const want = imageLinesOf(skills)
+  const problems = []
+  const lines = (text) => text.split('\n').map((line) => line.trim()).filter((line) => !line.startsWith('#'))
+  const same = (got, wanted, what) => {
+    if (got.join('\n') !== wanted.join('\n')) problems.push(`${what}: ${JSON.stringify(got)}, want ${JSON.stringify(wanted)}`)
+  }
+  // What the ignore file lets into the build context.
+  same(lines(ignore).filter((line) => line.startsWith('!')), ['!apps/docs', ...want.dockerignore], 'allowed paths')
+  // What the Dockerfile reads from that context outside apps/docs, and every line naming .claude.
+  const reads = lines(dockerfile).filter(
+    (line) => /^(COPY|ADD)\s/i.test(line) && !line.includes('--from=') && !line.startsWith('COPY apps/docs/')
+  )
+  same(reads, want.dockerfile, 'copied paths')
+  same(lines(dockerfile).filter((line) => line.includes('.claude')), want.dockerfile, 'lines naming .claude')
+  return problems
+}
+
+const imageFiles = async () => {
+  const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'deploy', 'docker')
+  return {
+    dockerfile: await readFile(path.join(dir, 'Dockerfile.docs'), 'utf8'),
+    ignore: await readFile(path.join(dir, 'Dockerfile.docs.dockerignore'), 'utf8')
+  }
+}
+
+test('the docs image adds exactly the listed skill files and nothing else from .claude/ (T-03-47)', async () => {
+  const { dockerfile, ignore } = await imageFiles()
+  assert.ok(SKILLS.length > 0)
+  assert.deepEqual(imageProblems(dockerfile, ignore, SKILLS), [])
+})
+
+test('the image check rejects one more path under .claude/, a broad copy and a missing skill line', async () => {
+  const { dockerfile, ignore } = await imageFiles()
+  for (const extra of ['COPY .claude/settings.local.json /src/.claude/', 'COPY .claude/ /src/.claude/', 'ADD . /src', 'COPY . .']) {
+    assert.notDeepEqual(imageProblems(`${dockerfile}${extra}\n`, ignore, SKILLS), [], extra)
+  }
+  for (const extra of ['!.claude/settings.local.json', '!.claude', '!.claude/**', '!**']) {
+    assert.notDeepEqual(imageProblems(dockerfile, `${ignore}${extra}\n`, SKILLS), [], extra)
+  }
+  const missing = [...SKILLS, { name: 'consuming-gaia-secrets-zz' }]
+  assert.equal(imageProblems(dockerfile, ignore, missing).length, 3)
 })

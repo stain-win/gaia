@@ -15,6 +15,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runnableBlocks } from '../scripts/lib/extract-commands.mjs'
+import { SKILLS, sourceOf } from '../scripts/lib/skills.mjs'
 import { loadSpecs } from '../scripts/run-guide.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -235,7 +236,7 @@ async function surfaces() {
     out.push({ name: `${rel} (runnable blocks of spec ${name})`, text: blocks.map((b) => b.code).join('\n') })
   }
   for (const rel of [
-    '.claude/skills/consuming-gaia-secrets/SKILL.md',
+    ...SKILLS.map(sourceOf),
     'deploy/docker/compose.yaml',
     'deploy/systemd/gaia.service',
     'deploy/ansible/roles/gaia/templates/gaia.service.j2'
@@ -338,8 +339,8 @@ test('every gaia command a shipped surface names is a page of the generated CLI 
   }
   assert.ok(seen >= 40, `only ${seen} commands found: the scan is not reading the surfaces`)
   assert.deepEqual(problems, [])
-  // The four fixed surfaces each name at least one command, so none of them is skipped silently.
-  for (const name of ['SKILL.md', 'compose.yaml', 'gaia.service', 'gaia.service.j2']) {
+  // Every listed skill and the three fixed files each name at least one command, so none is skipped silently.
+  for (const name of [...SKILLS.map(sourceOf), 'compose.yaml', 'gaia.service', 'gaia.service.j2']) {
     const surface = all.find((s) => s.name.endsWith(name))
     assert.ok(surface && gaiaCommands(surface.text).length > 0, `${name} names a command`)
   }
