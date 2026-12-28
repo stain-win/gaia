@@ -125,6 +125,15 @@ export function withPackageVersion(manifest, version) {
 }
 
 /**
+ * @param {string} report what the proof command printed in the build stage
+ * @returns {{source: 'published' | 'local', version: string, evidence: string}}
+ */
+export function jsClientSource(report) {}
+
+/** The exact version a package.json requires of the client. */
+export function npmPin(manifest, file) {}
+
+/**
  * Why a proof is not the one the run needs, or null.
  *
  * @param {{source: string, version: string}} proof

@@ -351,6 +351,132 @@ test('the Rust proof asks Cargo in the build stage, offline, and removes only it
   assert.deepEqual(calls.at(-1).slice(0, 3), ['docker', 'rmi', 't'], 'the tag is removed when reading it fails')
 })
 
+// --- JavaScript ---
+
+const CLIENT_URL = 'https://registry.npmjs.org/@stain-win/gaia-client/-/gaia-client-9.8.7.tgz'
+const STAMP = '0.0.0-local.gabc1234'
+// What the proof command prints in the build stage.
+const report = (installed, resolved) => `${JSON.stringify({ installed, resolved })}\n`
+const manifestRequiring = (version) => JSON.stringify({ dependencies: { '@stain-win/gaia-client': version } })
+
+test('the npm proof tells the published client from the stamped copy of libs/js', async () => {
+  const { jsClientSource } = await swapModule()
+  assert.deepEqual(jsClientSource(report('9.8.7', CLIENT_URL)), {
+    source: 'published',
+    version: '9.8.7',
+    evidence: `@stain-win/gaia-client 9.8.7 from ${CLIENT_URL}`
+  })
+  const local = `file:.libs/stain-win-gaia-client-${STAMP}.tgz`
+  assert.deepEqual(jsClientSource(`(node) a warning\n${report(STAMP, local)}`), {
+    source: 'local',
+    version: STAMP,
+    evidence: `@stain-win/gaia-client ${STAMP} from ${local}`
+  })
+})
+
+test('the version in the libs/js manifest, or anything else, is neither published nor local', async () => {
+  const { jsClientSource } = await swapModule()
+  const bad = {
+    'an unstamped copy of libs/js': report('0.1.0', 'file:.libs/stain-win-gaia-client-0.1.0.tgz'),
+    'a stamped version from the registry': report(STAMP, CLIENT_URL),
+    'a registry version from a file': report('9.8.7', `file:.libs/x.tgz`),
+    'a tarball outside .libs': report(STAMP, 'file:../x.tgz'),
+    'another host': report('9.8.7', 'https://example.com/gaia-client-9.8.7.tgz'),
+    'a range for a version': report('^9.8.7', CLIENT_URL),
+    'no lock entry': report('9.8.7'),
+    'nothing': '',
+    'no report': 'Error: Cannot find module\n',
+    'two reports': report('9.8.7', CLIENT_URL).repeat(2)
+  }
+  for (const [name, output] of Object.entries(bad)) {
+    assert.throws(() => jsClientSource(output), /client proof/, name)
+  }
+})
+
+test('the npm pin is an exact x.y.z; a range, a tag, a URL or a gap is an error', async () => {
+  const { npmPin, RECIPES } = await swapModule()
+  assert.equal(npmPin(manifestRequiring('1.2.3'), 'package.json'), '1.2.3')
+  const loose = ['^1.2.3', '~1.2.3', '>=1.2.3', '1.2', '1.2.x', '*', '', 'latest', '=1.2.3', '1.2.3 || 1.2.4', '1.2.3-rc.1']
+  const elsewhere = ['git+https://github.com/stain-win/gaia.git', 'github:stain-win/gaia', CLIENT_URL, 'file:../../libs/js', 'npm:other@1.2.3']
+  for (const bad of [...loose, ...elsewhere]) {
+    assert.throws(() => npmPin(manifestRequiring(bad), 'package.json'), /package\.json requires/, bad)
+  }
+  assert.throws(() => npmPin('{}', 'package.json'), /does not require @stain-win\/gaia-client/)
+  assert.match(await RECIPES.js.pin(REPO_ROOT), /^\d+\.\d+\.\d+$/)
+})
+
+test('the JS swap packs a stamped copy of libs/js elsewhere and locks the tarball into the project', async () => {
+  const { RECIPES } = await swapModule()
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gaia-swap-'))
+  const calls = []
+  let work
+  let copied
+  const run = async (command, args, options) => {
+    calls.push([command, ...args, options.cwd])
+    if (command === 'git') return { code: 0, output: 'abc1234\n' }
+    if (args[0] === 'ci') {
+      work = options.cwd
+      copied = await readFile(path.join(work, 'src', 'client.ts'), 'utf8')
+    }
+    return { code: 0, output: '' }
+  }
+  const tarball = `.libs/stain-win-gaia-client-${STAMP}.tgz`
+  const flags = ['--no-fund', '--no-audit']
+  try {
+    const what = await RECIPES.js.swap(dir, REPO_ROOT, { run })
+    assert.match(what, new RegExp(`${STAMP.replaceAll('.', '\\.')}`))
+    assert.deepEqual(calls, [
+      ['git', 'rev-parse', '--short', 'HEAD', REPO_ROOT],
+      ['npm', 'ci', '--ignore-scripts', ...flags, work],
+      ['npm', 'version', STAMP, '--no-git-tag-version', work],
+      ['npm', 'run', 'build', work],
+      ['npm', 'pack', '--ignore-scripts', '--pack-destination', path.join(dir, '.libs'), work],
+      ['npm', 'install', `./${tarball}`, '--package-lock-only', '--ignore-scripts', '--save-exact', ...flags, dir]
+    ])
+    assert.equal(copied, await readFile(path.join(REPO_ROOT, 'libs', 'js', 'src', 'client.ts'), 'utf8'))
+    // Built away from the repository and from the project: `COPY . .` must take
+    // the tarball alone.
+    for (const root of [REPO_ROOT, dir]) assert.ok(path.relative(root, work).startsWith('..'), `${work} is inside ${root}`)
+    assert.ok(!existsSync(work), 'the copy of libs/js is removed')
+
+    const failing = async (command, args, options) => {
+      if (command === 'git') return { code: 0, output: 'abc1234\n' }
+      if (args[0] === 'run') work = options.cwd
+      return args[0] === 'run' ? { code: 2, output: 'error TS2304\n' } : { code: 0, output: '' }
+    }
+    await assert.rejects(RECIPES.js.swap(dir, REPO_ROOT, { run: failing }), /npm run build exited 2.*TS2304/)
+    assert.ok(!existsSync(work), 'the copy is removed when the build fails')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('the JS proof reads the build stage, offline, and removes only its own tag', async () => {
+  const { RECIPES } = await swapModule()
+  const calls = []
+  const run = async (command, args, options) => {
+    calls.push([command, ...args.slice(0, args[0] === 'run' ? 6 : undefined), options.cwd])
+    return { code: 0, output: args[0] === 'run' ? report('9.8.7', CLIENT_URL) : '' }
+  }
+  const read = await RECIPES.js.proof('/p', 'gaia-guide-proof-x-1', { run })
+  assert.equal(read.source, 'published')
+  assert.deepEqual(calls, [
+    ['docker', 'build', '--load', '--target', 'build', '-t', 'gaia-guide-proof-x-1', '.', '/p'],
+    ['docker', 'run', '--rm', '--network', 'none', 'gaia-guide-proof-x-1', 'node', '/p'],
+    ['docker', 'rmi', 'gaia-guide-proof-x-1', '/p']
+  ])
+})
+
+test('a JS project is complete with manifest, lock and Dockerfile', async () => {
+  const { RECIPES } = await swapModule()
+  assert.deepEqual(RECIPES.js.files, ['package.json', 'package-lock.json', 'Dockerfile'])
+})
+
+test('the Next.js reference declares its client project', async () => {
+  const found = (await runner.loadSpecs()).find(({ name }) => name === 'integration-nextjs')
+  assert.deepEqual(found?.spec.client, { lang: 'js', dir: '~/gaia-compose/nextjs' })
+})
+
 // --- the runner ---
 
 const block = (...commands) => ['```sh', 'cd ~', '# Requires: none', ...commands, '```', ''].join('\n')
