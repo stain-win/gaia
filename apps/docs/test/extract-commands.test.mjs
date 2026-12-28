@@ -4,7 +4,7 @@
 // adjacency edge spawns the real runner on a fixture page.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -16,6 +16,7 @@ import * as runner from '../scripts/run-guide.mjs'
 const { parseDownload, parseRequires, runnableBlocks, validateBlock, validateSpec } = lib
 
 const RUN_GUIDE = fileURLToPath(new URL('../scripts/run-guide.mjs', import.meta.url))
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url))
 
 const fence = (lang, body) => '```' + lang + '\n' + body + '\n```\n'
 const block = (...lines) => fence('sh', ['cd ~', '# Requires: none', ...lines].join('\n'))
@@ -125,6 +126,75 @@ test('parseDownload accepts the gaia-linux key and still rejects other unknown k
     'gaia-linux': './gaia-linux'
   })
   assert.throws(() => parseDownload('# step: download gaia-darwin=./x'), /gaia-darwin/)
+})
+
+// the test-only download key of the browser leak scan (D-16)
+
+const LEAK_STEP = 'cd ~\n# Requires: none\n# step: download nextjs-leak=./nextjs-leak\nexit 1'
+
+test('parseDownload accepts the nextjs-leak key', () => {
+  assert.deepEqual(parseDownload('# step: download nextjs-leak=./nextjs-leak'), { 'nextjs-leak': './nextjs-leak' })
+  assert.deepEqual(lib.TEST_ONLY_KEYS, ['nextjs-leak'])
+})
+
+test('a published page or a skill cannot ask for the leaking files', () => {
+  const published = [
+    'content/integrations/nextjs.md',
+    'content/skills/consuming-gaia-secrets.md',
+    '../../.claude/skills/consuming-gaia-secrets/SKILL.md',
+    '../../.claude/skills/consuming-gaia-secrets-nextjs/references/notes.md',
+    '../../somewhere/SKILL.md'
+  ]
+  for (const file of published) {
+    const errors = validateBlock({ file, line: 5, code: LEAK_STEP })
+    assert.ok(errors.some((e) => e.startsWith(`${file}:5:`) && /nextjs-leak download key is for tests/.test(e)), file)
+  }
+  assert.deepEqual(validateBlock({ file: 'test/guides/nextjs-leak-scan.md', line: 5, code: LEAK_STEP }), [])
+})
+
+test('a skill page with the test-only key fails before any block runs; another page gets the files', async () => {
+  const page =
+    block('echo "ran the first block"') +
+    '\n' +
+    block('# step: download nextjs-leak=./leak', 'exit 1') +
+    '\n' +
+    block('test -f leak/scan-browser-leak.mjs', 'test -f leak/app/page.tsx', 'test -f leak/app/leak-client.tsx', 'echo placed') +
+    fence('text', 'placed')
+  const dir = await fixtureGuide('gaia-leakkey-', page)
+  try {
+    const lines = []
+    const options = { guidesDir: dir, log: (l) => lines.push(l) }
+    assert.deepEqual(await runner.runGuide('fixture', options), { ok: true, reason: '' })
+    // The same page as a skill: refused while the pages are read.
+    const skill = path.join(dir, 'SKILL.md')
+    await writeFile(skill, page)
+    await writeFile(path.join(dir, 'refused.yaml'), `source: ${skill}\nenv: dir\nafter: []\nteardown: ""\ntimeout_seconds: 60\n`)
+    lines.length = 0
+    const refused = await runner.runGuide('refused', options)
+    assert.equal(refused.ok, false)
+    assert.match(refused.reason, /nextjs-leak download key is for tests/)
+    assert.deepEqual(lines, [], 'no block ran and nothing was placed')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('the leak scan runs after the whole Next.js guide, from a page that is not published', async () => {
+  const specs = await runner.loadSpecs()
+  const leak = specs.find((s) => s.name === 'integration-nextjs-leak')
+  assert.deepEqual(leak.spec.after, ['integration-nextjs'])
+  assert.equal(leak.spec.client, undefined)
+  assert.ok(leak.spec.timeout_seconds <= 1700)
+  assert.ok(leak.sourcePath.endsWith(path.join('test', 'guides', 'nextjs-leak-scan.md')))
+  const users = []
+  for (const s of specs) {
+    const text = await readFile(s.sourcePath, 'utf8')
+    if (/# step: download .*nextjs-leak=/.test(text)) users.push(s.name)
+  }
+  assert.deepEqual(users, ['integration-nextjs-leak'])
+  // The leaking code is kept out of everything a reader is told to copy.
+  const examples = spawnSync('git', ['grep', '-l', 'leak-client', '--', 'examples'], { cwd: REPO_ROOT, encoding: 'utf8' })
+  assert.equal(examples.status, 1, examples.stdout + examples.stderr)
 })
 
 test('parseRequires splits paths from commands', () => {

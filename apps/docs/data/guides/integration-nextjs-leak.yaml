@@ -1,0 +1,19 @@
+# TEST-ONLY run spec: proves in CI that the Next.js reference does not send its
+# secret to the browser, and that the proof would notice if it did (D-16,
+# INTEG-05). The page is test/guides/nextjs-leak-scan.md and is never rendered on
+# the docs site.
+#
+# scripts/run-guide.mjs runs the Docker Compose guide and the whole Next.js guide
+# first, then this page in the same sandbox, against the app those left running:
+# a scan that must find nothing, then the same app rebuilt with a page that leaks
+# on purpose, which the scan must catch.
+#
+# The Compose guide's teardown removes the run's own Compose project, orphans
+# included, so this spec needs none of its own.
+source: test/guides/nextjs-leak-scan.md
+env: dir
+after: [integration-nextjs]
+teardown: ""
+# The whole chain's limit: the Next.js guide's (1200) plus this page's second
+# build of the app and two restarts. The CI job stops a run at 30 minutes.
+timeout_seconds: 1500

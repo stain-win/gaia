@@ -15,8 +15,10 @@
 // way with the Linux binary (`--linux-binary`, which defaults to `--binary` on a
 // Linux host), for guides that build or run Linux containers. An
 // `example/<name>=<path>` marker is replaced with this checkout's
-// examples/<name> folder (not for `env: systemd`). `--no-substitute` runs the
-// download blocks too.
+// examples/<name> folder (not for `env: systemd`). A `nextjs-leak=<path>` marker,
+// which only a page that is not published may use, becomes a folder holding the
+// browser leak scanner and the files that make the Next.js app leak on purpose
+// (not for `env: systemd`). `--no-substitute` runs the download blocks too.
 //
 // A spec with `client: { lang, dir }` builds a program with a Gaia client. With
 // `--local-libs` the runner swaps that client for this repository's libs/, as
@@ -73,6 +75,10 @@ const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const REPO_ROOT = path.resolve(APP_DIR, '..', '..')
 const GUIDES_DIR = path.join(APP_DIR, 'data', 'guides')
 const WAIVER_FILE = path.join(APP_DIR, 'data', 'client-waiver.yaml')
+// What the test-only `nextjs-leak` download places (D-16).
+const LEAK_SCANNER = path.join(APP_DIR, 'scripts', 'scan-browser-leak.mjs')
+const LEAK_FIXTURE = path.join(APP_DIR, 'test', 'fixtures', 'nextjs-leak')
+const LEAK_FILES = ['app/leak-client.tsx', 'app/page.tsx']
 const SANDBOX_PREFIX = 'gaia-guide-'
 const TAIL_LINES = 40
 const TERM_GRACE_MS = 5000
@@ -491,6 +497,9 @@ async function runChain(
     if (!linux) return { ok: false, reason: 'page needs a Linux binary; pass --linux-binary' }
     if (!(await exists(linux))) return { ok: false, reason: `--linux-binary ${linux} does not exist` }
   }
+  if (systemdEnv && downloads.some((d) => d['nextjs-leak'])) {
+    return { ok: false, reason: 'the nextjs-leak download key works only in a dir spec, not env: systemd' }
+  }
   // List every example a page asks for now, so a wrong name fails before anything runs.
   const examples = new Map()
   for (const key of downloads.flatMap((d) => Object.keys(d))) {
@@ -615,6 +624,11 @@ async function runChain(
         if (dl['gaia-linux']) items.push({ rel: dl['gaia-linux'], src: linux })
         if (dl.ansible) {
           items.push({ rel: dl.ansible, src: path.join(REPO_ROOT, 'deploy', 'ansible'), directory: true, label: 'deploy/ansible' })
+        }
+        if (dl['nextjs-leak']) {
+          const rel = dl['nextjs-leak']
+          items.push({ rel, src: LEAK_FIXTURE, files: LEAK_FILES, label: path.relative(REPO_ROOT, LEAK_FIXTURE) })
+          items.push({ rel: path.posix.join(rel, path.basename(LEAK_SCANNER)), src: LEAK_SCANNER })
         }
         for (const [key, rel] of Object.entries(dl)) {
           if (!key.startsWith('example/')) continue
