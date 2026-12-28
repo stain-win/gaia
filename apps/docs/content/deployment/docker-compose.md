@@ -488,7 +488,7 @@ To stop the stack, run `docker compose stop` in `~/gaia-compose`. To remove its 
 Earlier versions of this page registered `sample-app` straight into `state/creds` and mounted that whole folder into `app`, so the service could read the key of every client registered there. To move such a stack:
 
 1. Replace `compose.yaml` with the file in [section 5](#composeyaml).
-2. Run the block below. It moves `ca.crt`, `sample-app.crt` and `sample-app.key` into `state/creds/sample-app`.
+2. Run the block below. It moves `sample-app.crt` and `sample-app.key` into `state/creds/sample-app` and copies `ca.crt` there. The original `ca.crt` stays, because a client you registered straight into `state/creds` uses it too.
 3. Run `docker compose up -d`.
 
 The block changes nothing on a stack that already has this layout, so it is safe to run twice. There it prints the line shown under it.
@@ -503,7 +503,8 @@ elif [ -e state/creds/sample-app/sample-app.key ]; then
 else
   mkdir -p state/creds/sample-app
   chmod 700 state/creds/sample-app
-  mv state/creds/ca.crt state/creds/sample-app.crt state/creds/sample-app.key state/creds/sample-app/
+  cp state/creds/ca.crt state/creds/sample-app/
+  mv state/creds/sample-app.crt state/creds/sample-app.key state/creds/sample-app/
   echo "moved the sample-app bundle into state/creds/sample-app"
 fi
 ```
