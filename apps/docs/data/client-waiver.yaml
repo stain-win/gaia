@@ -27,10 +27,13 @@
 #     entry expires by itself: remove it in the change that moves the pin.
 #
 # One exception to "only the client differs" (D-29). While a language has an
-# entry, a prerequisite page of that language is switched to libs/ so the run can
-# get past it: today the hero's sample app, a Go program that runs before every
-# example. Only a `go` entry switches it, in both runs. The example under test
-# keeps the published client in the `published` run.
+# entry, a prerequisite page of that language is switched to libs/, in both runs,
+# so the run can get past it. Today there are two:
+#   - the hero's sample app, a Go program that runs before every example: a `go`
+#     entry switches it;
+#   - the Next.js example, which runs before the browser leak scan
+#     (integration-nextjs-leak): a `js` entry switches it in that chain.
+# The example under test keeps the published client in the `published` run.
 #
 # Which entries an intentional break needs: one for every language whose
 # published client no longer works with the new daemon or with its example, and

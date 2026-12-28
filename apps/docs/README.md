@@ -330,9 +330,14 @@ when the pinned version changes, and `npm --prefix apps/docs test` says so befor
 any guide job runs. The job log prints the reason.
 
 While an entry exists, a prerequisite page of that language is switched to
-`libs/` so the run can get past it. Today that is the sample app of the Docker
-Compose guide, a Go program that runs before every example, and only a `go` entry
-switches it. The example under test keeps the published client.
+`libs/` so the run can get past it. Today there are two:
+
+- the sample app of the Docker Compose guide, a Go program that runs before every
+  example: a `go` entry switches it;
+- the Next.js example, which runs before the browser leak scan
+  (`integration-nextjs-leak`): a `js` entry switches it in that chain.
+
+The example under test keeps the published client.
 
 Which entries a break needs: one for every language whose published client no
 longer works with the new daemon or with its example, and no others.
