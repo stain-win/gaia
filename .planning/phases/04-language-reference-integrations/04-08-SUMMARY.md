@@ -16,10 +16,10 @@ actuals:
   tokens: 63000
   basis: touched
   tasks: 2
-  commits: 3
-commits: 3
+  commits: 5
+commits: 5
 plan_head_before: 36329e782373acf8061fc42f740ac2f4941ee64c
-plan_head_after: e9650e8ddeded0e248868d7633deb050408d44af
+plan_head_after: e30e13d1c3d149ccfe83b7927b087c626d1376fd
 
 tech-stack:
   added: ["@stain-win/gaia-client 0.0.2", "next 16.5.3", "react 19.3.1", "react-dom 19.3.1", "typescript 5.9.3", "@types/node 24.19.5", "@types/react 19.3.4"]
@@ -106,6 +106,7 @@ status: complete
 
 1. **Task 1 (TDD):** `51766d1` (test, RED), `2726503` (feat, GREEN). No refactor commit.
 2. **Task 2:** `e9650e8` (feat).
+3. **After the first summary (`3316be6`):** `e30e13d` (docs). A comment in `instrumentation-node.ts` names the `globalThis` hand-off, which the plan's key-link check looks for.
 
 ## TDD RED evidence (Task 1)
 
@@ -121,6 +122,8 @@ status: complete
 - `npm audit`: 0 vulnerabilities. All 105 `resolved` URLs in the lock are on `registry.npmjs.org`. The lock holds the `linux-x64` and `linux-arm64` SWC packages.
 - One transitive package, `protobufjs`, has an install script. It did not run (`--ignore-scripts`), and the app works without it.
 - Image: user `node`, health check present, no `GAIA_*` variable. Nothing listened on port 50051 during the builds.
+- After `e30e13d`: both verify commands passed again, and `verify key-links` and `verify artifacts` pass for the plan.
+- `checkBundle` accepts a bundle issued by `gaia certs create-ca` and `create-client` (`EC PRIVATE KEY`).
 - `libs/` and `apps/docs` are unchanged. The docs tests were not run: they skip this folder until it has `compose.gaia.yaml`.
 
 ### D-15 trial (scratch copy)
