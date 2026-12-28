@@ -14,13 +14,15 @@ provides:
   - "the tracked playground/ folder is removed"
 affects: [04-12, 04-13, ci, docs-site]
 
+commits: 4
+plan_head_before: be61e9126f2d0a6a26d68860e57dbec8ef55862c
+plan_head_after: fee9b9862f6b845115b732e856d5831eb2d77631
+
 actuals:
-  tokens: 113694
+  tokens: 156146
   basis: touched
   tasks: 3
   commits: 4
-plan_head_before: be61e9126f2d0a6a26d68860e57dbec8ef55862c
-plan_head_after: fee9b9862f6b845115b732e856d5831eb2d77631
 
 tech-stack:
   added: []
@@ -148,6 +150,7 @@ status: complete
 | `integration-nextjs`, `integration-go`, `skill-go` | `PASS` |
 | `integration-rust-actix` | failed once, `PASS` alone (see Issues) |
 | `verify artifacts`, `verify key-links` | 3 of 3, 2 of 2 |
+| Scanner tests on Node 24.24.0, Linux (`node:24-alpine`) | 31 pass |
 
 The `--local-libs` runs were not repeated here: nothing in the client swap changed.
 
