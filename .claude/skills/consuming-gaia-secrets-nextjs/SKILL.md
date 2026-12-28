@@ -23,7 +23,9 @@ taken from it, to a client component. Its props are sent to the browser.
 
 This block copies the Next.js reference app into `./my-service`. It refuses to
 replace a folder that is there: if `my-service` already holds your own code, do
-not run it, and put the listings under [Connect](#connect) into your code.
+not run it, and put the listings under [Connect](#connect) into your code. They
+are excerpts; the whole files are in `examples/nextjs` of the repository, which
+the guide at https://docs.gaia.dev/integrations/nextjs downloads.
 The copy's `compose.gaia.yaml` belongs to the Next.js guide's own client, so do
 not name it here.
 

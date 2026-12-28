@@ -20,7 +20,9 @@ Run every command yourself. None of them needs a person or a passphrase.
 
 This block copies the Rust reference service into `./my-service`. It refuses to
 replace a folder that is there: if `my-service` already holds your own code, do
-not run it, and put the listings under [Connect](#connect) into your code.
+not run it, and put the listings under [Connect](#connect) into your code. They
+are excerpts; the whole files are in `examples/rust-actix` of the repository,
+which the guide at https://docs.gaia.dev/integrations/rust-actix downloads.
 The copy's `compose.gaia.yaml` belongs to the Rust guide's own client, so do not
 name it here.
 
