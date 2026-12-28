@@ -16,13 +16,13 @@ provides:
 affects: [04-08, 04-09, 04-13]
 
 actuals:
-  tokens: 66000
+  tokens: 71000
   basis: touched
   tasks: 3
-  commits: 3
-commits: 3
+  commits: 5
+commits: 5
 plan_head_before: f413e99255b380c65518e6da6fb4de12a63b5563
-plan_head_after: 8be16d1e93555d292f1b85415114545784653232
+plan_head_after: 9c2f257a39f173bc27012ffd3c0ba6bdd0ce3953
 
 tech-stack:
   added: ["gaia-client =0.0.2 (crates.io)", "actix-web 4 (locked 4.25.0)", "rust:1.97-alpine"]
@@ -115,7 +115,7 @@ coverage:
     human_judgment: true
     rationale: "Run on Docker Desktop arm64 only; the first CI Guide integration-rust-actix jobs settle it, including the cold-run time"
 
-duration: about 25min
+duration: 31min
 completed: 2026-12-28
 status: complete
 ---
@@ -135,8 +135,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 25 min
-- **Completed:** 2026-12-28T13:15Z
+- **Duration:** 31min
+- **Started:** 2026-12-28T12:52:38Z
+- **Completed:** 2026-12-28T13:23:42Z
 - **Tasks:** 3 of 3 (Task 1 answered before execution)
 - **Files changed:** 16, plus this summary and deferred-items.md
 
@@ -150,6 +151,7 @@ status: complete
 
 1. **Task 2 (TDD):** `dfb7bf8` (test, RED), `ae15af1` (feat, GREEN). No separate refactor commit.
 2. **Task 3:** `8be16d1` (feat).
+3. **After the first summary (`7fae75b`):** `9c2f257` (refactor). `fetch_secret` moved into `main.rs`, because the plan requires `GaiaClientConfig::new` there and the Go example keeps its fetch in `main.go`.
 
 ## TDD RED evidence (Task 2)
 
@@ -167,6 +169,8 @@ status: complete
 - `integration-rust-actix` PASS with both clients. Proof lines: `gaia-client v0.0.2` and `gaia-client v0.0.2 (/src/.libs/gaia-client)`.
 - **Ignored patch, real failing case:** with the version rewrite removed from the recipe, the `--local-libs` run ended `FAIL ... the run against libs/ was built with the published client 0.0.2`. The file was restored.
 - `integration-go` PASS with both clients.
+- After `9c2f257`: the Task 2 verify command, `fmt --check`, `clippy`, the 502 docs tests and both `integration-rust-actix` runs passed again.
+- `run-guide.mjs --matrix --json` lists `integration-rust-actix` twice (`published` and `local`), both with `lang: rust`, the field the CI toolchain step is keyed on. The CI workflow itself has not run.
 
 ## Assumptions
 
