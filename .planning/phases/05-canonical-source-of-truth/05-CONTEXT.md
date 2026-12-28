@@ -16,7 +16,7 @@ This phase makes the docs site the only place Gaia is documented:
 
 Requirements: DOCS-05, DOCS-06, DOCS-07, DOCS-08, DOCS-09, AGENT-07.
 
-The user also folded in four pending todos (see Folded Todos). Two of them, the doctor bundle check and the Rust `tonic` upgrade, are code work outside the documentation goal; the user chose them knowing that.
+The user also folded in four pending todos (see Folded Todos). The doctor bundle check, the Rust `tonic` upgrade and the client-proof image check are code work outside the documentation goal.
 
 **Not in this phase:** anything MCP, including its skill (Phases 6–8); versioned docs trees; new secret-management capabilities. Choosing and running the docs host is the user's manual step, but D-01 makes the end of this phase depend on it.
 
@@ -37,12 +37,12 @@ The user also folded in four pending todos (see Folded Todos). Two of them, the 
 
 ### Journal (DOCS-07)
 
-- **D-06:** Before deletion, `docs/` is written to **one dated archive outside the repo**, in a folder the user names, and the archive is checked to open and hold all 100 files. Its content is **never committed**. `docs/` was never tracked by git, so the claim in `.planning/research/SUMMARY.md` that "git history preserves it" is false. — **Reversibility:** one-way — after deletion that archive is the only copy.
+- **D-06:** Before deletion, `docs/` is written to **one dated archive outside the repo**, in a folder the user names, and the archive is checked to open and hold all 100 files. The archive and the folder are **never committed**. `docs/` was never tracked by git, so the claim in `.planning/research/SUMMARY.md` that "git history preserves it" is false. — **Reversibility:** one-way — after deletion that archive is the only copy.
 - **D-07:** A journal claim moves to the site only after it is **checked against the current code**.
 - **D-08:** A **committed ledger** has one line for each of the 100 files: moved (to which page), already covered, or dropped, with the reason.
 - **D-09:** **The user reviews the ledger before `docs/` is deleted.** Deletion does not go ahead without that approval. — **Reversibility:** one-way — same deletion as D-06.
 - **D-10:** Maintainer material (building from source, releasing, npm and crates.io publishing, the core-value harness, the contributor READMEs in D-04) goes to a **Contributing section on the site under `/contributing`**, listed last in the sidebar and in **its own `llms.txt` group**, so agents wiring in Gaia are not distracted by it. — **Reversibility:** one-way — published URLs under the append-only manifest.
-- **D-11:** The root **`CLAUDE.md` is trimmed to agent instructions**: repo layout, build and test commands, conventions, security rules, and the Nx and context-mode rules stay. Product documentation and the finished unsafe-mode implementation plan are removed, with a link to the site instead.
+- **D-11:** The root **`CLAUDE.md` is trimmed to agent instructions**: repo layout, build and test commands, conventions, security rules, and the Nx and context-mode rules stay. Product documentation and the finished unsafe-mode implementation plan are removed, with a link to the site instead. The **Security Boundaries table and the four-row safe/unsafe database matrix**, which sit inside that plan section, are security rules and stay: ROADMAP.md § Carried Constraints checks plans against them.
 
 ### Error table (DOCS-05)
 
@@ -65,7 +65,11 @@ The user also folded in four pending todos (see Folded Todos). Two of them, the 
 ### Folded code work
 
 - **D-21:** `gaia doctor` gains a way to be **pointed at a service's certificate folder** and run `cert.valid` and `cert.permissions` on it. The set stays at exactly five checks (Phase 1 D-24), the client libraries do not change, and the affected troubleshooting pages and skills are updated with it.
-- **D-22:** The other folded todos are done as their files describe them: the Phase 4 small follow-ups, the client-proof image check, and the Rust client `tonic` upgrade.
+- **D-22:** The `cert.valid` troubleshooting page gains a **revoked-client case**, and its lost-certificate steps say to **ask the operator first**.
+- **D-23:** An **interrupted guide run no longer leaves its sandbox behind** with keys and a passphrase file in it.
+- **D-24:** `cargo fmt --check` passes in `examples/rust-actix`.
+- **D-25:** The guide runner's **client proof reads the image the page ran**, or fails when it cannot, as the todo describes.
+- **D-26:** The Rust client moves off **`tonic` 0.11**, so `rustls-webpki` 0.102.x is no longer pulled in.
 
 ### Claude's Discretion
 
@@ -75,6 +79,7 @@ The user did not constrain these; research and planning decide them:
 - Whether the error table lives on `/troubleshooting` or on a new page below it.
 - Where the skill version is stored and how the interface is extracted for comparison (D-17, D-18).
 - Per file in D-04, whether it becomes a pointer or is removed.
+- Two files the user was not asked about: `apps/docs/README.md` (459 lines, how to work on the site) and `.claude/CLAUDE.md` (425 lines, largely generated by GSD from `.planning/`). Suggested reading: the first follows D-04 and D-10 like the other contributor READMEs; the second is generated agent configuration and stays, apart from lines this phase makes wrong.
 - Where the ledger lives (D-08) and the archive format (D-06). The archive **folder** is the user's to name.
 - Which search tool is used, as long as D-14 to D-16 hold.
 - The option name and output shape of the doctor bundle check (D-21), within the existing `--json` contract.
@@ -82,6 +87,10 @@ The user did not constrain these; research and planning decide them:
 
 ### Open questions for research
 
+- **D-13 and the existing CLI error catalog.** `apps/gaia/cmd/errors.go` already carries hints and docs links for many CLI errors (`WithHint`, `WithDocs`). The user chose a hand-written data file without being told this. Keep D-13, but find how the file and that catalog avoid becoming two copies of the same fix, given the constraint that derivable content is generated. Bring it back to the user if they cannot be reconciled.
+- **How the API pages (D-03) meet the same constraint.** The user chose pages with a CI check. Establish whether the method lists can be generated from each library, with only the prose written by hand.
+- **Automated edits to skills (D-18).** `make release-pins` rewrites `REF=` in the skills, a different docs host rewrites their links, and their listings are kept equal to `examples/`. Decide how each gets its version bump without blocking a release.
+- **Journal text already in git.** The tracked `.idea/copilotDiffState.xml` holds text from `docs/RELEASING.md` and names its path. Decide whether to untrack it; success criterion 3 says nothing in the repo links back to the journal.
 - **Pagefind with Nextra 4.6.1 static export.** Check the state of `shuding/nextra#3987`, and whether Pagefind's WebAssembly runs under the current policy in `apps/docs/Caddyfile.tmpl`.
 - **Finding a table row by a pasted message.** Pagefind indexes pages and headings. Establish whether each error needs a heading to get its own result and anchor (D-15), and how a message with variable parts matches (D-16).
 - **Who owns `content/troubleshooting`.** The Go generator owns that directory and the drift gate covers it. A hand-written table there needs a route through the generator or an exemption.
@@ -153,6 +162,9 @@ The user did not constrain these; research and planning decide them:
 - Skills link to the compiled-in docs host. If the user's host is not `docs.gaia.dev`, that default changes everywhere from the one value.
 
 ### Integration Points
+- `apps/gaia/cmd/errors.go`: existing CLI error catalog with hints and docs links (see Open questions).
+- `libs/go/client/example_test.go` compares its code with a block in `libs/go/README.md`, and `apps/docs/test/ansible-rerun.test.mjs` reads `deploy/ansible/README.md`. Both break when those files shrink, so repoint them to the site pages.
+- `scripts/set-release-pins.sh`: rewrites pins in guides, inventories and skills before a release.
 - `apps/docs/app/layout.jsx` sets `search={null}`; search is switched on there.
 - `apps/docs/package.json` `build` script: indexing has to run after the export and before the asset checks.
 - `apps/gaia/cmd/errors.go:181` links to `https://github.com/stain-win/gaia#certificate-management`, an anchor that dies with the root README. Repoint it to the site.
