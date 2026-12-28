@@ -1,4 +1,5 @@
 export default {
   index: 'Overview',
-  go: 'Go'
+  go: 'Go',
+  'rust-actix': 'Rust and Actix'
 }

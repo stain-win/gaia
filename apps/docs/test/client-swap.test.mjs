@@ -241,6 +241,116 @@ test('the Go proof builds the build stage, reads the binary in it and removes on
   assert.equal(calls.length, 1, 'nothing to remove when nothing was built')
 })
 
+// --- the Rust recipe ---
+
+// Copied from real `cargo tree --locked --offline -i gaia-client` runs in the
+// build stage of examples/rust-actix, standard output and error together.
+const CRATE_PUBLISHED = 'gaia-client v0.0.2\n└── rust-actix v0.1.0 (/src)\n'
+const CRATE_LOCAL = 'gaia-client v0.0.2 (/src/.libs/gaia-client)\n└── rust-actix v0.1.0 (/src)\n'
+// The same build with a patch whose version did not match: a warning and exit 0.
+const CRATE_IGNORED_PATCH = [
+  'warning: patch `gaia-client v0.1.0 (/src/.libs/gaia-client)` was not used in the crate graph',
+  'help: Check that the patched package version and available features are compatible',
+  '      with the dependency requirements. If the patch has a different version from',
+  '      what is locked in the Cargo.lock file, run `cargo update` to use the new',
+  '      version. This may also occur with an optional dependency that is not enabled.',
+  CRATE_PUBLISHED
+].join('\n')
+
+test('the dependency tree tells the published crate from the copy of libs/rust', async () => {
+  const { rustClientSource } = await swapModule()
+  assert.deepEqual(rustClientSource(CRATE_PUBLISHED), {
+    source: 'published',
+    version: '0.0.2',
+    evidence: 'gaia-client v0.0.2'
+  })
+  assert.deepEqual(rustClientSource(CRATE_LOCAL), {
+    source: 'local',
+    version: '0.0.2',
+    evidence: 'gaia-client v0.0.2 (/src/.libs/gaia-client)'
+  })
+  assert.throws(() => rustClientSource('error: package ID specification did not match\n'), /found 0/)
+  assert.throws(() => rustClientSource(`${CRATE_PUBLISHED}${CRATE_LOCAL}`), /found 2/)
+  assert.throws(
+    () => rustClientSource('gaia-client v0.0.2 (https://example.com/gaia.git#abc)\n'),
+    /comes from "https:\/\/example\.com/
+  )
+})
+
+test('an ignored Cargo patch reads as the published crate, so a swapped run fails', async () => {
+  const { rustClientSource, proofProblem } = await swapModule()
+  const proof = rustClientSource(CRATE_IGNORED_PATCH)
+  assert.equal(proof.source, 'published')
+  assert.match(proofProblem(proof, { local: true, pin: '0.0.2' }), /built with the published client 0\.0\.2/)
+})
+
+test('the Rust pin is the exact version the example requires; a looser one is an error', async () => {
+  const { RECIPES, cargoPin } = await swapModule()
+  assert.match(await RECIPES.rust.pin(REPO_ROOT), /^\d+\.\d+\.\d+$/)
+  assert.equal(cargoPin('gaia-client = "=1.2.3"\n', 'Cargo.toml'), '1.2.3')
+  assert.equal(cargoPin('gaia-client = { version = "=1.2.3-rc.1" }\n', 'Cargo.toml'), '1.2.3-rc.1')
+  for (const bad of ['"1.2.3"', '"^1.2.3"', '"=1.2"', '{ path = "x" }']) {
+    assert.throws(() => cargoPin(`gaia-client = ${bad}\n`, 'Cargo.toml'), /Cargo\.toml/, bad)
+  }
+  assert.throws(() => cargoPin('[dependencies]\n', 'Cargo.toml'), /does not require gaia-client/)
+})
+
+test('only the version of the [package] table is rewritten, and there must be one', async () => {
+  const { withPackageVersion } = await swapModule()
+  const manifest = '[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies.tonic]\nversion = "0.11"\n'
+  assert.equal(withPackageVersion(manifest, '0.0.2'), manifest.replace('0.1.0', '0.0.2'))
+  assert.throws(() => withPackageVersion('[package]\nversion.workspace = true\n', '0.0.2'), /found 0/)
+  assert.throws(() => withPackageVersion('[dependencies]\nversion = "1"\n', '0.0.2'), /found 0/)
+})
+
+test('the Rust swap copies libs/rust, gives it the pinned version, patches and updates the lock', async () => {
+  const { RECIPES } = await swapModule()
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gaia-swap-'))
+  const calls = []
+  const run = async (command, args, options) => {
+    calls.push([command, ...args, options.cwd])
+    return { code: 0, output: '' }
+  }
+  const project = '[package]\nname = "x"\nversion = "0.1.0"\n\n[dependencies]\ngaia-client = "=9.8.7"\n'
+  try {
+    await writeFile(path.join(dir, 'Cargo.toml'), project)
+    await RECIPES.rust.swap(dir, REPO_ROOT, { run })
+    const copy = path.join(dir, '.libs', 'gaia-client')
+    const source = await readFile(path.join(REPO_ROOT, 'libs', 'rust', 'src', 'client.rs'), 'utf8')
+    assert.equal(await readFile(path.join(copy, 'src', 'client.rs'), 'utf8'), source)
+    assert.match(await readFile(path.join(copy, 'Cargo.toml'), 'utf8'), /^\[package\]\nname = "gaia-client"\nversion = "9\.8\.7"$/m)
+    assert.equal(
+      await readFile(path.join(dir, 'Cargo.toml'), 'utf8'),
+      `${project}\n[patch.crates-io]\ngaia-client = { path = ".libs/gaia-client" }\n`
+    )
+    assert.deepEqual(calls, [['cargo', 'update', '-p', 'gaia-client', dir]])
+    await writeFile(path.join(dir, 'Cargo.toml'), project)
+    const failing = async () => ({ code: 101, output: 'error: no matching package\n' })
+    await assert.rejects(RECIPES.rust.swap(dir, REPO_ROOT, { run: failing }), /cargo update.*no matching package/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('the Rust proof asks Cargo in the build stage, offline, and removes only its own tag', async () => {
+  const { RECIPES } = await swapModule()
+  const calls = []
+  const answering = (failAt) => async (command, args, options) => {
+    calls.push([command, ...args, options.cwd])
+    return args[0] === failAt ? { code: 1, output: 'boom\n' } : { code: 0, output: args[0] === 'run' ? CRATE_LOCAL : '' }
+  }
+  const read = await RECIPES.rust.proof('/p', 'gaia-guide-proof-x-1', { run: answering(undefined) })
+  assert.equal(read.source, 'local')
+  assert.deepEqual(calls, [
+    ['docker', 'build', '--load', '--target', 'build', '-t', 'gaia-guide-proof-x-1', '.', '/p'],
+    ['docker', 'run', '--rm', '--network', 'none', 'gaia-guide-proof-x-1', 'cargo', 'tree', '--locked', '--offline', '-i', 'gaia-client', '/p'],
+    ['docker', 'rmi', 'gaia-guide-proof-x-1', '/p']
+  ])
+  calls.length = 0
+  await assert.rejects(RECIPES.rust.proof('/p', 't', { run: answering('run') }), /boom/)
+  assert.deepEqual(calls.at(-1).slice(0, 3), ['docker', 'rmi', 't'], 'the tag is removed when reading it fails')
+})
+
 // --- the runner ---
 
 const block = (...commands) => ['```sh', 'cd ~', '# Requires: none', ...commands, '```', ''].join('\n')
