@@ -276,7 +276,7 @@ Plans:
 
 Plans:
 **Wave 1**
-- [ ] 05-01-PLAN.md — Tracer: one real error from its data row through the table, the index and the policy to the highlighted row
+- [ ] 05-01-PLAN.md — User confirms the page addresses; tracer: one real error from its data row through the table, the index and the policy to the highlighted row
 - [ ] 05-02-PLAN.md — Crate confirmation; Rust client on tonic 0.14, its API snapshot and its tests in CI (D-26)
 - [ ] 05-03-PLAN.md — `gaia doctor --bundle` and the revoked-client case (D-21, D-22)
 - [ ] 05-04-PLAN.md — Guide runner: clean-up after an interrupt, client proof on the image that ran, `cargo fmt` (D-23 to D-25)
