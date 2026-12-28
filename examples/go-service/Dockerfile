@@ -10,5 +10,7 @@ FROM alpine:3.22
 COPY --from=build /out/go-service /usr/local/bin/go-service
 EXPOSE 8080
 HEALTHCHECK --interval=2s --timeout=3s --retries=15 CMD wget -qO- http://127.0.0.1:8080/health
-# compose.gaia.yaml sets `user:` to the host UID:GID and mounts the bundle.
+# Not root, also without Compose. compose.gaia.yaml sets `user:` to the host
+# UID:GID instead, which owns the bundle it mounts.
+USER 65532:65532
 CMD ["go-service"]
