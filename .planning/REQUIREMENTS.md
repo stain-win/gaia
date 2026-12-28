@@ -59,7 +59,7 @@ Hero-first: Docker Compose/systemd is built and validated before the other three
 - [x] **INTEG-03**: Go service reference integration builds and fetches a secret over mTLS
 - [x] **INTEG-04**: Rust / Actix reference integration builds and fetches a secret over mTLS
 - [ ] **INTEG-05**: Next.js / Node reference integration (hardened from the existing playground) fetches a secret server-side
-- [ ] **INTEG-06**: Each integration documents at least two common failure states (daemon locked, cert missing or mis-permissioned) and their remediation
+- [x] **INTEG-06**: Each integration documents at least two common failure states (daemon locked, cert missing or mis-permissioned) and their remediation
 - [ ] **INTEG-07**: CI re-verifies every reference integration when the daemon or proto definitions change
 
 ### MCP Server (MCP)
@@ -151,7 +151,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | INTEG-03 | Phase 4 | Complete |
 | INTEG-04 | Phase 4 | Complete |
 | INTEG-05 | Phase 4 | Pending |
-| INTEG-06 | Phase 4 | Pending |
+| INTEG-06 | Phase 4 | Complete |
 | INTEG-07 | Phase 4 | Pending |
 | MCP-01 | Phase 6 | Pending |
 | MCP-02 | Phase 7 | Pending |
