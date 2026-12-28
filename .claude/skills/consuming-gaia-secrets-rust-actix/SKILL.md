@@ -82,19 +82,19 @@ example) covers connecting and reading together. The service reads
     };
 ```
 
-The client's file errors carry no path, so `check_bundle` in `startup.rs` reads
-each bundle file before it dials and names the one that fails:
+The client's file errors carry no path, and it dials with a file that is no
+certificate, so `check_bundle` in `startup.rs` reads each bundle file before it
+dials and names the one that fails:
 
 ```rust file=examples/rust-actix/src/startup.rs
-        // One byte: a directory opens and only then fails.
-        File::open(path)
-            .and_then(|mut file| file.read(&mut [0u8; 1]))
-            .map_err(|err| bundle_error(name, path, &err))?;
+        // A directory opens and only then fails, so the file is read, not opened.
+        let content = std::fs::read(path).map_err(|err| bundle_error(name, path, &err))?;
+        check_pem(name, path, &content)?;
 ```
 
-A file that opens but is not the certificate or key it should be comes back as
-`GaiaError::TlsError`, whose text says only "transport error". An answer of the
-daemon is a boxed gRPC status. Compare its code by number, so the service needs
+A PEM block that does not load comes back as `GaiaError::TlsError`, whose text
+says only "transport error", and a key of another certificate only as the
+daemon's `DecryptError` alert. An answer of the daemon is a boxed gRPC status. Compare its code by number, so the service needs
 no `tonic` dependency whose version has to match the client's:
 
 ```rust file=examples/rust-actix/src/startup.rs
@@ -196,10 +196,10 @@ mentions: the client is registered already.
 |---------------|-----|
 | `is not set` or `that file does not exist` | the variables and the bundle come from `compose.my-service.yaml`; correct it as the base skill writes it; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `permission denied` | run the service as the user that registered the client; the key stays mode 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
-| `cannot set up TLS` | point the three variables at the files of one registration, and `GAIA_ADDRESS` at host:port; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `is not a PEM`, `cannot set up TLS` or `rejected the client certificate and key` | point the three variables at the files of one registration, and `GAIA_ADDRESS` at host:port; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `the policy of this client does not allow it` | the client needs read and list on `my-service/production/*`; https://docs.gaia.dev/troubleshooting/policy.access |
 | `no such secret` or `is empty` | add `production/database_url` for `my-service` as the base skill does |
-| `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a name its certificate carries; https://docs.gaia.dev/troubleshooting/daemon.reachable |
+| `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a name its certificate carries (after a `broken pipe`, also that the key belongs to the certificate); https://docs.gaia.dev/troubleshooting/daemon.reachable |
 
 The Rust guide causes and fixes each certificate and key failure:
 https://docs.gaia.dev/integrations/rust-actix.

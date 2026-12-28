@@ -175,6 +175,49 @@ func TestLoadSecretBundlePathThroughAFile(t *testing.T) {
 	failure(t, env, mustNotFetch(t), wantCertValid, "GAIA_CLIENT_CERT cannot be opened", env["GAIA_CLIENT_CERT"])
 }
 
+// The client's own error for these is neither a file error nor a gRPC status, so
+// without the check they read as a daemon that cannot be reached.
+func TestLoadSecretUnusableBundle(t *testing.T) {
+	junk := []byte("s3cr3t-marker-value-6f1d is not a certificate\n")
+	for _, tc := range []struct {
+		name, variable string
+		content        func(t *testing.T) []byte
+		want           []string
+	}{
+		{"junk CA", "GAIA_CA_CERT", func(*testing.T) []byte { return junk },
+			[]string{"GAIA_CA_CERT names ", "is not a PEM certificate"}},
+		{"junk certificate", "GAIA_CLIENT_CERT", func(*testing.T) []byte { return junk },
+			[]string{"GAIA_CLIENT_CERT names ", "is not a PEM certificate"}},
+		{"junk key", "GAIA_CLIENT_KEY", func(*testing.T) []byte { return junk },
+			[]string{"the client certificate and key do not load"}},
+		{"key of another certificate", "GAIA_CLIENT_KEY", func(t *testing.T) []byte {
+			data, err := os.ReadFile(bundle(t)["GAIA_CLIENT_KEY"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		}, []string{"the client certificate and key do not load", "private key does not match public key"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := bundle(t)
+			content := tc.content(t)
+			if err := os.WriteFile(env[tc.variable], content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			msg := failure(t, env, mustNotFetch(t), wantCertValid, tc.want...)
+			// Nothing of a bundle file, key material included, is ever shown.
+			for _, line := range strings.Split(string(content), "\n") {
+				if line != "" && !strings.HasPrefix(line, "-----") && strings.Contains(msg, line) {
+					t.Errorf("message holds a line of the file: %q", msg)
+				}
+			}
+			if strings.Contains(msg, marker) {
+				t.Errorf("message holds the content of the file: %q", msg)
+			}
+		})
+	}
+}
+
 func TestLoadSecretFileOrder(t *testing.T) {
 	env := bundle(t)
 	remove(t, env["GAIA_CLIENT_CERT"])

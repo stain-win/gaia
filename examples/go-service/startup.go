@@ -4,6 +4,8 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -35,8 +37,8 @@ func (e *startupError) Error() string {
 		namespace, secretID, strings.Join(strings.Fields(e.cause), " "), e.fix, e.url)
 }
 
-// checkBundle returns the client configuration once all four variables are set
-// and each bundle file opens.
+// checkBundle returns the client configuration once all four variables are set,
+// each bundle file opens and the three load as a certificate bundle.
 func checkBundle(getenv func(string) string) (client.Config, error) {
 	names := []string{"GAIA_ADDRESS", "GAIA_CA_CERT", "GAIA_CLIENT_CERT", "GAIA_CLIENT_KEY"}
 	env := map[string]string{}
@@ -56,12 +58,36 @@ func checkBundle(getenv func(string) string) (client.Config, error) {
 		}
 		f.Close()
 	}
+	if err := parseBundle(env); err != nil {
+		return client.Config{}, err
+	}
 	return client.Config{
 		Address:        env["GAIA_ADDRESS"],
 		CACertFile:     env["GAIA_CA_CERT"],
 		ClientCertFile: env["GAIA_CLIENT_CERT"],
 		ClientKeyFile:  env["GAIA_CLIENT_KEY"],
 	}, nil
+}
+
+// parseBundle loads the three files as the client will. The client reports a file
+// that is not what it should be with an error that is neither a file error nor a
+// gRPC status, which would read as a daemon that cannot be reached.
+func parseBundle(env map[string]string) error {
+	const fix = "use the three files that `gaia clients register go-service` wrote, all from the same registration"
+	for _, name := range []string{"GAIA_CA_CERT", "GAIA_CLIENT_CERT"} {
+		data, err := os.ReadFile(env[name])
+		if err != nil {
+			return bundleError(name, err)
+		}
+		if !x509.NewCertPool().AppendCertsFromPEM(data) {
+			return &startupError{cause: name + " names " + env[name] + ", and that file is not a PEM certificate", fix: fix, url: urlCertValid}
+		}
+	}
+	// The error says what is wrong with the pair and holds nothing of the key.
+	if _, err := tls.LoadX509KeyPair(env["GAIA_CLIENT_CERT"], env["GAIA_CLIENT_KEY"]); err != nil {
+		return &startupError{cause: "the client certificate and key do not load: " + err.Error(), fix: fix, url: urlCertValid}
+	}
+	return nil
 }
 
 // bundleError reports the bundle file that the variable name cannot open.

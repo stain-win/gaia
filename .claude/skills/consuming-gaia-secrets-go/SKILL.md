@@ -91,8 +91,9 @@ func loadSecret(getenv func(string) string, fetch func(client.Config) (string, e
 }
 ```
 
-Before it dials, the service checks that the four variables are set and that each
-bundle file opens, so a mount mistake is not reported as a network error:
+Before it dials, the service checks that the four variables are set, that each
+bundle file opens and that the three load as a certificate bundle, so a mount
+mistake is not reported as a network error:
 
 ```go file=examples/go-service/startup.go
 func checkBundle(getenv func(string) string) (client.Config, error) {
@@ -113,6 +114,9 @@ func checkBundle(getenv func(string) string) (client.Config, error) {
 			return client.Config{}, bundleError(name, err)
 		}
 		f.Close()
+	}
+	if err := parseBundle(env); err != nil {
+		return client.Config{}, err
 	}
 	return client.Config{
 		Address:        env["GAIA_ADDRESS"],
@@ -208,6 +212,7 @@ mentions: the client is registered already.
 |---------------|-----|
 | `is not set` or `that file does not exist` | the variables and the bundle come from `compose.my-service.yaml`; correct it as the base skill writes it; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `permission denied` | run the service as the user that registered the client; the key stays mode 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
+| `is not a PEM certificate` or `do not load` | point the three variables at the files of one registration; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `the policy of this client does not allow it` | the client needs read and list on `my-service/production/*`; https://docs.gaia.dev/troubleshooting/policy.access |
 | `no such secret` or `is empty` | add `production/database_url` for `my-service` as the base skill does |
 | `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a name its certificate carries; https://docs.gaia.dev/troubleshooting/daemon.reachable |

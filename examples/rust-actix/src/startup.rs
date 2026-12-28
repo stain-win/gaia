@@ -1,13 +1,13 @@
 //! What happens before the service listens: read the four variables, check that
-//! each bundle file can be read, then connect and fetch the secret within one
-//! time limit. Every failure is one line with its cause, fix and docs page, and
-//! none holds anything taken from the secret.
+//! each bundle file can be read and looks like what it should be, then connect
+//! and fetch the secret within one time limit. Every failure is one line with its
+//! cause, fix and docs page, and none holds anything taken from the secret or
+//! from the content of a bundle file.
 
 use std::error::Error;
 use std::fmt;
-use std::fs::File;
 use std::future::Future;
-use std::io::{self, Read};
+use std::io;
 use std::time::Duration;
 
 use actix_web::rt::time::timeout;
@@ -62,8 +62,9 @@ pub struct Bundle {
 }
 
 /// Returns the configuration once all four variables are set and each bundle
-/// file can be read. The client's own file errors carry no path, so the files
-/// are read here first.
+/// file can be read and holds the PEM block its variable says. The client's own
+/// file errors carry no path, and it dials with a file that is no certificate, so
+/// the files are read here first.
 fn check_bundle(getenv: impl Fn(&str) -> Option<String>) -> Result<Bundle, StartupError> {
     let required = |name: &str| {
         getenv(name)
@@ -85,12 +86,34 @@ fn check_bundle(getenv: impl Fn(&str) -> Option<String>) -> Result<Bundle, Start
         ("GAIA_CLIENT_CERT", &bundle.client_cert),
         ("GAIA_CLIENT_KEY", &bundle.client_key),
     ] {
-        // One byte: a directory opens and only then fails.
-        File::open(path)
-            .and_then(|mut file| file.read(&mut [0u8; 1]))
-            .map_err(|err| bundle_error(name, path, &err))?;
+        // A directory opens and only then fails, so the file is read, not opened.
+        let content = std::fs::read(path).map_err(|err| bundle_error(name, path, &err))?;
+        check_pem(name, path, &content)?;
     }
     Ok(bundle)
+}
+
+/// Refuses a file without the PEM block that the variable `name` asks for. Only
+/// the marker lines are looked at, and nothing of the file is reported.
+fn check_pem(name: &str, path: &str, content: &[u8]) -> Result<(), StartupError> {
+    let (kind, begin, end) = if name == "GAIA_CLIENT_KEY" {
+        ("private key", "-----BEGIN ", "PRIVATE KEY-----")
+    } else {
+        (
+            "certificate",
+            "-----BEGIN CERTIFICATE-----",
+            "-----END CERTIFICATE-----",
+        )
+    };
+    let text = String::from_utf8_lossy(content);
+    if text.contains(begin) && text.contains(end) {
+        return Ok(());
+    }
+    Err(StartupError {
+        cause: format!("{name} names {path}, and that file is not a PEM {kind}"),
+        fix: "use the three files that `gaia clients register rust-actix` wrote, all from the same registration",
+        url: URL_CERT_VALID,
+    })
 }
 
 /// Reports the bundle file that the variable `name` cannot read.
@@ -141,6 +164,15 @@ pub fn status_failure(code: i32, detail: &str) -> StartupError {
 
 /// A transport or TLS failure, no answer in time and anything else met on the way.
 fn unreachable_daemon(detail: &str) -> StartupError {
+    // The alert of a daemon that could not verify the client's signature: the key
+    // is not the key of the certificate. The client dials with such a pair.
+    if detail.contains("received fatal alert: DecryptError") {
+        return StartupError {
+            cause: format!("the daemon rejected the client certificate and key: {detail}"),
+            fix: "use the three files that `gaia clients register rust-actix` wrote, all from the same registration",
+            url: URL_CERT_VALID,
+        };
+    }
     StartupError {
         cause: format!("cannot reach the Gaia daemon: {detail}"),
         fix: "check that the daemon runs and that GAIA_ADDRESS is a name its server certificate carries",
@@ -178,9 +210,9 @@ pub fn explain(err: &GaiaError) -> StartupError {
                 URL_CERT_VALID
             },
         },
-        // Raised before anything is dialled: a file is not the certificate or key
-        // it should be, or the host name in GAIA_ADDRESS is not a valid one. The
-        // client keeps only the text of the cause.
+        // Raised before anything is dialled: a PEM block that does not load, or a
+        // host name in GAIA_ADDRESS that is not a valid one. The client keeps only
+        // the text of the cause.
         GaiaError::TlsError(text) => StartupError {
             cause: format!("the client cannot set up TLS from the certificate bundle and GAIA_ADDRESS: {text}"),
             fix: "use the three files that `gaia clients register rust-actix` wrote and a GAIA_ADDRESS of the form host:port",
@@ -259,7 +291,15 @@ mod tests {
                 .zip(["ca.crt", "rust-actix.crt", "rust-actix.key"])
             {
                 let path = dir.join(file);
-                std::fs::write(&path, "not a certificate\n").unwrap();
+                // The marker lines of a PEM block around a body that is none:
+                // enough for the checks here, and no certificate or key.
+                let kind = if file.ends_with(".key") {
+                    "PRIVATE KEY"
+                } else {
+                    "CERTIFICATE"
+                };
+                let pem = format!("-----BEGIN {kind}-----\nTUFSS0VS\n-----END {kind}-----\n");
+                std::fs::write(&path, pem).unwrap();
                 env.insert(name, path.display().to_string());
             }
             Fixture { dir, env }
@@ -477,8 +517,58 @@ mod tests {
         );
     }
 
-    // The published client's own error, not a stand-in: the files are there and
-    // readable, but they are not a certificate and a key.
+    // The client dials with these and then reports a daemon that cannot be
+    // reached, so they are refused here.
+    #[actix_web::test]
+    async fn a_file_that_is_not_what_its_variable_says_is_named() {
+        let certificate = "-----BEGIN CERTIFICATE-----\nTUFSS0VS\n-----END CERTIFICATE-----\n";
+        for (name, kind, content) in [
+            ("GAIA_CA_CERT", "certificate", "MARKER not a certificate\n"),
+            ("GAIA_CA_CERT", "certificate", ""),
+            (
+                "GAIA_CA_CERT",
+                "certificate",
+                "-----BEGIN CERTIFICATE-----\nMARKER cut off\n",
+            ),
+            (
+                "GAIA_CLIENT_CERT",
+                "certificate",
+                "MARKER not a certificate\n",
+            ),
+            ("GAIA_CLIENT_KEY", "private key", "MARKER not a key\n"),
+            ("GAIA_CLIENT_KEY", "private key", certificate),
+        ] {
+            let fixture = Fixture::new();
+            std::fs::write(&fixture.env[name], content).unwrap();
+            let message = refused_before_connecting(&fixture).await;
+            let want = format!(
+                "{name} names {}, and that file is not a PEM {kind}",
+                fixture.env[name]
+            );
+            check(&message, CERT_VALID, &[&want]);
+            assert!(!message.contains("MARKER"), "shows the file: {message:?}");
+        }
+    }
+
+    // A key of another certificate loads, and only the daemon can tell: this is
+    // the text the client has for its alert.
+    #[actix_web::test]
+    async fn a_key_the_daemon_rejects_is_not_called_unreachable() {
+        let alert = "transport error: received fatal alert: DecryptError";
+        let message = answered(Err(GaiaError::ConnectionError(alert.into())))
+            .await
+            .err()
+            .expect("the loader succeeded");
+        check(
+            &message,
+            CERT_VALID,
+            &["the daemon rejected the client certificate and key"],
+        );
+        assert!(!message.contains("cannot reach"), "{message:?}");
+    }
+
+    // The published client's own error, not a stand-in: the files have the marker
+    // lines of a certificate and a key, and nothing inside them loads.
     #[actix_web::test]
     async fn a_bundle_the_client_cannot_load_is_not_called_unreachable() {
         let fixture = Fixture::new();
