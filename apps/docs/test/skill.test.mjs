@@ -463,16 +463,18 @@ test('D-26: no advice pairs --force with replacing a bundle', async () => {
   for (const sentence of sentences) assert.doesNotMatch(sentence, /replac/i)
 })
 
-test('D-26: no shell block in the skill revokes a client', async () => {
+test('D-26: no shell block in a skill revokes a client', async () => {
   for (const bad of ['gaia clients revoke my-service', 'docker compose run --rm admin clients revoke my-service --yes']) {
     assert.match(shellFences(`\`\`\`sh\n${bad}\n\`\`\``)[0], REVOKE)
   }
-  const fences = shellFences(await readFile(SKILL_FILE, 'utf8'))
-  assert.ok(fences.length > 0)
-  for (const code of fences) assert.doesNotMatch(code, REVOKE)
+  for (const skill of list.SKILLS) {
+    const fences = shellFences(await committed(skill))
+    assert.ok(fences.length > 0, skill.name)
+    for (const code of fences) assert.doesNotMatch(code, REVOKE, skill.name)
+  }
 })
 
-test('D-19: the skill suggests no wider key mode and no root user', async () => {
+test('D-19: no skill suggests a wider key mode or a root user', async () => {
   const weakens = (s) => WEAKENING.some((pattern) => pattern.test(s))
   for (const bad of ['chmod 644 my-service.key', 'chmod -R 0755 state/creds', 'chmod go+r my-service.key', 'user: "0:0"', 'user: root', 'docker compose run --user root admin', 'sudo cat my-service.key']) {
     assert.ok(weakens(bad), bad)
@@ -480,6 +482,8 @@ test('D-19: the skill suggests no wider key mode and no root user', async () => 
   for (const good of ['chmod 600 <key-file>', 'sudo -u gaia gaia status', 'a broader `chmod`, an access-control entry']) {
     assert.ok(!weakens(good), good)
   }
-  const text = await readFile(SKILL_FILE, 'utf8')
-  for (const pattern of WEAKENING) assert.doesNotMatch(text, pattern)
+  for (const skill of list.SKILLS) {
+    const text = await committed(skill)
+    for (const pattern of WEAKENING) assert.doesNotMatch(text, pattern, skill.name)
+  }
 })
