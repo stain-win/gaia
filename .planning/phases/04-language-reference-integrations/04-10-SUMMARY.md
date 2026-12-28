@@ -21,10 +21,10 @@ actuals:
   tokens: 77410
   basis: touched
   tasks: 2
-  commits: 4
-commits: 4
+  commits: 6
+commits: 6
 plan_head_before: 36329e782373acf8061fc42f740ac2f4941ee64c
-plan_head_after: 3553518b82aac69d8434f805185e5228301fcdf7
+plan_head_after: 712e43c14d94d8052f2b9d08367ad50ca6f6e689
 
 tech-stack:
   added: []
@@ -140,6 +140,8 @@ status: complete
 1. **Task 1: Drive publishing from one ordered list** - `7467f3f` (test), `4ebbf7f` (feat)
 2. **Task 2: The Go skill** - `f66ca83` (test), `3553518` (feat)
 
+**Also:** `852288a` (this summary), `712e43c` (test: the revocation and weakening checks now read every listed skill, which Task 1 asked for)
+
 ## TDD Evidence
 
 - RED 1: 11 of 34 tests failed; target "a duplicate name, a listed skill without a file and an unlisted skill directory each fail" (`0 !== 1`), verdict `RED_EVIDENCE_OK`.
@@ -165,7 +167,11 @@ See `key-decisions` above.
 
 **3. Added beyond the plan:** tests that each listed skill has a run spec, that the download block equals the guide's, and that the sidebar and index follow the list order; a docs image build plus `verify-site.mjs` run.
 
-**Total deviations:** 2 auto-fixed (blocking), plus the additions above. No change of scope.
+**4. TDD:** RED was recorded against an uncommitted stub of the new module (see TDD Evidence), so the RED commits alone fail at import.
+
+**5. Commits:** this summary was committed with `git commit`, not `gsd-tools query commit`.
+
+**Total deviations:** 2 auto-fixed (blocking), plus the items above. No change of scope.
 
 ## Issues Encountered
 
@@ -189,4 +195,4 @@ None - no external service configuration required.
 
 ## Self-Check: PASSED
 
-- All created files exist; commits `7467f3f`, `4ebbf7f`, `f66ca83`, `3553518` are ancestors of HEAD.
+- All created files exist; commits `7467f3f`, `4ebbf7f`, `f66ca83`, `3553518`, `712e43c` are ancestors of HEAD; docs tests 517/517 at `712e43c`.
