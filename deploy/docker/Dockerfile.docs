@@ -13,10 +13,12 @@ RUN npm ci --ignore-scripts
 
 COPY apps/docs/ ./
 
-# The raw skill the site serves (D-21) is built from the committed skill file,
-# which sits outside apps/docs at the path build-agent-surface.mjs resolves.
-# Without it the build fails: the site must ship the skill it documents.
+# The raw skills the site serves (D-21) are built from the committed skill files,
+# which sit outside apps/docs at the paths build-agent-surface.mjs resolves.
+# Without one the build fails: the site must ship the skills it documents. One
+# line per skill of apps/docs/scripts/lib/skills.mjs, and no other.
 COPY .claude/skills/consuming-gaia-secrets/SKILL.md /src/.claude/skills/consuming-gaia-secrets/SKILL.md
+COPY .claude/skills/consuming-gaia-secrets-go/SKILL.md /src/.claude/skills/consuming-gaia-secrets-go/SKILL.md
 
 # DOCS_HOST drives the canonical URLs, the llms.txt links and every other
 # occurrence of the default host in the pages, their .md copies and the skill

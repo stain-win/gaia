@@ -1,0 +1,18 @@
+# Run spec for the consuming-gaia-secrets-go skill (AGENT-05, D-22):
+# scripts/run-guide.mjs runs the Docker Compose guide, then the base skill, then
+# every sh block of this skill in the same sandbox, the way an agent uses them.
+# It passes only when the last block's output is the text block that follows it.
+#
+# The skill's download step is replaced with this checkout's examples/go-service
+# folder. The Compose guide's teardown removes the run's own Compose project,
+# orphans included, so this spec needs none of its own.
+source: ../../.claude/skills/consuming-gaia-secrets-go/SKILL.md
+env: dir
+after: [skill]
+# The project the skill builds with a Gaia client. The skill runs twice in CI:
+# as committed, and with `--local-libs`, which swaps this client for libs/go.
+client: { lang: go, dir: ~/gaia-compose/my-service }
+teardown: ""
+# The whole chain: 57 s measured on a machine with the images' layers cached.
+# A cold CI runner builds them all, so the limit is the Go guide's.
+timeout_seconds: 1500

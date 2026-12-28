@@ -20,6 +20,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { listPages } from './lib/pages.mjs'
 import { parseRedirects } from './lib/redirects.mjs'
+import { rawUrlOf, SKILLS } from './lib/skills.mjs'
 
 export { parseRedirects }
 
@@ -27,9 +28,10 @@ const run = promisify(execFile)
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // Published URLs that are not pages: raw files the build copies into out/ (D-21,
-// D-23). They are held to the manifest exactly like a page, so the install URL
-// of the agent skill cannot move or vanish without an explicit redirect.
-export const RAW_URLS = ['/skills/consuming-gaia-secrets/skill.md']
+// D-23): one per listed agent skill. They are held to the manifest exactly like a
+// page, so the install URL of a skill cannot move or vanish without an explicit
+// redirect.
+export const RAW_URLS = SKILLS.map(rawUrlOf)
 
 const URL_LINE = /^\/[a-z0-9._/-]*$/
 // Built HTML that is not a published page: the custom 404 and Next's not-found shell.

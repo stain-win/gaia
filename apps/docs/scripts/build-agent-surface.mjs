@@ -5,12 +5,12 @@
 import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { RAW_URLS } from './check-urls.mjs'
 import { unescapeProse } from './lib/agent-copy.mjs'
 import { rewriteDefaultHost } from './lib/docs-host-rewrite.mjs'
 import { flattenMdx } from './lib/flatten.mjs'
 import { rewriteMdLinks } from './lib/md-links.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
+import { llmsLineOf, rawUrlOf, SKILLS, skillProblems, sourceOf } from './lib/skills.mjs'
 import { checkStamp } from './lib/stamp.mjs'
 
 // The one sentence that says what the docs cover. `app/layout.jsx` reuses it
@@ -113,13 +113,6 @@ function sectionOf(url) {
   return first.charAt(0).toUpperCase() + first.slice(1)
 }
 
-// The skill the docs ship (D-21). It lives with the repository's other Claude
-// skills, two levels above the app directory.
-const SKILL_PATH = ['.claude', 'skills', 'consuming-gaia-secrets', 'SKILL.md']
-const SKILL_LINE_TITLE = 'consuming-gaia-secrets skill'
-const SKILL_LINE_DESCRIPTION =
-  'Agent skill: install into .claude/skills/consuming-gaia-secrets/SKILL.md'
-
 // The default docs host the content and the skill are written against
 // (generated/site.json). A docs tree without that file has nothing to rewrite.
 async function defaultHostOf(docsDir) {
@@ -133,11 +126,11 @@ async function defaultHostOf(docsDir) {
 
 /**
  * Build `<outDir>/<url>.md` for every page, `llms.txt` and `llms-full.txt`, and
- * write the skill file (`skillFile`, default the committed SKILL.md) to its raw
- * URL under `outDir`. `host`, `version` and `commit` are the validated build
- * inputs; nothing else from the environment reaches the output. Every
+ * write each listed skill (`skills`, default lib/skills.mjs's) from under
+ * `skillsRoot` (default the repository root) to its raw URL under `outDir`.
+ * `host`, `version` and `commit` are the validated build inputs; nothing else from the environment reaches the output. Every
  * occurrence of the default docs host (`defaultHost`, default
- * generated/site.json's) in the `.md` siblings, llms-full.txt and the raw skill
+ * generated/site.json's) in the `.md` siblings, llms-full.txt and the raw skills
  * is replaced by `host` (D-22); when they are equal nothing changes.
  */
 export async function buildAgentSurface({
@@ -146,20 +139,18 @@ export async function buildAgentSurface({
   host,
   version,
   commit,
-  skillFile = path.resolve(docsDir, '..', '..', ...SKILL_PATH),
+  skills = SKILLS,
+  skillsRoot = path.resolve(docsDir, '..', '..'),
   defaultHost
 }) {
   checkStamp('DOCS_VERSION', version)
   checkStamp('DOCS_COMMIT', commit)
 
-  // The raw file is the committed skill, byte for byte (T-03-35): a missing
-  // file fails the build rather than shipping a site that cannot install it.
-  const [rawUrl] = RAW_URLS
-  try {
-    await access(skillFile)
-  } catch {
-    throw new Error(`the agent skill ${skillFile} does not exist; the site must ship it at ${rawUrl}`)
-  }
+  // Each raw file is a committed skill, byte for byte (T-03-35): a missing file,
+  // or a skill folder the list does not name, fails the build rather than
+  // shipping a site that cannot install it.
+  const listProblems = await skillProblems(skillsRoot, skills)
+  if (listProblems.length > 0) throw new Error(listProblems.join('\n'))
 
   const from = defaultHost ?? (await defaultHostOf(docsDir))
   const rewrite = (text) => rewriteDefaultHost(text, { from, to: host })
@@ -194,12 +185,15 @@ export async function buildAgentSurface({
     await writeFile(target, texts[i], 'utf8')
   }
 
-  const rawTarget = path.join(outDir, rawUrl.slice(1))
-  await mkdir(path.dirname(rawTarget), { recursive: true })
-  if (from && from !== host) {
-    await writeFile(rawTarget, rewrite(await readFile(skillFile, 'utf8')), 'utf8')
-  } else {
-    await copyFile(skillFile, rawTarget)
+  for (const skill of skills) {
+    const skillFile = path.join(skillsRoot, sourceOf(skill))
+    const rawTarget = path.join(outDir, rawUrlOf(skill).slice(1))
+    await mkdir(path.dirname(rawTarget), { recursive: true })
+    if (from && from !== host) {
+      await writeFile(rawTarget, rewrite(await readFile(skillFile, 'utf8')), 'utf8')
+    } else {
+      await copyFile(skillFile, rawTarget)
+    }
   }
 
   const buildLine = `Docs build: ${version} (commit ${commit}). Every page is available as markdown at its URL + .md.`
@@ -211,7 +205,7 @@ export async function buildAgentSurface({
     sections.get(name).push(page)
   }
   // Sections appear in the order their first page does in the navigation order.
-  // The raw skill closes the Skills section, which exists even in a tree whose
+  // The raw skills close the Skills section, which exists even in a tree whose
   // pages do not include one.
   if (!sections.has('Skills')) sections.set('Skills', [])
   const names = [...sections.keys()]
@@ -223,9 +217,7 @@ export async function buildAgentSurface({
         `- [${escapeLinkText(page.title)}](${host}/${outBase(page.url)}.md): ${page.description}`
       )
     }
-    if (name === 'Skills') {
-      lines.push(`- [${SKILL_LINE_TITLE}](${host}${rawUrl}): ${SKILL_LINE_DESCRIPTION}`)
-    }
+    if (name === 'Skills') lines.push(...skills.map((skill) => llmsLineOf(skill, host)))
   }
   lines.push(
     '',
