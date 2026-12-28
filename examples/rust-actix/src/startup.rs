@@ -146,7 +146,18 @@ pub fn status_failure(code: i32, detail: &str) -> StartupError {
             fix: "unlock it (in the Docker Compose stack: docker compose restart daemon)",
             url: URL_LOCKED,
         },
-        // PermissionDenied
+        // PermissionDenied, which the daemon also uses for a revoked or
+        // unregistered client. A policy changes neither.
+        7 if detail.contains("client has been revoked") => StartupError {
+            cause: "client has been revoked".to_string(),
+            fix: "register a new client name, import the secret under it and mount its bundle; a revoked name stays revoked",
+            url: URL_CERT_VALID,
+        },
+        7 if detail.contains("client is not registered") => StartupError {
+            cause: "client is not registered".to_string(),
+            fix: "register it with `gaia clients register rust-actix`, import the secret and mount the bundle it wrote",
+            url: URL_CERT_VALID,
+        },
         7 => StartupError {
             cause: "the policy of this client does not allow it".to_string(),
             fix: "give rust-actix read and list on rust-actix/production/*",
@@ -472,6 +483,27 @@ mod tests {
             (2, REACHABLE, "cannot reach the Gaia daemon: detail"),
         ] {
             check(&status_failure(code, "detail").to_string(), url, &[want]);
+        }
+    }
+
+    // The daemon's own words for them (apps/gaia/daemon/revocation.go).
+    #[actix_web::test]
+    async fn a_revoked_or_unregistered_client_is_not_told_to_change_its_policy() {
+        for (said, fix) in [
+            ("client has been revoked", "register a new client name"),
+            (
+                "client is not registered",
+                "gaia clients register rust-actix",
+            ),
+        ] {
+            // As the library hands it on: a boxed status with the code 7.
+            for message in [
+                status_failure(7, said).to_string(),
+                status_failure(7, &format!("{said}: and a cause")).to_string(),
+            ] {
+                check(&message, CERT_VALID, &[said, fix]);
+                assert!(!message.contains("policy"), "{message:?}");
+            }
         }
     }
 

@@ -126,6 +126,22 @@ export function explain(err: unknown): StartupError {
         URL_LOCKED
       )
     case 7: // PERMISSION_DENIED
+      // The daemon uses this code for a revoked or unregistered client too, and
+      // a policy changes neither.
+      if (message.includes('client has been revoked')) {
+        return new StartupError(
+          'client has been revoked',
+          'register a new client name, import the secret under it and mount its bundle; a revoked name stays revoked',
+          URL_CERT_VALID
+        )
+      }
+      if (message.includes('client is not registered')) {
+        return new StartupError(
+          'client is not registered',
+          'register it with `gaia clients register nextjs`, import the secret and mount the bundle it wrote',
+          URL_CERT_VALID
+        )
+      }
       return new StartupError(
         'the policy of this client does not allow it',
         'give nextjs read and list on nextjs/production/*',

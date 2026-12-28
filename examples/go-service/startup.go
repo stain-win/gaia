@@ -136,6 +136,22 @@ func explain(err error) *startupError {
 			url:   urlLocked,
 		}
 	case codes.PermissionDenied:
+		// The daemon uses this code for a revoked or unregistered client too, and
+		// a policy changes neither. The client wraps the error, so look inside it.
+		switch {
+		case strings.Contains(err.Error(), "client has been revoked"):
+			return &startupError{
+				cause: "client has been revoked",
+				fix:   "register a new client name, import the secret under it and mount its bundle; a revoked name stays revoked",
+				url:   urlCertValid,
+			}
+		case strings.Contains(err.Error(), "client is not registered"):
+			return &startupError{
+				cause: "client is not registered",
+				fix:   "register it with `gaia clients register go-service`, import the secret and mount the bundle it wrote",
+				url:   urlCertValid,
+			}
+		}
 		return &startupError{
 			cause: "the policy of this client does not allow it",
 			fix:   "give go-service read and list on go-service/production/*",

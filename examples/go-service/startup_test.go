@@ -260,6 +260,12 @@ var daemonErrors = []struct {
 }{
 	{"locked", status.Error(codes.FailedPrecondition, "daemon is locked"), wantLocked, "the Gaia daemon is locked"},
 	{"policy", status.Error(codes.PermissionDenied, "permission denied"), wantPolicy, "policy"},
+	// The daemon's own words for these two (apps/gaia/daemon/revocation.go). It
+	// sends both with the status code of a policy refusal.
+	{"revoked", status.Error(codes.PermissionDenied, "client has been revoked"), wantCertValid,
+		"client has been revoked. Fix: register a new client name"},
+	{"unregistered", status.Error(codes.PermissionDenied, "client is not registered"), wantCertValid,
+		"client is not registered. Fix: register it with `gaia clients register go-service`"},
 	{"unavailable", status.Error(codes.Unavailable, "connection refused"), wantReachable, "cannot reach the Gaia daemon"},
 	{"grpc deadline", status.Error(codes.DeadlineExceeded, "context deadline exceeded"), wantReachable, "cannot reach the Gaia daemon"},
 	{"context deadline", context.DeadlineExceeded, wantReachable, "cannot reach the Gaia daemon"},

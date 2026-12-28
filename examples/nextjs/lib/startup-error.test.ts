@@ -148,6 +148,19 @@ test('daemon status codes map to their pages', () => {
   }
 })
 
+// The daemon's own words for them (apps/gaia/daemon/revocation.go). It sends
+// both with the status code of a policy refusal.
+test('a revoked or unregistered client is not told to change its policy', () => {
+  for (const [said, fix] of [
+    ['client has been revoked', 'register a new client name'],
+    ['client is not registered', 'gaia clients register nextjs']
+  ]) {
+    const out = line(explain(clientError(`7 PERMISSION_DENIED: ${said}`, { code: 7 })), CERT_VALID)
+    assert.ok(out.includes(`: ${said}. Fix: `) && out.includes(fix), out)
+    assert.ok(!out.includes('policy'), out)
+  }
+})
+
 test('the deadline message names everything it can hide', () => {
   const out = line(explain(clientError('Failed to connect to Gaia daemon: Failed to connect before the deadline')), REACHABLE)
   for (const hidden of ['daemon is down', 'CA certificate is wrong', 'another CA', 'server certificate does not carry', 'IP address']) {

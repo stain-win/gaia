@@ -222,6 +222,8 @@ mentions: the client is registered already.
 | `is not set` or `that file does not exist` | the variables and the bundle come from `compose.my-service.yaml`; correct it as the base skill writes it; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `permission denied` | run the app as the user that registered the client; the key stays mode 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
 | `is not a PEM` or `cannot set up TLS` | point the three variables at the files of one registration; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `client has been revoked` | a revoked name stays revoked: register a new one as the base skill does, with its policy, secret and mount; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `client is not registered` | register `my-service` as the base skill does, import its secret and mount the new bundle; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `the policy of this client does not allow it` | the client needs read and list on `my-service/production/*`; https://docs.gaia.dev/troubleshooting/policy.access |
 | `no such secret` or `is empty` | add `production/database_url` for `my-service` as the base skill does |
 | `cannot read its protocol file` | keep both settings of `next.config.mjs`, then build again |
