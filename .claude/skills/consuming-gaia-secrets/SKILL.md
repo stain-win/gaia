@@ -50,6 +50,7 @@ the certificate, applies the policy and writes the bundle.
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./seed
+(set -eu; cd ~/gaia-compose
 cat > seed/my-service-policy.json <<'EOF'
 {
   "client_name": "my-service",
@@ -63,6 +64,7 @@ cat > seed/my-service-policy.json <<'EOF'
 }
 EOF
 docker compose run --rm admin clients register my-service -o /creds/my-service --policy /seed/my-service-policy.json --json
+)
 ```
 
 ```text
@@ -96,18 +98,20 @@ decision, so say what is lost and ask before anyone revokes.
 ## Add the secret
 
 Write the secret to a file only the current user can read, import it, and remove
-the file in the same block. The value shown is a placeholder: take real values
+the file in the same block, also when the import fails. The value shown is a placeholder: take real values
 from your own secret source and never put them in a file you keep.
 
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./seed
+(set -eu; cd ~/gaia-compose
 umask 077
+trap 'rm -f seed/my-service-secrets.json' EXIT
 cat > seed/my-service-secrets.json <<'EOF'
 {"my-service":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF
 docker compose run --rm admin secrets import /seed/my-service-secrets.json
-rm seed/my-service-secrets.json
+)
 ```
 
 ```text
@@ -134,6 +138,7 @@ file beside `compose.yaml`, and has Compose check the two together. The
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env
+(set -eu; cd ~/gaia-compose
 cat > compose.my-service.yaml <<'EOF'
 services:
   my-service:
@@ -161,6 +166,7 @@ services:
 EOF
 docker compose -f compose.yaml -f compose.my-service.yaml config --quiet
 echo "compose.my-service.yaml is valid"
+)
 ```
 
 ```text

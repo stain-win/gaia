@@ -13,7 +13,7 @@ You need the stack of [Deploy with Docker Compose](/deployment/docker-compose), 
 
 The service gets its own client, `go-service`, its own certificate bundle and its own policy. It listens on `127.0.0.1:8081` of your host.
 
-Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own.
+Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. A block with several commands runs them in parentheses, which stops at the first command that fails and leaves your terminal open.
 
 ## 1. Check the daemon
 
@@ -37,6 +37,7 @@ This block downloads the repository's source archive and copies the one folder i
 cd ~/gaia-compose
 # Requires: curl, tar
 # step: download example/go-service=./go-service
+(set -eu; cd ~/gaia-compose
 if [ -e go-service ]; then
   echo "./go-service already exists; move it away before downloading again" >&2
   exit 1
@@ -47,15 +48,17 @@ curl -fsSL -o "$tmp/gaia.tar.gz" "https://github.com/stain-win/gaia/archive/$REF
 tar -xzf "$tmp/gaia.tar.gz" -C "$tmp" --strip-components=1
 cp -R "$tmp/examples/go-service" ./go-service
 rm -rf "$tmp"
+)
 ```
 
 ## 3. Register the client
 
-The policy lets `go-service` read and list the secrets under its own `production` namespace and nothing else. `clients register` creates the client, applies the policy and writes the certificate bundle to `state/creds/go-service`. The block then imports one secret and removes the file it was in. The value is a placeholder: for real work, take values from your own secret source.
+The policy lets `go-service` read and list the secrets under its own `production` namespace and nothing else. `clients register` creates the client, applies the policy and writes the certificate bundle to `state/creds/go-service`. The block then imports one secret and removes the file it was in, also when the import fails. The value is a placeholder: for real work, take values from your own secret source.
 
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./seed
+(set -eu; cd ~/gaia-compose
 cat > seed/go-service-policy.json <<'EOF'
 {
   "client_name": "go-service",
@@ -70,11 +73,12 @@ cat > seed/go-service-policy.json <<'EOF'
 EOF
 docker compose run --rm admin clients register go-service -o /creds/go-service --policy /seed/go-service-policy.json --json
 umask 077
+trap 'rm -f seed/go-service-secrets.json' EXIT
 cat > seed/go-service-secrets.json <<'EOF'
 {"go-service":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF
 docker compose run --rm admin secrets import /seed/go-service-secrets.json
-rm seed/go-service-secrets.json
+)
 ```
 
 ```text
@@ -82,7 +86,7 @@ rm seed/go-service-secrets.json
 Secrets Imported: 1
 ```
 
-A name can be registered only once. Running this block a second time fails at `clients register`.
+A name can be registered only once. Running this block a second time stops at `clients register`: no secret is written or imported.
 
 ## 4. Start the service
 
@@ -92,8 +96,10 @@ A name can be registered only once. Running this block a second time fails at `c
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose up -d --build --wait go-service || { docker compose logs --no-log-prefix go-service; exit 1; }
 docker compose logs --no-log-prefix go-service
+)
 ```
 
 ```text
@@ -132,6 +138,7 @@ The daemon holds no key, so it serves no secret. The block locks it and restarts
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose run --rm admin lock
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart go-service
@@ -140,6 +147,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" go-service
+)
 ```
 
 ```text
@@ -152,9 +160,11 @@ go-service: cannot read production/database_url: the Gaia daemon is locked. Fix:
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose restart daemon
 docker compose up -d --wait go-service
 curl -fsS http://127.0.0.1:8081/
+)
 ```
 
 ```text
@@ -169,6 +179,7 @@ The file that `GAIA_CLIENT_CERT` names is not in the mounted folder: the bundle 
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml, ./state/creds/go-service/go-service.crt
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 mv state/creds/go-service/go-service.crt state/creds/go-service/go-service.crt.aside
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart go-service
@@ -177,6 +188,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" go-service
+)
 ```
 
 ```text
@@ -189,9 +201,11 @@ go-service: cannot read production/database_url: GAIA_CLIENT_CERT names /creds/g
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml, ./state/creds/go-service/go-service.crt.aside
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 mv state/creds/go-service/go-service.crt.aside state/creds/go-service/go-service.crt
 docker compose up -d --wait go-service
 curl -fsS http://127.0.0.1:8081/
+)
 ```
 
 ```text
@@ -206,6 +220,7 @@ The bundle is mounted, but the service's user may not open the private key: its 
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml, ./state/creds/go-service/go-service.key
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 chmod 000 state/creds/go-service/go-service.key
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart go-service
@@ -214,6 +229,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" go-service
+)
 ```
 
 ```text
@@ -226,9 +242,11 @@ go-service: cannot read production/database_url: GAIA_CLIENT_KEY names /creds/go
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml, ./state/creds/go-service/go-service.key
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 chmod 600 state/creds/go-service/go-service.key
 docker compose up -d --wait go-service
 curl -fsS http://127.0.0.1:8081/
+)
 ```
 
 ```text

@@ -149,6 +149,42 @@ export function parseDownload(line) {
 }
 
 /**
+ * Whether the blocks of `file` must be safe to paste into a shell that does not
+ * stop on errors: the integration guides and the skills. `file` is relative to
+ * apps/docs.
+ */
+function isPastedPage(file) {
+  return /(^|\/)content\/integrations\/|(^|\/)skills\/[^/]+\/SKILL\.md$/.test(file.replaceAll('\\', '/'))
+}
+
+/**
+ * A pasted block of several commands must stop at the first one that fails,
+ * without closing the reader's shell: after the header lines (and any `export`,
+ * which has to outlive the block) it is one subshell, opened by
+ * `(set -eu; cd <dir>` and closed by `)`. A secrets file written there is
+ * removed by a trap set before it, so a failed import does not leave it behind.
+ */
+function pasteProblems(where, lines) {
+  let start = STEP_LINE.test(lines[2] ?? '') ? 3 : 2
+  while (lines[start]?.startsWith('export ')) start++
+  const body = lines.slice(start).filter((l) => l.trim() !== '')
+  if (body.length < 2) return []
+
+  const errors = []
+  const open = `(set -eu; cd ${lines[0].slice('cd '.length)}`
+  if (body[0] !== open || body.at(-1) !== ')' || body.slice(1, -1).includes(')')) {
+    errors.push(`${where}: a block of several commands must run them between \`${open}\` and \`)\``)
+  }
+  body.forEach((line, i) => {
+    const seed = />\s*(\S*-secrets\.json)\b/.exec(line)?.[1]
+    if (seed && !body.slice(0, i).includes(`trap 'rm -f ${seed}' EXIT`)) {
+      errors.push(`${where}: set \`trap 'rm -f ${seed}' EXIT\` before writing ${seed}`)
+    }
+  })
+  return errors
+}
+
+/**
  * The block-level contract. Returns a list of `"<file>:<line>: ..."` error
  * strings; an empty list means the block is well formed.
  *
@@ -182,6 +218,7 @@ export function validateBlock(block) {
       errors.push(`${where}: ${err.message}`)
     }
   }
+  if (isPastedPage(block.file)) errors.push(...pasteProblems(where, lines))
   return errors
 }
 

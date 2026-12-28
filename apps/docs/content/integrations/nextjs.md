@@ -13,7 +13,7 @@ You need the stack of [Deploy with Docker Compose](/deployment/docker-compose), 
 
 The app gets its own client, `nextjs`, its own certificate bundle and its own policy. It listens on `127.0.0.1:8083` of your host.
 
-Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own.
+Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. A block with several commands runs them in parentheses, which stops at the first command that fails and leaves your terminal open.
 
 ## 1. Check the daemon
 
@@ -37,6 +37,7 @@ This block downloads the repository's source archive and copies the one folder i
 cd ~/gaia-compose
 # Requires: curl, tar
 # step: download example/nextjs=./nextjs
+(set -eu; cd ~/gaia-compose
 if [ -e nextjs ]; then
   echo "./nextjs already exists; move it away before downloading again" >&2
   exit 1
@@ -47,15 +48,17 @@ curl -fsSL -o "$tmp/gaia.tar.gz" "https://github.com/stain-win/gaia/archive/$REF
 tar -xzf "$tmp/gaia.tar.gz" -C "$tmp" --strip-components=1
 cp -R "$tmp/examples/nextjs" ./nextjs
 rm -rf "$tmp"
+)
 ```
 
 ## 3. Register the client
 
-The policy lets `nextjs` read and list the secrets under its own `production` namespace and nothing else. `clients register` creates the client, applies the policy and writes the certificate bundle to `state/creds/nextjs`. The block then imports one secret and removes the file it was in. The value is a placeholder: for real work, take values from your own secret source.
+The policy lets `nextjs` read and list the secrets under its own `production` namespace and nothing else. `clients register` creates the client, applies the policy and writes the certificate bundle to `state/creds/nextjs`. The block then imports one secret and removes the file it was in, also when the import fails. The value is a placeholder: for real work, take values from your own secret source.
 
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./seed
+(set -eu; cd ~/gaia-compose
 cat > seed/nextjs-policy.json <<'EOF'
 {
   "client_name": "nextjs",
@@ -70,11 +73,12 @@ cat > seed/nextjs-policy.json <<'EOF'
 EOF
 docker compose run --rm admin clients register nextjs -o /creds/nextjs --policy /seed/nextjs-policy.json --json
 umask 077
+trap 'rm -f seed/nextjs-secrets.json' EXIT
 cat > seed/nextjs-secrets.json <<'EOF'
 {"nextjs":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF
 docker compose run --rm admin secrets import /seed/nextjs-secrets.json
-rm seed/nextjs-secrets.json
+)
 ```
 
 ```text
@@ -82,7 +86,7 @@ rm seed/nextjs-secrets.json
 Secrets Imported: 1
 ```
 
-A name can be registered only once. Running this block a second time fails at `clients register`.
+A name can be registered only once. Running this block a second time stops at `clients register`: no secret is written or imported.
 
 ## 4. Start the app
 
@@ -92,8 +96,10 @@ A name can be registered only once. Running this block a second time fails at `c
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose up -d --build --wait nextjs || { docker compose logs --no-log-prefix nextjs; exit 1; }
 docker compose logs --no-log-prefix nextjs
+)
 ```
 
 ```text
@@ -107,8 +113,10 @@ Open `http://127.0.0.1:8083/` in a browser: the page says `Secret loaded (34 cha
 ```sh
 cd ~/gaia-compose
 # Requires: curl
+(set -eu; cd ~/gaia-compose
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
 curl -fsS http://127.0.0.1:8083/api/health
+)
 ```
 
 ```text
@@ -153,6 +161,7 @@ The daemon holds no key, so it serves no secret. The block locks it and restarts
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose run --rm admin lock
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart nextjs
@@ -161,6 +170,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" nextjs
+)
 ```
 
 ```text
@@ -173,9 +183,11 @@ nextjs: cannot read production/database_url: the Gaia daemon is locked. Fix: unl
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose restart daemon
 docker compose up -d --wait nextjs
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
+)
 ```
 
 ```text
@@ -190,6 +202,7 @@ The file that `GAIA_CLIENT_CERT` names is not in the mounted folder: the bundle 
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml, ./state/creds/nextjs/nextjs.crt
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 mv state/creds/nextjs/nextjs.crt state/creds/nextjs/nextjs.crt.aside
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart nextjs
@@ -198,6 +211,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" nextjs
+)
 ```
 
 ```text
@@ -210,9 +224,11 @@ nextjs: cannot read production/database_url: GAIA_CLIENT_CERT names /creds/nextj
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml, ./state/creds/nextjs/nextjs.crt.aside
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 mv state/creds/nextjs/nextjs.crt.aside state/creds/nextjs/nextjs.crt
 docker compose up -d --wait nextjs
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
+)
 ```
 
 ```text
@@ -227,6 +243,7 @@ The bundle is mounted, but the app's user may not open the private key: its mode
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml, ./state/creds/nextjs/nextjs.key
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 chmod 000 state/creds/nextjs/nextjs.key
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart nextjs
@@ -235,6 +252,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" nextjs
+)
 ```
 
 ```text
@@ -247,9 +265,11 @@ nextjs: cannot read production/database_url: GAIA_CLIENT_KEY names /creds/nextjs
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml, ./state/creds/nextjs/nextjs.key
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 chmod 600 state/creds/nextjs/nextjs.key
 docker compose up -d --wait nextjs
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
+)
 ```
 
 ```text

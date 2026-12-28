@@ -455,7 +455,7 @@ test('D-19: an executed block writes compose.my-service.yaml and has Compose che
   const block = (await skillBlocks()).find((b) => OVERLAY.test(b.code))
   assert.ok(block, 'an sh block writes compose.my-service.yaml through a quoted heredoc')
   assert.ok(
-    block.code.endsWith('docker compose -f compose.yaml -f compose.my-service.yaml config --quiet\necho "compose.my-service.yaml is valid"'),
+    block.code.endsWith('docker compose -f compose.yaml -f compose.my-service.yaml config --quiet\necho "compose.my-service.yaml is valid"\n)'),
     block.code
   )
   assert.equal(block.expected?.trim(), 'compose.my-service.yaml is valid')

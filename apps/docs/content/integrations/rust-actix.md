@@ -13,7 +13,7 @@ You need the stack of [Deploy with Docker Compose](/deployment/docker-compose), 
 
 The service gets its own client, `rust-actix`, its own certificate bundle and its own policy. It listens on `127.0.0.1:8082` of your host.
 
-Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own.
+Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. A block with several commands runs them in parentheses, which stops at the first command that fails and leaves your terminal open.
 
 ## 1. Check the daemon
 
@@ -37,6 +37,7 @@ This block downloads the repository's source archive and copies the one folder i
 cd ~/gaia-compose
 # Requires: curl, tar
 # step: download example/rust-actix=./rust-actix
+(set -eu; cd ~/gaia-compose
 if [ -e rust-actix ]; then
   echo "./rust-actix already exists; move it away before downloading again" >&2
   exit 1
@@ -47,15 +48,17 @@ curl -fsSL -o "$tmp/gaia.tar.gz" "https://github.com/stain-win/gaia/archive/$REF
 tar -xzf "$tmp/gaia.tar.gz" -C "$tmp" --strip-components=1
 cp -R "$tmp/examples/rust-actix" ./rust-actix
 rm -rf "$tmp"
+)
 ```
 
 ## 3. Register the client
 
-The policy lets `rust-actix` read and list the secrets under its own `production` namespace and nothing else. `clients register` creates the client, applies the policy and writes the certificate bundle to `state/creds/rust-actix`. The block then imports one secret and removes the file it was in. The value is a placeholder: for real work, take values from your own secret source.
+The policy lets `rust-actix` read and list the secrets under its own `production` namespace and nothing else. `clients register` creates the client, applies the policy and writes the certificate bundle to `state/creds/rust-actix`. The block then imports one secret and removes the file it was in, also when the import fails. The value is a placeholder: for real work, take values from your own secret source.
 
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./seed
+(set -eu; cd ~/gaia-compose
 cat > seed/rust-actix-policy.json <<'EOF'
 {
   "client_name": "rust-actix",
@@ -70,11 +73,12 @@ cat > seed/rust-actix-policy.json <<'EOF'
 EOF
 docker compose run --rm admin clients register rust-actix -o /creds/rust-actix --policy /seed/rust-actix-policy.json --json
 umask 077
+trap 'rm -f seed/rust-actix-secrets.json' EXIT
 cat > seed/rust-actix-secrets.json <<'EOF'
 {"rust-actix":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF
 docker compose run --rm admin secrets import /seed/rust-actix-secrets.json
-rm seed/rust-actix-secrets.json
+)
 ```
 
 ```text
@@ -82,7 +86,7 @@ rm seed/rust-actix-secrets.json
 Secrets Imported: 1
 ```
 
-A name can be registered only once. Running this block a second time fails at `clients register`.
+A name can be registered only once. Running this block a second time stops at `clients register`: no secret is written or imported.
 
 ## 4. Start the service
 
@@ -92,8 +96,10 @@ A name can be registered only once. Running this block a second time fails at `c
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose up -d --build --wait rust-actix || { docker compose logs --no-log-prefix rust-actix; exit 1; }
 docker compose logs --no-log-prefix rust-actix
+)
 ```
 
 ```text
@@ -138,6 +144,7 @@ The daemon holds no key, so it serves no secret. The block locks it and restarts
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose run --rm admin lock
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart rust-actix
@@ -146,6 +153,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" rust-actix
+)
 ```
 
 ```text
@@ -158,9 +166,11 @@ rust-actix: cannot read production/database_url: the Gaia daemon is locked. Fix:
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 docker compose restart daemon
 docker compose up -d --wait rust-actix
 curl -fsS http://127.0.0.1:8082/
+)
 ```
 
 ```text
@@ -175,6 +185,7 @@ The file that `GAIA_CLIENT_CERT` names is not in the mounted folder: the bundle 
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml, ./state/creds/rust-actix/rust-actix.crt
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 mv state/creds/rust-actix/rust-actix.crt state/creds/rust-actix/rust-actix.crt.aside
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart rust-actix
@@ -183,6 +194,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" rust-actix
+)
 ```
 
 ```text
@@ -195,9 +207,11 @@ rust-actix: cannot read production/database_url: GAIA_CLIENT_CERT names /creds/r
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml, ./state/creds/rust-actix/rust-actix.crt.aside
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 mv state/creds/rust-actix/rust-actix.crt.aside state/creds/rust-actix/rust-actix.crt
 docker compose up -d --wait rust-actix
 curl -fsS http://127.0.0.1:8082/
+)
 ```
 
 ```text
@@ -212,6 +226,7 @@ The bundle is mounted, but the service's user may not open the private key: its 
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml, ./state/creds/rust-actix/rust-actix.key
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 chmod 000 state/creds/rust-actix/rust-actix.key
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose restart rust-actix
@@ -220,6 +235,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose logs --no-log-prefix --since "$T" rust-actix
+)
 ```
 
 ```text
@@ -232,9 +248,11 @@ rust-actix: cannot read production/database_url: GAIA_CLIENT_KEY names /creds/ru
 cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml, ./state/creds/rust-actix/rust-actix.key
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
+(set -eu; cd ~/gaia-compose
 chmod 600 state/creds/rust-actix/rust-actix.key
 docker compose up -d --wait rust-actix
 curl -fsS http://127.0.0.1:8082/
+)
 ```
 
 ```text

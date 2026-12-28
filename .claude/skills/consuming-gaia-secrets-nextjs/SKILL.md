@@ -33,6 +33,7 @@ not name it here.
 cd ~/gaia-compose
 # Requires: curl, tar
 # step: download example/nextjs=./my-service
+(set -eu; cd ~/gaia-compose
 if [ -e my-service ]; then
   echo "./my-service already exists; move it away before downloading again" >&2
   exit 1
@@ -43,6 +44,7 @@ curl -fsSL -o "$tmp/gaia.tar.gz" "https://github.com/stain-win/gaia/archive/$REF
 tar -xzf "$tmp/gaia.tar.gz" -C "$tmp" --strip-components=1
 cp -R "$tmp/examples/nextjs" ./my-service
 rm -rf "$tmp"
+)
 ```
 
 ## Connect
@@ -142,8 +144,10 @@ not start, it prints the log, which names the cause and the fix.
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./compose.my-service.yaml, ./my-service/package.json
+(set -eu; cd ~/gaia-compose
 docker compose -f compose.yaml -f compose.my-service.yaml up -d --build --wait my-service || { docker compose -f compose.yaml -f compose.my-service.yaml logs --no-log-prefix my-service; exit 1; }
 docker compose -f compose.yaml -f compose.my-service.yaml logs --no-log-prefix my-service
+)
 ```
 
 ```text
@@ -163,8 +167,10 @@ another number.
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./compose.my-service.yaml
+(set -eu; cd ~/gaia-compose
 docker compose -f compose.yaml -f compose.my-service.yaml exec -T my-service wget -qO- 127.0.0.1:8080/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
 docker compose -f compose.yaml -f compose.my-service.yaml exec -T my-service wget -qO- 127.0.0.1:8080/api/health
+)
 ```
 
 ```text
@@ -184,6 +190,7 @@ that others use, ask before you run them.
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./compose.my-service.yaml
+(set -eu; cd ~/gaia-compose
 docker compose -f compose.yaml -f compose.my-service.yaml run --rm admin lock
 T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose -f compose.yaml -f compose.my-service.yaml restart my-service
@@ -192,6 +199,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 docker compose -f compose.yaml -f compose.my-service.yaml logs --no-log-prefix --since "$T" my-service
+)
 ```
 
 ```text
@@ -204,9 +212,11 @@ the app.
 ```sh
 cd ~/gaia-compose
 # Requires: docker, ./compose.yaml, ./.env, ./compose.my-service.yaml
+(set -eu; cd ~/gaia-compose
 docker compose -f compose.yaml -f compose.my-service.yaml restart daemon
 docker compose -f compose.yaml -f compose.my-service.yaml up -d --wait my-service
 docker compose -f compose.yaml -f compose.my-service.yaml exec -T my-service wget -qO- 127.0.0.1:8080/api/health
+)
 ```
 
 ```text
