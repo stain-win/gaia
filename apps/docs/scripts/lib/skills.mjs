@@ -59,6 +59,25 @@ export const rawUrlOf = (skill) => `${pageUrlOf(skill)}/skill.md`
 /** Its line in llms.txt. */
 export const llmsLineOf = (skill, host) => `- [${skill.name} skill](${host}${rawUrlOf(skill)}): ${skill.description}`
 
+/**
+ * The arguments of the one curl command that installs every skill from `host`
+ * (D-20): the flags, then one `-o <path> <url>` per skill in list order.
+ */
+export const installAllArgsOf = (skills, host) => [
+  '-fsSL',
+  '--fail-early',
+  '--create-dirs',
+  ...skills.flatMap((skill) => ['-o', sourceOf(skill), `${host}${rawUrlOf(skill)}`])
+]
+
+/** That command as the skills index states it, one line per skill. */
+export function installAllCommandOf(skills, host) {
+  const args = installAllArgsOf(skills, host)
+  const lines = [`curl ${args.slice(0, 3).join(' ')}`]
+  for (let i = 3; i < args.length; i += 3) lines.push(`  ${args.slice(i, i + 3).join(' ')}`)
+  return lines.join(' \\\n')
+}
+
 /** The lines that put exactly these skills into the docs image (Dockerfile.docs and its ignore file). */
 export const imageLinesOf = (skills) => ({
   dockerfile: skills.map((skill) => `COPY ${sourceOf(skill)} /src/${sourceOf(skill)}`),

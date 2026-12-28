@@ -186,7 +186,7 @@ test('D-23: a manifest line for the raw skill URL does not trip rule 1 (it is pu
 })
 
 test('the summary sentence names the new sections and still ends with the troubleshooting clause', () => {
-  for (const word of ['quickstart', 'concepts', 'Docker Compose, systemd and Ansible', 'consuming-gaia-secrets agent skill']) {
+  for (const word of ['quickstart', 'concepts', 'Docker Compose, systemd and Ansible', 'integrations for Go, Rust/Actix and Next.js', 'consuming-gaia-secrets agent skill']) {
     assert.ok(surface.SUMMARY.includes(word), `${word}: ${surface.SUMMARY}`)
   }
   assert.ok(surface.SUMMARY.endsWith('and troubleshooting for gaia doctor checks.'), surface.SUMMARY)
@@ -382,6 +382,21 @@ test('D-21: each skill page installs its skill to exactly the path Claude Code r
     )
     assert.equal(commands[0].split('\n').length, 1, 'a one-line install')
   }
+})
+
+// One paste installs them all. `--fail-early` makes curl stop with a non-zero
+// exit at the first URL that fails; scripts/verify-site.mjs runs the command.
+test('D-20: the index page installs every listed skill with one command, in the list order', async () => {
+  const host = await defaultHost()
+  const index = await readFile(path.join(appDir, 'content', 'skills', 'index.md'), 'utf8')
+  const commands = [...index.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+  assert.equal(commands.length, 1, 'one install command')
+  const wanted = ['curl -fsSL --fail-early --create-dirs', ...list.SKILLS.map((skill) => `  -o ${list.sourceOf(skill)} ${host}${list.rawUrlOf(skill)}`)].join(' \\\n')
+  assert.equal(commands[0], wanted)
+  // scripts/verify-site.mjs never runs the served block: it compares it with this
+  // text and runs curl with these arguments, which must be the same command.
+  assert.equal(list.installAllCommandOf(list.SKILLS, host), wanted)
+  assert.deepEqual(['curl', ...list.installAllArgsOf(list.SKILLS, host)], wanted.split(/\s+/).filter((word) => word !== '\\'))
 })
 
 test('D-23: the skills URLs are published and /skills is no longer reserved', async () => {

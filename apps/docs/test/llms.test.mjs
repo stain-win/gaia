@@ -11,7 +11,7 @@ const VERSION = 'v1.2.3'
 const COMMIT = '0123456789abcdef'
 
 const WANTED_SUMMARY =
-  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, the consuming-gaia-secrets agent skill, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
+  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
 
 const front = (title, description) => `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\n---\n`
 

@@ -9,6 +9,8 @@ import { Callout, Tabs } from 'nextra/components'
 
 Gaia is a self-hosted secrets management daemon. It stores secrets encrypted at rest and serves them to registered clients over mTLS.
 
+To add Gaia to a service, deploy the daemon with [Docker Compose](/deployment/docker-compose), then copy one of the [integrations](/integrations): [Go](/integrations/go), [Rust and Actix](/integrations/rust-actix) or [Next.js](/integrations/nextjs). The [agent skills](/skills) let a coding agent do the same.
+
 The reference pages on this site are generated from the Gaia source. Start with the [CLI reference](/reference/cli), which documents every command, flag and default.
 
 <Callout type="info">

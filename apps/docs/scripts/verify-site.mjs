@@ -4,12 +4,15 @@
 // Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
 // final `verify-site: <n> checks, <m> failed`. Exit 0 all passed, 1 any
 // failed, 2 bad usage.
-import { readFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { request } from 'node:http'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseManifest, RAW_URLS } from './check-urls.mjs'
-import { pageUrlOf, rawUrlOf, SKILLS } from './lib/skills.mjs'
+import { rewriteDefaultHost } from './lib/docs-host-rewrite.mjs'
+import { installAllArgsOf, installAllCommandOf, pageUrlOf, rawUrlOf, SKILLS, sourceOf } from './lib/skills.mjs'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
@@ -342,8 +345,96 @@ async function main() {
     })
   }
 
+  await checkInstallAll(base, host)
+
   console.log(`verify-site: ${checks} checks, ${failed} failed`)
   process.exit(failed > 0 ? 1 : 0)
+}
+
+// Run curl with these arguments in a new temporary folder, then hand its result
+// and the files it left there to `inspect`. No shell, and no environment but
+// what curl needs: no proxy, and a home with no .curlrc.
+async function curlInNewFolder(args, inspect) {
+  const folder = await mkdtemp(path.join(tmpdir(), 'gaia-install-'))
+  try {
+    const run = spawnSync('curl', args, { cwd: folder, env: { PATH: process.env.PATH, HOME: folder }, encoding: 'utf8', timeout: 60_000 })
+    if (run.error) throw run.error
+    const written = (await readdir(folder, { recursive: true, withFileTypes: true }))
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)))
+      .sort()
+    return await inspect(folder, run, written)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+// Undefined when exactly the files of these skills were written.
+function writtenProblem(written, skills) {
+  const want = skills.map(sourceOf).sort()
+  if (written.join('\n') === want.join('\n')) return undefined
+  return `wrote [${written.join(', ')}], want [${want.join(', ')}]`
+}
+
+// The one command on the skills index that installs every skill (D-20).
+//
+// Nothing a server sends is ever run: whoever controls the server at `base`
+// would run it on this machine. The served block has to equal the command this
+// checkout expects, or nothing runs, and curl then gets arguments built from the
+// same list, pointed at `base`, with no shell.
+//
+// After the install, once per skill with that skill's URL broken: curl must
+// fail there and write nothing from that URL on. Breaking only the last URL
+// would prove nothing, because curl exits with the status of its last transfer
+// with or without --fail-early.
+async function checkInstallAll(base, host) {
+  let published = false
+  await check('the skills index has one install command for every skill', async () => {
+    const res = await get(base, '/skills.md')
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    const blocks = [...res.body.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+    if (blocks.length !== 1) return `${blocks.length} sh blocks, want 1`
+    if (blocks[0] !== installAllCommandOf(SKILLS, host)) return `the served command is not the expected one for ${host}, so nothing was run`
+    published = true
+    return undefined
+  })
+  if (!published) return
+
+  const args = installAllArgsOf(SKILLS, base)
+
+  await check('the install command writes every skill, byte for byte as served and as committed', () =>
+    curlInNewFolder(args, async (folder, run, written) => {
+      if (run.status !== 0) return `exit ${run.status}: ${run.stderr.trim()}`
+      const problem = writtenProblem(written, SKILLS)
+      if (problem) return problem
+      const defaultHost = JSON.parse(await readFile(path.join(appDir, 'generated', 'site.json'), 'utf8')).defaultDocsHost
+      for (const skill of SKILLS) {
+        const installed = await readFile(path.join(folder, sourceOf(skill)))
+        const served = await fetch(base + rawUrlOf(skill))
+        if (!installed.equals(Buffer.from(await served.arrayBuffer()))) return `${sourceOf(skill)} differs from ${rawUrlOf(skill)}`
+        // The build puts its own docs host into the skill it serves.
+        const committed = await readFile(path.join(appDir, '..', '..', sourceOf(skill)), 'utf8')
+        if (!installed.equals(Buffer.from(rewriteDefaultHost(committed, { from: defaultHost, to: host }), 'utf8'))) {
+          return `${sourceOf(skill)} differs from the committed skill`
+        }
+      }
+      return undefined
+    })
+  )
+
+  for (const [broken, skill] of SKILLS.entries()) {
+    const url = base + rawUrlOf(skill)
+    await check(`the install command fails and stops when the URL of ${skill.name} is missing`, () =>
+      curlInNewFolder(
+        args.map((arg) => (arg === url ? `${url}-missing` : arg)),
+        async (folder, run, written) => {
+          if (run.status === 0) return 'exit 0'
+          return writtenProblem(written, SKILLS.slice(0, broken))
+        }
+      )
+    )
+  }
 }
 
 main().catch((err) => {

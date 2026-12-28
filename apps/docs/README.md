@@ -186,6 +186,7 @@ written. The runner places a build from the commit under test at the named path:
 | `gaia` | the file given by `--binary` |
 | `gaia-linux` | the file given by `--linux-binary`, which defaults to `--binary` on a Linux host; a page that needs it with no Linux binary available fails and names `--linux-binary` |
 | `ansible` | the repository's `deploy/ansible` tree |
+| `example/<name>` | the files of `examples/<name>` as a fresh clone would have them; `<name>` needs a `compose.gaia.yaml`. Not for `env: systemd` |
 | `nextjs-leak` | test only: `scripts/scan-browser-leak.mjs` and the files of `test/fixtures/nextjs-leak`, which make the Next.js app leak its secret; refused for a page under `content/` or in a skill |
 
 **Expected output.** A `text` block that is the immediate next sibling of an `sh`
@@ -205,7 +206,7 @@ these keys:
 | `teardown` | a shell command that always runs at the end (may be empty) |
 | `timeout_seconds` | the budget for the whole run |
 | `assets` | optional: a map from a sandbox heredoc target (`~/...` or `/...`) to the repository file it must equal |
-| `client` | optional, `env: dir` only: `{ lang, dir }`, the project below `~/` that the page builds with a Gaia client; `lang` is `go` (Rust and JavaScript follow) |
+| `client` | optional, `env: dir` only: `{ lang, dir }`, the project below `~/` that the page builds with a Gaia client; `lang` is `go`, `rust` or `js` |
 
 **Heredoc byte-equality.** A page delivers a file with
 ``cat > <target> <<'EOF'``. When the spec lists that target under `assets`,
@@ -216,6 +217,47 @@ included). A file payload therefore cannot drift from `deploy/`.
 **Release pin.** `data/release.yaml` holds the release tag. `make guide-binary`
 stamps the binary with it, and `test/release-pin.test.mjs` fails when a page's
 `VERSION=` download assignment or `Gaia <version>` expected line differs from it.
+
+**Example downloads.** A block that downloads `examples/<name>` for a reader has a
+`REF=` line naming the branch or tag of the archive. All of them, in the guides
+and in the language skills, say `REF=main`, or all say the tag in
+`data/release.yaml`; the docs tests fail on anything else.
+`make release-pins VERSION=x.y.z` moves them to the new tag with the other pins,
+and changes nothing if they disagree. Client versions are not moved (see below).
+
+**Test-only pages.** A spec whose `source` is under `test/guides/` runs a page
+that is not published. `ansible-rerun.md` runs the Ansible deployment a second
+time, `nextjs-leak-scan.md` makes the Next.js app leak its secret and requires the
+scanner to report it (the `nextjs-leak` download key works only on such a page),
+and `clients-revoke.md` follows the lost-certificate steps of `cert.valid`.
+`clients-revoke` is meant for CI: it revokes a client, which a coding agent must
+not do from its own shell without the user asking. Revocation closes the client
+API to that client; a name that is also in `tls.admin_common_names` keeps admin
+access.
+
+**Client runs.** A spec with a `client` key runs twice in CI, with the published
+client and with `libs/`, and a waiver can invert the published run: see
+[Published client and `libs/`](#published-client-and-libs).
+
+**Adding a reference.** A new language needs:
+
+1. `examples/<name>/`, with a `compose.gaia.yaml` that joins the Docker Compose
+   stack and the client pinned to an exact published version.
+2. `content/integrations/<name>.md`, with its download block (`# step: download
+   example/<name>=./<name>`) and the same `REF=` as the other pages, its key in
+   `content/integrations/_meta.js`, and a spec `data/guides/integration-<name>.yaml`
+   with `after: [deployment-docker-compose]` and a `client` key.
+3. For a skill: an entry in `scripts/lib/skills.mjs`, then what the comment at
+   the top of that file lists, the install command on `content/skills/index.md`,
+   and a spec with `after: [skill]`.
+4. A new language of client also needs a recipe in `scripts/lib/client-swap.mjs`
+   and any toolchain step in `.github/workflows/ci.yml`. A new browser-facing
+   route in `examples/nextjs` needs its surface in
+   `scripts/scan-browser-leak.mjs`.
+5. `npm run urls:update` for the new URLs.
+
+Once the pages say `REF=<tag>`, that tag does not hold a reference added after
+it, so the new page's download fails for a reader until the next release.
 
 **Compose projects.** Every run sets `COMPOSE_PROJECT_NAME=gaia-guide-<spec>-<8 hex>`
 in the child environment. Compose prefers it to a file's top-level `name:`, so a
@@ -242,8 +284,8 @@ The last output line is exactly `PASS <spec>` or `FAIL <spec>: <reason>`.
 ## Published client and `libs/`
 
 A reference integration (the sample app of the Docker Compose guide and every
-example under `examples/`) runs twice in CI, both times against a daemon built
-from the commit under test:
+example under `examples/`, in its guide and in its language skill) runs twice in
+CI, both times against a daemon built from the commit under test:
 
 - **published**: the page as committed, with the client a reader installs today;
 - **local** (`--local-libs`): the same page with only that client dependency
@@ -253,15 +295,18 @@ So a daemon or `.proto` change that breaks either client fails the build.
 
 **The swap.** As soon as the project named by `client.dir` is complete (for Go:
 `go.mod`, `main.go` and `Dockerfile`), and before the next block, the runner
-copies `libs/go` to `<dir>/.libs/go`, replaces the module with it and runs
-`go mod tidy`, all with `GOWORK=off` (`scripts/lib/client-swap.mjs`). Nothing in
-the repository is changed.
+puts this repository's client into the project (`scripts/lib/client-swap.mjs`).
+Go: `libs/go` is copied to `<dir>/.libs/go`, the module is replaced with it and
+`go mod tidy` runs, all with `GOWORK=off`. Rust: a copy of `libs/rust` patches
+the crates.io crate and `cargo update` rewrites the lock file, so the host needs
+`cargo`. JavaScript: a stamped copy of `libs/js` is packed into the project and
+the manifest and lock file point at it. Nothing in the repository is changed.
 
 **The proof.** After the last block, in both kinds of run, the runner builds the
-`build` stage of the project's Dockerfile and reads the binary in it with
-`go version -m`. A published run must show the pinned version, and a local run
-the replacement into `./.libs/go`; anything else fails. The log has a
-`client proof` line.
+`build` stage of the project's Dockerfile and asks it which client it holds
+(`go version -m` on the binary, `cargo tree` for Rust, the installed package for
+JavaScript). A published run must show the pinned version, and a local run the
+copy of `libs/`; anything else fails. The log has a `client proof` line.
 
 ### Merging an intentional break
 
@@ -319,6 +364,11 @@ publish:
 3. Remove the `go` entry from `data/client-waiver.yaml`, if there is one.
 4. Run `npm --prefix apps/docs test`: it fails if the two Go programs pin
    different versions, if the heredoc differs, or if a stale waiver is left.
+
+For Rust and Next.js the pin is the exact version in
+`examples/rust-actix/Cargo.toml` and `examples/nextjs/package.json`. Move each
+with its lock file, remove a `rust` or `js` waiver, and run the same tests; they
+name the pages and skills that still state the old version.
 
 ## CI
 

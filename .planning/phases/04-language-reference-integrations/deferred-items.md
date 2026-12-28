@@ -26,3 +26,9 @@
   **Found by:** plan 04-12, one of three published-client runs of the Rust skill spec.
   **What:** the last block (restart the daemon, then `up -d --wait my-service`) failed with "my-service exited (1)"; its output shows Compose recreating `init` and `daemon`, and the spec passed when run again alone. The likely cause, not observed for the failing window, is that the shared image tag changed under the run, so `up` replaced the daemon while the service was still restarting. CI gives each spec its own runner.
   **Fix idea:** give the hero image a tag per run in the guide runner, or wait for the daemon (`up -d --wait daemon`) and `restart my-service` in the skills' recovery block, as the base skill's failure table says.
+
+- The header of the client waiver file still says the Rust and JavaScript recipes are to come
+  status: open
+  **Found by:** plan 04-13, completing the docs README.
+  **What:** `apps/docs/data/client-waiver.yaml` shows `lang: go` with "(rust and js when their recipes exist)". Both recipes exist since plans 04-09 and 04-10. Only the comment is wrong.
+  **Fix idea:** name the three languages, in the next change to that file.
