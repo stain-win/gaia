@@ -1,0 +1,17 @@
+# Run spec for the Rust and Actix integration guide (INTEG-04, INTEG-06):
+# scripts/run-guide.mjs runs the Docker Compose guide first, then every sh block of
+# the Rust page in the same sandbox. The page's download step is replaced with this
+# checkout's examples/rust-actix folder, so the example under test is the committed
+# one.
+#
+# The Compose guide's teardown removes the run's own Compose project, orphans
+# included (rust-actix is one for its compose.yaml), so this spec needs none.
+source: content/integrations/rust-actix.md
+env: dir
+after: [deployment-docker-compose]
+# The project this page builds with a Gaia client. The page runs twice in CI:
+# as committed, and with `--local-libs`, which swaps this client for libs/rust.
+client: { lang: rust, dir: ~/gaia-compose/rust-actix }
+teardown: ""
+# A cold run compiles the Gaia image and the service's whole dependency tree.
+timeout_seconds: 1700

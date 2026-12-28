@@ -1,0 +1,11 @@
+[package]
+name = "rust-actix"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The published Gaia client, at one exact version. Cargo.lock is committed and
+# the image builds with --locked.
+gaia-client = "=0.0.2"
+actix-web = { version = "4", default-features = false, features = ["macros"] }

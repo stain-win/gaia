@@ -12,3 +12,4 @@ Every integration joins the stack of [Deploy with Docker Compose](/deployment/do
 Each guide is tested: a script runs the commands on the page against that stack on each change to Gaia, including the commands that cause a failure and the ones that fix it.
 
 - [Go](/integrations/go): an HTTP service built on the Go client library.
+- [Rust and Actix](/integrations/rust-actix): an Actix Web service built on the Rust client library.

@@ -12,7 +12,7 @@
 // Every tool is called with an argument array through `run(command, args,
 // { cwd, env })`, which the runner replaces with one that obeys its deadline.
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, readFile, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { repoFiles } from './example-files.mjs'
 
@@ -20,6 +20,11 @@ const GO_MODULE = 'github.com/stain-win/gaia/libs/go'
 // Inside the client project, so `COPY . .` in its Dockerfile takes it along.
 const GO_LOCAL = './.libs/go'
 const GO_MANIFESTS = ['examples/go-service/go.mod', 'deploy/docker/app/go.mod']
+
+const RUST_CRATE = 'gaia-client'
+// Relative to the client project, so `COPY . .` in its Dockerfile takes it along.
+const RUST_LOCAL = '.libs/gaia-client'
+const RUST_MANIFEST = 'examples/rust-actix/Cargo.toml'
 
 /** Run a command to completion: `{ code, output }`, standard output and error together. */
 function runTool(command, args, { cwd, env = process.env }) {
@@ -74,6 +79,52 @@ export function goClientSource(buildInfo) {
 }
 
 /**
+ * What `cargo tree -i gaia-client` says about the client in one build. A bare
+ * version is the published crate; a path into .libs is this repository's. A
+ * patch that Cargo ignored only warns, exits 0 and leaves the bare version, so
+ * it reads as published. Anything else throws.
+ *
+ * @param {string} tree output of `cargo tree`, warnings included
+ * @returns {{source: 'published' | 'local', version: string, evidence: string}}
+ */
+export function rustClientSource(tree) {
+  const found = tree.split('\n').filter((line) => line.startsWith(`${RUST_CRATE} v`))
+  if (found.length !== 1) {
+    throw new Error(`client proof: expected one ${RUST_CRATE} line in the dependency tree, found ${found.length}`)
+  }
+  const evidence = found[0].trim()
+  const [, version, origin] = evidence.match(/^\S+ v(\S+)(?: \((.+)\))?$/) ?? []
+  if (version === undefined) throw new Error(`client proof: unreadable dependency line: ${evidence}`)
+  if (origin === undefined) return { source: 'published', version, evidence }
+  if (origin.endsWith(`/${RUST_LOCAL}`)) return { source: 'local', version, evidence }
+  throw new Error(`client proof: the client comes from ${JSON.stringify(origin)}, not from ${RUST_LOCAL}`)
+}
+
+/** The exact version a Cargo manifest requires of the client, without the `=`. */
+export function cargoPin(manifest, file) {
+  const found = manifest.match(/^gaia-client\s*=\s*(?:"([^"]*)"|\{[^}]*?\bversion\s*=\s*"([^"]*)")/m)
+  if (!found) throw new Error(`${file} does not require ${RUST_CRATE}`)
+  const required = found[1] ?? found[2]
+  const exact = required.match(/^=(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)
+  if (!exact) throw new Error(`${file} requires ${RUST_CRATE} ${JSON.stringify(required)}, not an exact "=x.y.z"`)
+  return exact[1]
+}
+
+/** `manifest` with the version of its `[package]` table, and no other, set to `version`. */
+export function withPackageVersion(manifest, version) {
+  let table = ''
+  let replaced = 0
+  const lines = manifest.split('\n').map((line) => {
+    table = line.match(/^\[+([^\]]+)\]/)?.[1] ?? table
+    if (table !== 'package' || !/^version\s*=\s*"[^"]*"/.test(line)) return line
+    replaced += 1
+    return `version = "${version}"`
+  })
+  if (replaced !== 1) throw new Error(`expected one version line in [package], found ${replaced}`)
+  return lines.join('\n')
+}
+
+/**
  * Why a proof is not the one the run needs, or null.
  *
  * @param {{source: string, version: string}} proof
@@ -85,6 +136,30 @@ export function proofProblem(proof, { local, pin }) {
   }
   if (proof.source !== 'published') return 'the run with the published client was built with libs/'
   return proof.version === pin ? null : `the image was built with client ${proof.version}, but the pinned version is ${pin}`
+}
+
+/**
+ * Build the Dockerfile's `build` stage from the project directory (the layers of
+ * the page's own build, so it costs little) and run `command` in it. The tag
+ * belongs to this call and is removed again.
+ */
+async function inBuildStage(dir, tag, command, run) {
+  const options = { cwd: dir, env: process.env }
+  await must(run, 'docker', ['build', '--load', '--target', 'build', '-t', tag, '.'], options)
+  try {
+    return await must(run, 'docker', ['run', '--rm', '--network', 'none', tag, ...command], options)
+  } finally {
+    await run('docker', ['rmi', tag], options)
+  }
+}
+
+/** Copy this checkout's libs/<lib> to `to`. */
+async function copyLibrary(lib, repoRoot, to) {
+  for (const file of repoFiles(`libs/${lib}`, repoRoot)) {
+    const dest = path.join(to, file)
+    await mkdir(path.dirname(dest), { recursive: true })
+    await copyFile(path.join(repoRoot, 'libs', lib, file), dest)
+  }
 }
 
 const go = {
@@ -106,11 +181,7 @@ const go = {
   },
 
   async swap(dir, repoRoot, { run = runTool } = {}) {
-    for (const file of repoFiles('libs/go', repoRoot)) {
-      const to = path.join(dir, GO_LOCAL, file)
-      await mkdir(path.dirname(to), { recursive: true })
-      await copyFile(path.join(repoRoot, 'libs', 'go', file), to)
-    }
+    await copyLibrary('go', repoRoot, path.join(dir, GO_LOCAL))
     // The runner's own environment, not the blocks': their HOME is the sandbox,
     // and a module cache there is read-only and could not be removed.
     const options = { cwd: dir, env: { ...process.env, GOWORK: 'off' } }
@@ -119,23 +190,44 @@ const go = {
     return `${GO_MODULE} => ${GO_LOCAL} (a copy of libs/go)`
   },
 
-  /**
-   * Build the Dockerfile's `build` stage from the project directory (the layers
-   * of the page's own build, so it costs little) and read the binary in it. The
-   * tag belongs to this call and is removed again.
-   */
+  /** Read the client out of the binary in the build stage. */
   async proof(dir, tag, { run = runTool } = {}) {
-    const options = { cwd: dir, env: process.env }
-    await must(run, 'docker', ['build', '--load', '--target', 'build', '-t', tag, '.'], options)
-    try {
-      return goClientSource(await must(run, 'docker', ['run', '--rm', '--network', 'none', tag, 'go', 'version', '-m', '/out'], options))
-    } finally {
-      await run('docker', ['rmi', tag], options)
-    }
+    return goClientSource(await inBuildStage(dir, tag, ['go', 'version', '-m', '/out'], run))
   }
 }
 
-export const RECIPES = { go }
+const rust = {
+  files: ['Cargo.toml', 'Cargo.lock', 'src/main.rs', 'Dockerfile'],
+
+  async pin(repoRoot) {
+    return cargoPin(await readFile(path.join(repoRoot, RUST_MANIFEST), 'utf8'), RUST_MANIFEST)
+  },
+
+  /**
+   * Patch crates.io with a copy of libs/rust. Cargo ignores a patch whose version
+   * does not match the requirement, so the copy takes the pinned version first.
+   */
+  async swap(dir, repoRoot, { run = runTool } = {}) {
+    const manifest = path.join(dir, 'Cargo.toml')
+    const project = await readFile(manifest, 'utf8')
+    const version = cargoPin(project, 'Cargo.toml')
+    await copyLibrary('rust', repoRoot, path.join(dir, RUST_LOCAL))
+    const copy = path.join(dir, RUST_LOCAL, 'Cargo.toml')
+    await writeFile(copy, withPackageVersion(await readFile(copy, 'utf8'), version))
+    await writeFile(manifest, `${project}\n[patch.crates-io]\n${RUST_CRATE} = { path = "${RUST_LOCAL}" }\n`)
+    // The image builds with --locked, so the lock file has to name the copy.
+    await must(run, 'cargo', ['update', '-p', RUST_CRATE], { cwd: dir, env: process.env })
+    return `${RUST_CRATE} => ${RUST_LOCAL} (a copy of libs/rust as version ${version})`
+  },
+
+  /** Ask Cargo in the build stage which client the locked graph holds. */
+  async proof(dir, tag, { run = runTool } = {}) {
+    const command = ['cargo', 'tree', '--locked', '--offline', '-i', RUST_CRATE]
+    return rustClientSource(await inBuildStage(dir, tag, command, run))
+  }
+}
+
+export const RECIPES = { go, rust }
 
 /** Whether every file the recipe needs is in `dir`. A page may write them one by one. */
 export async function isComplete(dir, recipe) {
