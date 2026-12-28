@@ -127,7 +127,7 @@ The service reads `production/database_url` once, before it listens, and keeps i
 Three things the code does itself, because the client does not:
 
 - It builds the configuration with `GaiaClientConfig::new` from `GAIA_ADDRESS`, `GAIA_CA_CERT`, `GAIA_CLIENT_CERT` and `GAIA_CLIENT_KEY`. `GaiaClientConfig::from_env` reads the address from another variable, `GAIA_SERVER_ADDRESS`, so the example does not use it.
-- It reads each of the three bundle files before it connects. The client's own file errors carry no path, so they cannot say which file is wrong.
+- It reads each of the three bundle files before it connects and checks that each holds a PEM certificate or key. The client's own file errors carry no path, and it connects even with a file that is no certificate, so its errors cannot say which file is wrong.
 - It gives connecting and reading 10 seconds together. The client sets no time limit for connecting, and a daemon that never answers would otherwise hold the start for as long as the operating system waits.
 
 ## When it does not start
