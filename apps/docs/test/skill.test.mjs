@@ -384,6 +384,19 @@ test('D-21: each skill page installs its skill to exactly the path Claude Code r
   }
 })
 
+// One paste installs them all. `--fail-early` makes curl stop with a non-zero
+// exit at the first URL that fails; scripts/verify-site.mjs runs the command.
+test('D-20: the index page installs every listed skill with one command, in the list order', async () => {
+  const host = await defaultHost()
+  const index = await readFile(path.join(appDir, 'content', 'skills', 'index.md'), 'utf8')
+  const commands = [...index.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+  assert.equal(commands.length, 1, 'one install command')
+  assert.equal(
+    commands[0],
+    ['curl -fsSL --fail-early --create-dirs', ...list.SKILLS.map((skill) => `  -o ${list.sourceOf(skill)} ${host}${list.rawUrlOf(skill)}`)].join(' \\\n')
+  )
+})
+
 test('D-23: the skills URLs are published and /skills is no longer reserved', async () => {
   const manifest = await manifestUrls()
   for (const url of ['/skills', ...list.SKILLS.map(list.pageUrlOf), ...urls.RAW_URLS]) {

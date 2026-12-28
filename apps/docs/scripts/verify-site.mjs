@@ -4,12 +4,15 @@
 // Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
 // final `verify-site: <n> checks, <m> failed`. Exit 0 all passed, 1 any
 // failed, 2 bad usage.
-import { readFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { request } from 'node:http'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseManifest, RAW_URLS } from './check-urls.mjs'
-import { pageUrlOf, rawUrlOf, SKILLS } from './lib/skills.mjs'
+import { rewriteDefaultHost } from './lib/docs-host-rewrite.mjs'
+import { pageUrlOf, rawUrlOf, SKILLS, sourceOf } from './lib/skills.mjs'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
@@ -342,8 +345,91 @@ async function main() {
     })
   }
 
+  await checkInstallAll(base, host)
+
   console.log(`verify-site: ${checks} checks, ${failed} failed`)
   process.exit(failed > 0 ? 1 : 0)
+}
+
+// Run a shell command in a new temporary folder, then hand the folder and the
+// result to `inspect`. The command and the folder are arguments of bash, never
+// text put together for a shell.
+async function inNewFolder(command, inspect) {
+  const folder = await mkdtemp(path.join(tmpdir(), 'gaia-install-'))
+  try {
+    const run = spawnSync('bash', ['-c', command], { cwd: folder, encoding: 'utf8', timeout: 60_000 })
+    return await inspect(folder, run)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+// The bytes of a file, or undefined when there is none.
+async function bytesOf(file) {
+  try {
+    return await readFile(file)
+  } catch (err) {
+    if (err.code === 'ENOENT') return undefined
+    throw err
+  }
+}
+
+// The one command on the skills index that installs every skill (D-20), run as
+// the served markdown copy states it, against this container. Then once per
+// skill with that skill's URL broken: curl must fail there and write nothing
+// from that URL on. Breaking only the last URL would prove nothing, because
+// curl exits with the status of its last transfer with or without --fail-early.
+async function checkInstallAll(base, host) {
+  let command
+  await check('the skills index has one install command for every skill', async () => {
+    const res = await get(base, '/skills.md')
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    const blocks = [...res.body.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+    if (blocks.length !== 1) return `${blocks.length} sh blocks, want 1`
+    const missing = SKILLS.filter((skill) => !blocks[0].includes(`${host}${rawUrlOf(skill)}`))
+    if (missing.length > 0) return `no ${host} URL for ${missing.map((skill) => skill.name).join(', ')}`
+    command = rewriteDefaultHost(blocks[0], { from: host, to: base })
+    return undefined
+  })
+  if (command === undefined) return
+
+  await check('the install command writes every skill, byte for byte as served and as committed', () =>
+    inNewFolder(command, async (folder, run) => {
+      if (run.status !== 0) return `exit ${run.status}: ${run.stderr.trim()}`
+      const defaultHost = JSON.parse(await readFile(path.join(appDir, 'generated', 'site.json'), 'utf8')).defaultDocsHost
+      for (const skill of SKILLS) {
+        const installed = await bytesOf(path.join(folder, sourceOf(skill)))
+        if (installed === undefined) return `${sourceOf(skill)} was not written`
+        const served = await fetch(base + rawUrlOf(skill))
+        if (!installed.equals(Buffer.from(await served.arrayBuffer()))) return `${sourceOf(skill)} differs from ${rawUrlOf(skill)}`
+        // The build puts its own docs host into the skill it serves.
+        const committed = await readFile(path.join(appDir, '..', '..', sourceOf(skill)), 'utf8')
+        if (!installed.equals(Buffer.from(rewriteDefaultHost(committed, { from: defaultHost, to: host }), 'utf8'))) {
+          return `${sourceOf(skill)} differs from the committed skill`
+        }
+      }
+      return undefined
+    })
+  )
+
+  for (const [broken, skill] of SKILLS.entries()) {
+    const url = base + rawUrlOf(skill)
+    await check(`the install command fails and stops when the URL of ${skill.name} is missing`, () => {
+      // Each URL ends its line or the command, so a longer URL is not touched.
+      const parts = command.split(url)
+      if (parts.length !== 2) return `${url} is in the command ${parts.length - 1} times, want 1`
+      return inNewFolder(parts.join(`${url}-missing`), async (folder, run) => {
+        if (run.status === 0) return 'exit 0'
+        for (const [i, other] of SKILLS.entries()) {
+          const written = (await bytesOf(path.join(folder, sourceOf(other)))) !== undefined
+          if (written && i >= broken) return `${sourceOf(other)} was written`
+          if (!written && i < broken) return `${sourceOf(other)}, before the broken URL, was not written`
+        }
+        return undefined
+      })
+    })
+  }
 }
 
 main().catch((err) => {
