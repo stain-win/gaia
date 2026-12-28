@@ -96,6 +96,8 @@ Short forms: `DOCS` = `apps/docs`; `T` = `apps/docs/test`; `S` = `apps/docs/scri
 | T-04-53 (04-13) | Repudiation | known gaps forgotten | low | mitigate | CLOSED | `.planning/todos/pending/{bump-client-pins-after-release,doctor-misses-open-service-key,rust-client-tonic-upgrade}.md` |
 | T-04-SC (04-13) | Tampering | package installs | low | accept | CLOSED (accepted) | No manifest changed in this plan |
 | T-04-56 (04-13, found during execution) | Tampering / EoP | command execution in `verify-site.mjs` | high | mitigate | CLOSED | `S/verify-site.mjs:398`: the served block must equal the local command or nothing runs. `:404`: arguments come from the local list. `:360`: `curl` without a shell, the script's only process launch. Five hostile cases in `T/verify-site.test.mjs:78-97` |
+| T-04-57 (review fix) | EoP | an agent registers a new name after a deliberate revocation | medium | mitigate | CLOSED | `0b248f6`: messages in `GO/startup.go`, `RS/src/startup.rs`, `NX/lib/startup-error.ts` and the failure tables of all four skills say to ask the operator first; test in `T/skill.test.mjs` |
+| T-04-58 (review fix) | Info disclosure | an interrupted import leaves the plaintext seed file (zsh) | low | mitigate | CLOSED | `0b248f6`: `trap 'exit 130' INT TERM HUP` beside the `EXIT` trap, required by `S/lib/extract-commands.mjs`; tested in `T/pasted-blocks.test.mjs` |
 
 ---
 
@@ -132,3 +134,7 @@ Accepted in the plans the phase was executed from; the auditor checked each reas
 | Date | Threats | Closed | Open | Run by |
 |---|---|---|---|---|
 | 2026-12-28 | 69 | 69 | 0 | `gsd-security-auditor` |
+| 2026-12-28 | 69 | 69 | 0 | `gsd-security-auditor`, re-check of `eaee7e8..7744a95` after the code review fixes |
+| 2026-12-28 | 71 | 71 | 0 | the orchestrator: T-04-57 and T-04-58, found by the re-check, fixed in `0b248f6` with tests; not audited again |
+
+Line numbers in the register are those of `eaee7e8`; the re-check confirmed each mitigation at its new place.
