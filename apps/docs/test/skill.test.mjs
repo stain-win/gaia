@@ -12,6 +12,7 @@ import { parse as parseYaml } from 'yaml'
 import * as surface from '../scripts/build-agent-surface.mjs'
 import * as urls from '../scripts/check-urls.mjs'
 import * as lib from '../scripts/lib/extract-commands.mjs'
+import * as runner from '../scripts/run-guide.mjs'
 import * as list from '../scripts/lib/skills.mjs'
 
 const HOST = 'https://docs.example.test'
@@ -211,18 +212,105 @@ test('D-22: every committed skill has the frontmatter Claude Code reads', async 
   }
 })
 
-test('D-22: every absolute URL in the skill is on the default docs host and maps to a manifest URL', async () => {
+// The one address outside the docs a language skill may hold: the archive its
+// download block fetches. Its variable is set on the line above the download.
+const ARCHIVE_URL = 'https://github.com/stain-win/gaia/archive/$REF.tar.gz'
+
+// Every absolute URL of `text` that is neither a docs URL of the manifest nor in
+// `others`. A URL ends at whitespace, a closing bracket or quote; sentence
+// punctuation after it is not part of it.
+function urlProblems(text, { host, manifest, others = [] }) {
+  return [...text.matchAll(/https?:\/\/[^\s)`'"<>]+/g)]
+    .map((m) => m[0].replace(/[.,;:]+$/, ''))
+    .filter((url) => !others.includes(url))
+    .filter((url) => !url.startsWith(`${host}/`) || !manifest.has(url.slice(host.length).replace(/\.md$/, '')))
+}
+
+test('D-22: every absolute URL in a skill is a published docs URL, or the archive in a language skill', async () => {
   const host = await defaultHost()
   const manifest = await manifestUrls()
-  const text = await readFile(SKILL_FILE, 'utf8')
-  // A URL ends at whitespace, a closing bracket or quote; sentence punctuation after it is not part of it.
-  const found = [...text.matchAll(/https?:\/\/[^\s)`'"<>]+/g)].map((m) => m[0].replace(/[.,;:]+$/, ''))
-  assert.ok(found.length > 0, 'the skill links the docs')
-  for (const url of found) {
-    assert.ok(url.startsWith(`${host}/`), `${url} is not on the default docs host ${host}`)
-    const target = url.slice(host.length).replace(/\.md$/, '')
-    assert.ok(manifest.has(target), `${url} maps to ${target}, which is not in urls.manifest`)
+  for (const skill of list.SKILLS) {
+    const text = await committed(skill)
+    assert.ok(text.includes(`${host}/`), `${skill.name} links the docs`)
+    assert.deepEqual(urlProblems(text, { host, manifest, others: skill.example ? [ARCHIVE_URL] : [] }), [], skill.name)
   }
+})
+
+test('the URL rule rejects a look-alike host, another archive and an unpublished page', async () => {
+  const host = await defaultHost()
+  const manifest = await manifestUrls()
+  const problems = (url) => urlProblems(`See ${url} for more.`, { host, manifest, others: [ARCHIVE_URL] })
+  for (const bad of [
+    `${host}.evil.test/concepts`,
+    `${host}/no-such-page`,
+    'https://github.com/stain-win-x/gaia/archive/$REF.tar.gz',
+    'https://github.com/stain-win/gaia/archive/main.tar.gz',
+    'http://example.com/install.sh'
+  ]) {
+    assert.deepEqual(problems(bad), [bad], bad)
+  }
+  for (const good of [`${host}/concepts`, `${host}/concepts.md`, ARCHIVE_URL]) assert.deepEqual(problems(good), [], good)
+})
+
+// --- the language skills (D-18, D-20, D-22) ---
+
+test('D-20: a language skill points to the base skill by its published URL and is shorter than it', async () => {
+  const host = await defaultHost()
+  const base = await committed(list.SKILLS[0])
+  const languages = list.SKILLS.filter((skill) => skill.example)
+  assert.ok(languages.length > 0, 'no language skill is listed')
+  for (const skill of languages) {
+    const text = await committed(skill)
+    assert.ok(text.includes(`${host}${list.pageUrlOf(list.SKILLS[0])}`), `${skill.name} names the base skill's URL`)
+    assert.ok(text.split('\n').length < base.split('\n').length, `${skill.name} is shorter than the base skill`)
+  }
+})
+
+test('D-22: every listed skill is the source of a guide spec, and a language skill runs after the base skill', async () => {
+  const specs = await runner.loadSpecs()
+  for (const skill of list.SKILLS) {
+    const spec = specs.find((s) => s.sourcePath === path.join(repoRoot, list.sourceOf(skill)))?.spec
+    assert.ok(spec, `${skill.name} has no guide spec, so CI runs none of its commands`)
+    if (!skill.example) continue
+    assert.deepEqual(spec.after, ['skill'], skill.name)
+    assert.equal(spec.client?.dir, '~/gaia-compose/my-service', `${skill.name}: the project built on the client`)
+  }
+})
+
+// The download a language skill runs is the guide's, into my-service: same archive, same REF, same refusal.
+test('a language skill downloads its example as the guide does, into my-service', async () => {
+  const specs = await runner.loadSpecs()
+  for (const skill of list.SKILLS.filter((s) => s.example)) {
+    const name = path.posix.basename(skill.example)
+    const step = (code, dest) => code.split('\n')[2] === `# step: download example/${name}=./${dest}`
+    let guide
+    for (const { sourcePath } of specs) {
+      const blocks = lib.runnableBlocks(await readFile(sourcePath, 'utf8'), path.basename(sourcePath))
+      guide ??= blocks.find((b) => step(b.code, name))
+    }
+    assert.ok(guide, `a guide downloads examples/${name}`)
+    const own = lib.runnableBlocks(await committed(skill), 'SKILL.md').find((b) => step(b.code, 'my-service'))
+    assert.ok(own, `${skill.name} downloads its example into my-service`)
+    const moved = guide.code
+      .split('\n')
+      .slice(3)
+      .join('\n')
+      .replaceAll(`-e ${name} `, '-e my-service ')
+      .replaceAll(`./${name}`, './my-service')
+    assert.equal(own.code.split('\n').slice(3).join('\n'), moved)
+  }
+})
+
+// --- order (AGENT-05) ---
+
+test('the sidebar and the index page follow the order of the list', async () => {
+  const meta = (await import('../content/skills/_meta.js')).default
+  assert.deepEqual(Object.keys(meta), ['index', ...list.SKILLS.map((skill) => skill.name)])
+  const index = await readFile(path.join(appDir, 'content', 'skills', 'index.md'), 'utf8')
+  assert.deepEqual(
+    [...index.matchAll(/^- \[[^\]]+\]\((\/skills\/[a-z0-9-]+)\)/gm)].map((m) => m[1]),
+    list.SKILLS.map(list.pageUrlOf)
+  )
 })
 
 test('D-21: each skill page installs its skill to exactly the path Claude Code reads, from the raw URL', async () => {
