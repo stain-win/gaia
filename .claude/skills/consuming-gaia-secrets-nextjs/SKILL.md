@@ -224,8 +224,9 @@ docker compose -f compose.yaml -f compose.my-service.yaml exec -T my-service wge
 ```
 
 Other failures, by what the line says. Where it names `nextjs`, read your own
-client, `my-service`. Never run a `gaia clients register` command that a message
-mentions: the client is registered already.
+client, `my-service`. Run a `gaia clients register` command that a message
+mentions only after `client is not registered`; otherwise the client is
+registered already.
 
 | The line says | Fix |
 |---------------|-----|
