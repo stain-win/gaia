@@ -1,3 +1,5 @@
+# Next.js standalone output copies .env files into the final image.
+.env*
 node_modules
 .next
 next-env.d.ts

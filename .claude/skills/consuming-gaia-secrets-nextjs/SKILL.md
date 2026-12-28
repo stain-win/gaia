@@ -51,8 +51,8 @@ rm -rf "$tmp"
 
 The only Gaia dependency is the published client. Write this exact version in
 `package.json`, with no `^` or `~`, commit `package-lock.json` and install with
-`npm ci`. npm also holds `0.1.0`, an older release with a higher number, which a
-range such as `>=0.0.2` admits:
+`npm ci --ignore-scripts`, as the `Dockerfile` does. npm also holds `0.1.0`, an
+older release with a higher number, which a range such as `>=0.0.2` admits:
 
 ```json file=examples/nextjs/package.json
     "@stain-win/gaia-client": "0.0.2",

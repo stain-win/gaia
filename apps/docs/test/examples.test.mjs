@@ -110,6 +110,14 @@ function dockerfileProblems(text) {
   return problems
 }
 
+// A Next.js build copies .env files into its standalone output, and so into the
+// final image. A Node project therefore keeps them out of the build context.
+function ignoreProblems(files) {
+  if (!files.has('package.json') || !files.has('.dockerignore')) return []
+  const listed = files.get('.dockerignore').split('\n').some((l) => l.trim() === '.env*')
+  return listed ? [] : ['files: .dockerignore does not list .env*, so a .env file reaches the image']
+}
+
 /** The manifest's problems: the published client at one exact version, not overridden. */
 function pinProblems(files) {
   const goMod = files.get('go.mod')
@@ -163,6 +171,7 @@ export function exampleProblems({ name, files, host, published, specs }) {
   if (files.has('compose.gaia.yaml')) problems.push(...composeProblems(name, files.get('compose.gaia.yaml')))
   if (files.has('Dockerfile')) problems.push(...dockerfileProblems(files.get('Dockerfile')))
   problems.push(...pinProblems(files))
+  problems.push(...ignoreProblems(files))
 
   const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   for (const [file, text] of files) {
@@ -212,7 +221,7 @@ const goodFiles = () =>
         ''
       ].join('\n'),
       '.gitignore': '/demo\n',
-      '.dockerignore': '.git\n',
+      '.dockerignore': '.git\n.env*\n',
       'go.mod': `module example.com/demo\n\nrequire ${GO_CLIENT} v0.0.1\n`
     })
   )
@@ -278,6 +287,10 @@ const BAD = [
   ['a loose npm version', withManifest('package.json', `{"dependencies":{"${NPM_CLIENT}":"^0.0.2"}}`), /exact version/],
   ['an npm override', withManifest('package.json', `{"dependencies":{"${NPM_CLIENT}":"0.0.2"},"overrides":{"${NPM_CLIENT}":"file:x"}}`), /overrides/],
   ['an unpublished docs URL', (i) => i.published.clear(), /not in urls\.manifest/],
+  ['env files in a Node build context', (i) => {
+    withManifest('package.json', `{"dependencies":{"${NPM_CLIENT}":"0.0.2"}}`)(i)
+    edit('.dockerignore', '.env*\n', '')(i)
+  }, /does not list \.env\*/],
   ['no spec', (i) => (i.specs = []), /no integration-\* spec/],
   ['a spec with another name', (i) => (i.specs[0].name = 'demo'), /no integration-\* spec/]
 ]
