@@ -609,5 +609,7 @@ The opposite mistake gives no message: a key that other users can read loads nor
 
 ## Next steps
 
+- [Integrations](/integrations): add a [Go](/integrations/go), [Rust and Actix](/integrations/rust-actix) or [Next.js](/integrations/nextjs) service that reads a secret from this stack.
+- [Agent skills](/skills): let a coding agent wire a service into this stack.
 - [Concepts](/concepts): clients, namespaces, policies and how access is decided.
 - [`gaia clients register`](/reference/cli/clients-register): register a client for your own application and write its certificate bundle.

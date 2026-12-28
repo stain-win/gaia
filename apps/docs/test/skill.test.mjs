@@ -186,7 +186,7 @@ test('D-23: a manifest line for the raw skill URL does not trip rule 1 (it is pu
 })
 
 test('the summary sentence names the new sections and still ends with the troubleshooting clause', () => {
-  for (const word of ['quickstart', 'concepts', 'Docker Compose, systemd and Ansible', 'consuming-gaia-secrets agent skill']) {
+  for (const word of ['quickstart', 'concepts', 'Docker Compose, systemd and Ansible', 'integrations for Go, Rust/Actix and Next.js', 'consuming-gaia-secrets agent skill']) {
     assert.ok(surface.SUMMARY.includes(word), `${word}: ${surface.SUMMARY}`)
   }
   assert.ok(surface.SUMMARY.endsWith('and troubleshooting for gaia doctor checks.'), surface.SUMMARY)
