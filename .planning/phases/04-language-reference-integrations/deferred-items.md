@@ -18,6 +18,6 @@
 
 - A guide run can fail when another run on the same machine rewrites `gaia-hero:local`
   status: open
-  **Found by:** plan 04-12, one of five published-client runs of the Rust skill spec.
+  **Found by:** plan 04-12, one of three published-client runs of the Rust skill spec.
   **What:** the last block (restart the daemon, then `up -d --wait my-service`) failed with "my-service exited (1)"; its output shows Compose recreating `init` and `daemon`, and the spec passed when run again alone. The likely cause, not observed for the failing window, is that the shared image tag changed under the run, so `up` replaced the daemon while the service was still restarting. CI gives each spec its own runner.
   **Fix idea:** give the hero image a tag per run in the guide runner, or wait for the daemon (`up -d --wait daemon`) and `restart my-service` in the skills' recovery block, as the base skill's failure table says.

@@ -178,13 +178,14 @@ See `key-decisions` above.
 - **Fix:** each names its example folder and the guide that downloads it.
 - **Committed in:** `462547e`
 
-**Also outside the plan's file list:** `apps/docs/content/skills/consuming-gaia-secrets.md` (its "Connect" bullet; the plan's Task 2 lists it, the frontmatter does too) and `deferred-items.md`.
+**Also outside the plan's file list:** only `deferred-items.md`.
 
 **Total deviations:** 3 auto-fixed. No new package.
 
 ## Issues Encountered
 
-- One published-client run of `skill-rust-actix` failed at its last block with "my-service exited (1)", while Compose recreated `init` and `daemon`. It passed when run again alone. The likely cause is the shared `gaia-hero:local` tag changing under the run; this was not observed for the failing window. Logged in `deferred-items.md`.
+- One of the three published-client runs of `skill-rust-actix` (the final tree, beside the `skill` run) failed at its last block, 32 of 32, with `container ...-my-service-1 exited (1)`, while Compose recreated `init` and `daemon`. It passed when run again alone. The likely cause, not proven, is the shared `gaia-hero:local` tag changing under the run: plan 04-11 wrote it too and, as the orchestrator reports, saw the same recreation in one of its runs. Successful blocks print no output, so their logs cannot show whether they recreated anything. Guide runs on one machine should go one after the other. Logged in `deferred-items.md`.
+- Expected failures: the first docs build stopped at `check-urls` with the four new URLs missing from the manifest, before `urls:update`; three new tests failed before the base skill was edited (31 of 34 passed).
 - The session's guard on protected files refused the first edit of the base skill's frontmatter and asked for the whole frontmatter block in one edit; it was sent that way.
 
 ## Checked with a throwaway Compose project
@@ -206,5 +207,8 @@ None - no external service configuration required.
 - Plan 13 (one install command): each skill page holds exactly one `sh` block, and a test asserts it.
 - The docs image was not rebuilt here; its two new lines are checked by `docs-host.test.mjs`.
 - D-23 (which skill loads for a task) is still open.
+- The base skill's description is repeated in `.claude/CLAUDE.md`; changing it leaves that row stale, and D-30 allows no further edit there.
+- The base skill is 345 lines, and each language skill must stay shorter (a test asserts it).
+- The recovery block of all three language skills prints no service log when `up --wait` fails, so such a failure shows no cause.
 
 ## Self-Check: PASSED
