@@ -177,8 +177,10 @@ function pasteProblems(where, lines) {
   }
   body.forEach((line, i) => {
     const seed = />\s*(\S*-secrets\.json)\b/.exec(line)?.[1]
-    if (seed && !body.slice(0, i).includes(`trap 'rm -f ${seed}' EXIT`)) {
-      errors.push(`${where}: set \`trap 'rm -f ${seed}' EXIT\` before writing ${seed}`)
+    const before = body.slice(0, i)
+    // zsh does not run an EXIT trap when a signal ends the subshell.
+    if (seed && !(before.includes(`trap 'rm -f ${seed}' EXIT`) && before.includes("trap 'exit 130' INT TERM HUP"))) {
+      errors.push(`${where}: set \`trap 'rm -f ${seed}' EXIT\` and \`trap 'exit 130' INT TERM HUP\` before writing ${seed}`)
     }
   })
   return errors

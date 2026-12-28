@@ -131,7 +131,7 @@ export function explain(err: unknown): StartupError {
       if (message.includes('client has been revoked')) {
         return new StartupError(
           'client has been revoked',
-          'register a new client name, import the secret under it and mount its bundle; a revoked name stays revoked',
+          'ask the operator, who may have revoked it on purpose; only with their agreement register a new client name, import the secret under it and mount its bundle',
           URL_CERT_VALID
         )
       }

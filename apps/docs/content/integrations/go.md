@@ -74,6 +74,7 @@ EOF
 docker compose run --rm admin clients register go-service -o /creds/go-service --policy /seed/go-service-policy.json --json
 umask 077
 trap 'rm -f seed/go-service-secrets.json' EXIT
+trap 'exit 130' INT TERM HUP
 cat > seed/go-service-secrets.json <<'EOF'
 {"go-service":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF

@@ -548,6 +548,17 @@ test('D-26: no shell block in a skill revokes a client', async () => {
   }
 })
 
+test('a skill sends a revoked client to the operator before any new registration', async () => {
+  for (const skill of list.SKILLS) {
+    const rows = (await committed(skill)).split('\n').filter((l) => l.startsWith('|') && l.includes('client has been revoked'))
+    assert.ok(rows.length > 0, `${skill.name}: no row for a revoked client`)
+    for (const row of rows) {
+      const ask = row.indexOf('ask the operator')
+      assert.ok(ask > 0 && ask < row.indexOf('register a new name'), `${skill.name}: ${row}`)
+    }
+  }
+})
+
 test('D-19: no skill suggests a wider key mode or a root user', async () => {
   const weakens = (s) => WEAKENING.some((pattern) => pattern.test(s))
   for (const bad of ['chmod 644 my-service.key', 'chmod -R 0755 state/creds', 'chmod go+r my-service.key', 'user: "0:0"', 'user: root', 'docker compose run --user root admin', 'sudo cat my-service.key']) {

@@ -150,7 +150,7 @@ pub fn status_failure(code: i32, detail: &str) -> StartupError {
         // unregistered client. A policy changes neither.
         7 if detail.contains("client has been revoked") => StartupError {
             cause: "client has been revoked".to_string(),
-            fix: "register a new client name, import the secret under it and mount its bundle; a revoked name stays revoked",
+            fix: "ask the operator, who may have revoked it on purpose; only with their agreement register a new client name, import the secret under it and mount its bundle",
             url: URL_CERT_VALID,
         },
         7 if detail.contains("client is not registered") => StartupError {
@@ -499,7 +499,7 @@ mod tests {
     #[actix_web::test]
     async fn a_revoked_or_unregistered_client_is_not_told_to_change_its_policy() {
         for (said, fix) in [
-            ("client has been revoked", "register a new client name"),
+            ("client has been revoked", "ask the operator, who may have revoked it on purpose"),
             (
                 "client is not registered",
                 "gaia clients register rust-actix",

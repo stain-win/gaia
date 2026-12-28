@@ -142,7 +142,7 @@ func explain(err error) *startupError {
 		case strings.Contains(err.Error(), "client has been revoked"):
 			return &startupError{
 				cause: "client has been revoked",
-				fix:   "register a new client name, import the secret under it and mount its bundle; a revoked name stays revoked",
+				fix:   "ask the operator, who may have revoked it on purpose; only with their agreement register a new client name, import the secret under it and mount its bundle",
 				url:   urlCertValid,
 			}
 		case strings.Contains(err.Error(), "client is not registered"):

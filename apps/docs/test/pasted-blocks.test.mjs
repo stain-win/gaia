@@ -102,7 +102,8 @@ test('the contract refuses an unguarded block and a secrets file without its tra
   assert.match(problems(file, '(set -eu; cd ~/y', 'true', ')').join(), /several commands/)
   assert.match(problems(`${SKILLS}/consuming-gaia-secrets/SKILL.md`, 'true', 'true').join(), /several commands/)
   assert.match(problems(file, '(set -eu; cd ~/x', write, 'EOF', ')').join(), /trap/)
-  assert.deepEqual(problems(file, '(set -eu; cd ~/x', "trap 'rm -f seed/a-secrets.json' EXIT", write, 'EOF', ')'), [])
+  assert.deepEqual(problems(file, '(set -eu; cd ~/x', "trap 'rm -f seed/a-secrets.json' EXIT", "trap 'exit 130' INT TERM HUP", write, 'EOF', ')'), [])
+  assert.equal(problems(file, '(set -eu; cd ~/x', "trap 'rm -f seed/a-secrets.json' EXIT", write, 'EOF', ')').length, 1, 'an interrupt is not covered')
   assert.deepEqual(problems(file, 'export A=b', '(set -eu; cd ~/x', 'true', ')'), [])
   assert.deepEqual(problems(file, 'true'), [])
   // Pages outside the integration guides and the skills are not held to it.

@@ -152,7 +152,7 @@ test('daemon status codes map to their pages', () => {
 // both with the status code of a policy refusal.
 test('a revoked or unregistered client is not told to change its policy', () => {
   for (const [said, fix] of [
-    ['client has been revoked', 'register a new client name'],
+    ['client has been revoked', 'ask the operator, who may have revoked it on purpose'],
     ['client is not registered', 'gaia clients register nextjs']
   ]) {
     const out = line(explain(clientError(`7 PERMISSION_DENIED: ${said}`, { code: 7 })), CERT_VALID)

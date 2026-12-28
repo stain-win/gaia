@@ -74,6 +74,7 @@ EOF
 docker compose run --rm admin clients register rust-actix -o /creds/rust-actix --policy /seed/rust-actix-policy.json --json
 umask 077
 trap 'rm -f seed/rust-actix-secrets.json' EXIT
+trap 'exit 130' INT TERM HUP
 cat > seed/rust-actix-secrets.json <<'EOF'
 {"rust-actix":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF

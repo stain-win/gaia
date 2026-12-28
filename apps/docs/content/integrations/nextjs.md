@@ -74,6 +74,7 @@ EOF
 docker compose run --rm admin clients register nextjs -o /creds/nextjs --policy /seed/nextjs-policy.json --json
 umask 077
 trap 'rm -f seed/nextjs-secrets.json' EXIT
+trap 'exit 130' INT TERM HUP
 cat > seed/nextjs-secrets.json <<'EOF'
 {"nextjs":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF

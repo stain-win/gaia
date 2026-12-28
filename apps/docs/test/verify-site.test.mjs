@@ -1,6 +1,6 @@
 // scripts/verify-site.mjs checks a server it does not trust. The install command
 // that a served page states is compared with the one this checkout expects, and
-// is never run as served (T-04-38): whoever controls the server must not be able
+// is never run as served (T-04-56): whoever controls the server must not be able
 // to run anything on the machine that checks it.
 //
 // Every case below serves its own site on 127.0.0.1 and runs the real script

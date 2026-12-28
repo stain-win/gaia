@@ -107,6 +107,7 @@ cd ~/gaia-compose
 (set -eu; cd ~/gaia-compose
 umask 077
 trap 'rm -f seed/my-service-secrets.json' EXIT
+trap 'exit 130' INT TERM HUP
 cat > seed/my-service-secrets.json <<'EOF'
 {"my-service":{"production":{"database_url":"postgres://svc:example@db:5432/app"}}}
 EOF
@@ -265,7 +266,7 @@ cannot open fails at startup, with the error of the operating system.
 | Failure | Meaning | Fix |
 |---------|---------|-----|
 | `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path | grant `read` on `my-service/production/*` in `seed/my-service-policy.json`, then `docker compose run --rm admin policy set my-service /seed/my-service-policy.json` |
-| `PERMISSION_DENIED` with `client has been revoked` or `client is not registered` | no policy changes this: the daemon refuses the client itself | a revoked name stays revoked, so register a new name; register an unregistered one; then import the secret and mount the new bundle; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `PERMISSION_DENIED` with `client has been revoked` or `client is not registered` | no policy changes this: the daemon refuses the client itself | revoked: stop and ask the operator, who may have revoked it on purpose, and only with their agreement register a new name, because the revoked one stays revoked. Not registered: register the name. Then import the secret and mount the new bundle; https://docs.gaia.dev/troubleshooting/cert.valid |
 | `NOT_FOUND` | the policy permits the read, but the secret does not exist | import that namespace and key with the block under [Add the secret](#add-the-secret) |
 | `FAILED_PRECONDITION` | the daemon is locked; this is not a client bug | `docker compose restart daemon`, which unlocks again from the passphrase file; when `docker compose up -d --wait daemon` returns, restart the service with `docker compose -f compose.yaml -f compose.my-service.yaml restart my-service`; https://docs.gaia.dev/troubleshooting/database.unlocked |
 | `no such file or directory` or `ENOENT` for a bundle file, `that file does not exist` from a reference service, or `bind source path does not exist` from Compose | a wrong mount or variable, or the file, or for the Compose message the whole bundle folder, is gone | correct the mount or the `GAIA_*` path in `compose.my-service.yaml`; if the client was never registered, run the block under [Register the service](#register-the-service); if it was, put the bundle back in `state/creds/my-service/`; https://docs.gaia.dev/troubleshooting/cert.valid |

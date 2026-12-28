@@ -263,7 +263,7 @@ var daemonErrors = []struct {
 	// The daemon's own words for these two (apps/gaia/daemon/revocation.go). It
 	// sends both with the status code of a policy refusal.
 	{"revoked", status.Error(codes.PermissionDenied, "client has been revoked"), wantCertValid,
-		"client has been revoked. Fix: register a new client name"},
+		"client has been revoked. Fix: ask the operator, who may have revoked it on purpose"},
 	{"unregistered", status.Error(codes.PermissionDenied, "client is not registered"), wantCertValid,
 		"client is not registered. Fix: register it with `gaia clients register go-service`"},
 	{"unavailable", status.Error(codes.Unavailable, "connection refused"), wantReachable, "cannot reach the Gaia daemon"},
