@@ -24,8 +24,8 @@ const MATRIX = '${{ fromJSON(needs.guides-list.outputs.matrix) }}'
 // The one step allowed a condition: it installs a toolchain, it does not run a guide.
 const isRustSetup = (step) => step.uses?.startsWith('dtolnay/rust-toolchain@') && step.if === "matrix.lang == 'rust'"
 
-/** What in a parsed workflow could let a guide run be skipped or ignored. */
-function workflowProblems(workflow) {
+/** What in the triggers could keep the workflow from running for a change. */
+function triggerProblems(workflow) {
   const problems = []
   for (const event of ['push', 'pull_request']) {
     if (!(event in (workflow.on ?? {}))) problems.push(`on: no ${event} trigger`)
@@ -33,6 +33,12 @@ function workflowProblems(workflow) {
       if (workflow.on?.[event]?.[filter] !== undefined) problems.push(`on.${event}: has ${filter}`)
     }
   }
+  return problems
+}
+
+/** What in a parsed workflow could let a guide run be skipped or ignored. */
+function workflowProblems(workflow) {
+  const problems = triggerProblems(workflow)
   for (const name of JOBS) {
     const job = workflow.jobs?.[name]
     if (!job) {
@@ -214,6 +220,85 @@ test('each proto drift rule finds the workflow that breaks it', async (t) => {
       const workflow = await readWorkflow()
       mutate(workflow)
       const problems = protoDriftProblems(workflow, pins)
+      assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`)
+    })
+  }
+})
+
+// The reference services' own tests. The guide runs build and start the services
+// but run none of these; the Go one's run in the `test` job.
+const EXAMPLE_TESTS = [
+  ['examples/rust-actix', 'cargo test --locked'],
+  ['examples/nextjs', 'npm ci --ignore-scripts'],
+  ['examples/nextjs', 'npm test']
+]
+
+/** What in a parsed workflow could let an example's tests be skipped or ignored. */
+function exampleTestProblems(workflow) {
+  const job = workflow.jobs?.['example-tests']
+  if (!job) return ['jobs.example-tests: missing']
+  const problems = triggerProblems(workflow)
+  const steps = job.steps ?? []
+  for (const key of ['if', 'continue-on-error', 'needs']) {
+    if (job[key] !== undefined) problems.push(`jobs.example-tests: has ${key}`)
+  }
+  for (const step of steps) {
+    for (const key of ['if', 'continue-on-error']) {
+      if (step[key] !== undefined) problems.push(`jobs.example-tests step ${step.name ?? step.uses}: has ${key}`)
+    }
+  }
+  if (JSON.stringify(job.permissions) !== '{"contents":"read"}') problems.push('jobs.example-tests: permissions are not contents: read')
+  if (!steps.some((s) => s.uses === 'dtolnay/rust-toolchain@stable')) problems.push('jobs.example-tests: no stable Rust')
+  const node = steps.find((s) => s.uses === 'actions/setup-node@v6')
+  if (node?.with?.['node-version'] !== '24') problems.push('jobs.example-tests: no Node 24')
+
+  // The whole script of a step, so that `|| true` or a narrower test run is refused.
+  const at = EXAMPLE_TESTS.map(([directory, command]) =>
+    steps.findIndex((s) => s['working-directory'] === directory && s.run?.trim() === command)
+  )
+  for (const [i, [directory, command]] of EXAMPLE_TESTS.entries()) {
+    if (at[i] === -1) problems.push(`jobs.example-tests: does not run ${command} in ${directory}`)
+  }
+  if (at[1] > at[2]) problems.push('jobs.example-tests: tests the Next.js app before installing its dependencies')
+  return problems
+}
+
+test('CI runs the Rust and Next.js examples’ own tests and nothing can skip them', async () => {
+  assert.deepEqual(exampleTestProblems(await readWorkflow()), [])
+})
+
+const exampleStep = (w, command) => w.jobs['example-tests'].steps.find((s) => s.run?.trim() === command)
+const without = (w, pattern) => (w.jobs['example-tests'].steps = w.jobs['example-tests'].steps.filter((s) => !pattern.test(s.run ?? s.uses)))
+
+const EXAMPLE_MUTATIONS = {
+  'no job': [(w) => delete w.jobs['example-tests'], /example-tests: missing/],
+  'a paths filter on push': [(w) => (w.on.push.paths = ['examples/**']), /on\.push: has paths$/],
+  'a paths-ignore filter on pull_request': [(w) => (w.on.pull_request['paths-ignore'] = ['**.md']), /has paths-ignore/],
+  'no pull_request trigger': [(w) => delete w.on.pull_request, /no pull_request trigger/],
+  'a condition on the job': [(w) => (w.jobs['example-tests'].if = "github.event_name == 'push'"), /example-tests: has if/],
+  'continue-on-error on the job': [(w) => (w.jobs['example-tests']['continue-on-error'] = true), /example-tests: has continue-on-error/],
+  'a needs': [(w) => (w.jobs['example-tests'].needs = 'test'), /example-tests: has needs/],
+  'a condition on the Rust tests': [(w) => (exampleStep(w, 'cargo test --locked').if = 'false'), /has if/],
+  'the Next.js result ignored': [(w) => (exampleStep(w, 'npm test')['continue-on-error'] = true), /has continue-on-error/],
+  'a write permission': [(w) => (w.jobs['example-tests'].permissions.contents = 'write'), /permissions/],
+  'no Rust tests': [(w) => without(w, /cargo test/), /does not run cargo test --locked/],
+  'no Next.js tests': [(w) => without(w, /npm test/), /does not run npm test/],
+  'no install': [(w) => without(w, /npm ci/), /does not run npm ci/],
+  'an unlocked cargo test': [(w) => (exampleStep(w, 'cargo test --locked').run = 'cargo test'), /does not run cargo test --locked/],
+  'the Rust result ignored': [(w) => (exampleStep(w, 'cargo test --locked').run += ' || true'), /does not run cargo test/],
+  'install scripts enabled': [(w) => (exampleStep(w, 'npm ci --ignore-scripts').run = 'npm ci'), /does not run npm ci/],
+  'the wrong folder': [(w) => (exampleStep(w, 'npm test')['working-directory'] = 'libs/js'), /does not run npm test/],
+  'the tests before the install': [(w) => w.jobs['example-tests'].steps.reverse(), /before installing/],
+  'no stable Rust': [(w) => without(w, /rust-toolchain/), /no stable Rust/],
+  'another Node': [(w) => (w.jobs['example-tests'].steps.find((s) => s.uses?.includes('setup-node')).with['node-version'] = '20'), /no Node 24/]
+}
+
+test('each example test rule finds the workflow that breaks it', async (t) => {
+  for (const [name, [mutate, expected]] of Object.entries(EXAMPLE_MUTATIONS)) {
+    await t.test(name, async () => {
+      const workflow = await readWorkflow()
+      mutate(workflow)
+      const problems = exampleTestProblems(workflow)
       assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`)
     })
   }

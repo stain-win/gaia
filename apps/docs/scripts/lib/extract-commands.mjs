@@ -39,7 +39,7 @@ const EXAMPLE_KEY = /^example\/[a-z0-9-]+$/
 const SPEC_KEYS = ['source', 'env', 'after', 'teardown', 'timeout_seconds']
 const OPTIONAL_SPEC_KEYS = ['assets', 'client']
 /** The languages a spec's `client` may name; lib/client-swap.mjs has one recipe for each. */
-export const CLIENT_LANGS = ['go', 'rust']
+export const CLIENT_LANGS = ['go', 'rust', 'js']
 export const ENV_VALUES = ['dir', 'systemd']
 
 /**
