@@ -322,8 +322,9 @@ waivers:
 ```
 
 An entry inverts only the **published** run of that language's references. That
-run must then fail, in a block of the tested page, with `expected_failure` in the
-block's output. Success fails CI, and so does another failure or a failure in a
+run must then fail, in a block of the tested page that exits with an error, with
+`expected_failure` in that block's output. Success fails CI, and so does another
+failure (a timeout or a wrong output, even after the message) or a failure in a
 prerequisite page. The **local** run is never waived. The entry stops being valid
 when the pinned version changes, and `npm --prefix apps/docs test` says so before
 any guide job runs. The job log prints the reason.

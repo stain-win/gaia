@@ -41,7 +41,7 @@ const GO_CHAIN = [HERO, example('integration-go', 'go')]
 const RUST_CHAIN = [HERO, example('integration-rust', 'rust')]
 
 const passed = { ok: true, reason: '' }
-const failed = (spec, output) => ({ ok: false, reason: `${spec}.md:9: exit 1`, spec, output })
+const failed = (spec, output) => ({ ok: false, reason: `${spec}.md:9: exit 1`, spec, output, exited: true })
 
 /** Validate and judge as the runner does. */
 async function judged(chain, waivers, result, { localLibs = false } = {}) {
@@ -136,6 +136,17 @@ test('wrong message: the run fails with its real reason', async () => {
   assert.equal(verdict.ok, false)
   assert.match(verdict.reason, /integration-go\.md:9: exit 1/)
   assert.match(verdict.reason, /not waived/)
+})
+
+test('only a block that exited with an error is waived: not a timeout, not a wrong output', async () => {
+  const output = 'go client: unknown wire format'
+  for (const reason of ['the run exceeded its 1500 s budget', 'expected output line not found: done']) {
+    const result = { ok: false, reason: `integration-go.md:9: ${reason}`, spec: 'integration-go', output }
+    const verdict = await judged(GO_CHAIN, [entry('go')], result)
+    assert.equal(verdict.ok, false, reason)
+    assert.match(verdict.reason, /not waived: the block did not exit with an error/)
+    assert.ok(verdict.reason.includes(reason), verdict.reason)
+  }
 })
 
 test('a failure in a prerequisite page is never waived, even with the message', async () => {
@@ -233,18 +244,18 @@ const WRITE_PROJECT = (dir) => `mkdir -p ${dir} && printf m > ${dir}/go.mod && p
 const MESSAGE = 'go client: unknown wire format'
 
 /** A directory of fixture specs `hero` (optional) and `fixture`, and a waiver file. */
-async function fixtureChain({ hero, tested, testedClient = true, waivers }) {
+async function fixtureChain({ hero, tested, testedClient = true, waivers, timeout = 60 }) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'gaia-waiver-'))
-  const add = async (name, page, after, client) => {
+  const add = async (name, page, after, client, seconds = 60) => {
     await writeFile(path.join(dir, `${name}.md`), page)
     const clientYaml = client ? `client: { lang: go, dir: ${client} }\n` : ''
     await writeFile(
       path.join(dir, `${name}.yaml`),
-      `source: ${path.join(dir, `${name}.md`)}\nenv: dir\nafter: [${after}]\nteardown: ""\ntimeout_seconds: 60\n${clientYaml}`
+      `source: ${path.join(dir, `${name}.md`)}\nenv: dir\nafter: [${after}]\nteardown: ""\ntimeout_seconds: ${seconds}\n${clientYaml}`
     )
   }
   if (hero) await add('hero', hero.page, '', hero.client)
-  await add('fixture', tested, hero ? 'hero' : '', testedClient ? '~/example' : undefined)
+  await add('fixture', tested, hero ? 'hero' : '', testedClient ? '~/example' : undefined, timeout)
   const waiverFile = path.join(dir, 'waivers.txt')
   // JSON is YAML.
   await writeFile(waiverFile, JSON.stringify(file(...waivers)))
@@ -292,6 +303,23 @@ test('runner: wrong message, and a failure in the prerequisite page, both fail',
     assert.equal(run.status, 1)
     assert.match(run.stdout, /FAIL fixture: .*not waived/)
   })
+})
+
+test('runner: the message followed by a timeout or a wrong output is not waived', async () => {
+  const waivers = [await realEntry()]
+  const hangs = block(`echo "${MESSAGE}" >&2`, 'sleep 60') + block('echo done') + done
+  const wrong = block(`echo "${MESSAGE}"`) + done
+  for (const [tested, timeout, reason] of [
+    [hangs, 2, /exceeded its 2 s budget/],
+    [wrong, 60, /expected output line not found/]
+  ]) {
+    await withChain({ tested, waivers, timeout }, async (fixture) => {
+      const run = cli(fixture)
+      assert.equal(run.status, 1, run.stdout + run.stderr)
+      assert.match(run.stdout, /FAIL fixture: .*not waived: the block did not exit with an error/)
+      assert.match(run.stdout, reason)
+    })
+  }
 })
 
 test('runner: a stale waiver fails before any block runs, with either client', async () => {

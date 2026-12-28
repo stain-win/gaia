@@ -686,7 +686,11 @@ async function runChain(
       if (result.code !== 0) {
         log(`${label} exited ${result.code ?? result.signal}; last ${TAIL_LINES} output lines:`)
         log(tail(result.output))
-        return { ok: false, reason: `${where}: exit ${result.code ?? result.signal}`, spec: plan[i].spec, output: result.output }
+        // `exited` marks the one kind of failure a client waiver may invert: the
+        // block ran to its end and returned an error. A kill by signal is not it,
+        // and neither is a timeout or a wrong output.
+        const exited = result.code !== null
+        return { ok: false, reason: `${where}: exit ${result.code ?? result.signal}`, spec: plan[i].spec, output: result.output, exited }
       }
       if (block.expected !== undefined) {
         const wanted = block.expected.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '')

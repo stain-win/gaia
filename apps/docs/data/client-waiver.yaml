@@ -16,10 +16,12 @@
 #       reason: "why this break is wanted, and which release ends it"
 #
 # What it inverts:
-#   - The run must fail, in a block of the tested page, with `expected_failure`
-#     in that block's output (build output and container logs included).
+#   - The run must fail, in a block of the tested page that exits with an error,
+#     with `expected_failure` in that block's output (build output and container
+#     logs included).
 #   - Success fails CI ("the waiver is no longer needed; remove it"), and so does
-#     any other failure, or a failure in a prerequisite page.
+#     any other failure (a timeout or a wrong output, even after the message), or
+#     a failure in a prerequisite page.
 #   - The `local` run is never waived. Neither is a failed client proof.
 #   - `version` must equal the pinned version character for character, so the
 #     entry expires by itself: remove it in the change that moves the pin.

@@ -70,12 +70,13 @@ export function prerequisiteSwitches(chain, waivers) {
 /**
  * The verdict of a finished run. A run against libs/ keeps its own result, and
  * so does a run whose tested spec has no entry. With an entry, the run with the
- * published client must fail, in a block of the tested page, with the stated
- * message in that block's output.
+ * published client must fail, in a block of the tested page that exits with an
+ * error, with the stated message in that block's output. A block that runs out
+ * of time, is killed or prints the wrong output is not waived.
  *
  * @param {{name: string, spec: object}[]} chain
  * @param {object[]} waivers  validated entries
- * @param {{localLibs: boolean, result: {ok: boolean, reason: string, spec?: string, output?: string}}} run
+ * @param {{localLibs: boolean, result: {ok: boolean, reason: string, spec?: string, output?: string, exited?: boolean}}} run
  * @returns {{ok: boolean, reason: string, note?: string}} `note` explains a waived pass
  */
 export function judgeRun(chain, waivers, { localLibs, result }) {
@@ -92,6 +93,9 @@ export function judgeRun(chain, waivers, { localLibs, result }) {
   }
   if (result.spec !== tested.name) {
     return { ok: false, reason: `${result.reason} (not waived: the failure is not in a block of ${tested.name})` }
+  }
+  if (!result.exited) {
+    return { ok: false, reason: `${result.reason} (not waived: the block did not exit with an error)` }
   }
   if (!result.output.includes(entry.expected_failure)) {
     return {
