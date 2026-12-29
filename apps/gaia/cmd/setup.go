@@ -371,8 +371,7 @@ func createDirectoriesWithProgress(cfg *config.Config) error {
 					ErrCodeDirectoryCreate,
 					fmt.Sprintf("Failed to create directory: %s", dir),
 					err,
-				).WithHint("Check that you have write permissions to the parent directory").
-					WithHint(fmt.Sprintf("Try: mkdir -p %s", dir))
+				).withRowHints("cli-setup-directory", map[string]string{"path": shellQuote(dir)})
 			}
 		}
 	}
@@ -423,8 +422,7 @@ func generateCertificatesWithProgress(cfg *config.Config) error {
 			ErrCodeCertGenerate,
 			"Failed to generate certificates",
 			genErr,
-		).WithHint("Check that you have write permissions to: " + cfg.TLS.CertsDirectory).
-			WithHint("Ensure OpenSSL or crypto libraries are available")
+		).withRowHints("cli-setup-certificates", map[string]string{"certs-directory": cfg.TLS.CertsDirectory})
 	}
 
 	fmt.Println(wizardSuccessStyle.Render("✓ Certificates generated"))
@@ -563,8 +561,7 @@ func initializeDatabaseWithProgress(cfg *config.Config, passphrase string) error
 			ErrCodeDatabaseInit,
 			"Failed to initialize database",
 			initErr,
-		).WithHint("Check that you have write permissions to: " + filepath.Dir(cfg.Daemon.DBFile)).
-			WithHint("Ensure there is enough disk space available")
+		).withRowHints("cli-setup-database", map[string]string{"database-directory": filepath.Dir(cfg.Daemon.DBFile)})
 	}
 
 	fmt.Println(wizardSuccessStyle.Render("✓ Database initialized and encrypted"))

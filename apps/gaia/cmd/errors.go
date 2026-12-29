@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -185,15 +187,24 @@ func PrintError(err error) {
 	fmt.Println(FormatError(err))
 }
 
-// wrapSetupError creates an error for the setup wizard
+// wrapSetupError creates an error for the setup wizard. A step that names its
+// own fix keeps it, and its cause: only the message of a wrapped error prints,
+// so both are carried up.
 func wrapSetupError(step string, err error) error {
-	return NewGaiaError(
+	wrapped := NewGaiaError(
 		ErrCodeUnknown,
 		fmt.Sprintf("Setup failed during %s", step),
 		err,
-	).WithHint("Check the error message above for details").
-		WithHint("You can retry the setup with: gaia setup").
-		WithHint("For manual setup, see: gaia init --help")
+	)
+	var inner *GaiaError
+	if !errors.As(err, &inner) || len(inner.Hints) == 0 {
+		return wrapped.withRowHints("cli-setup-failed", nil)
+	}
+	if inner.Cause != nil {
+		wrapped.Cause = fmt.Errorf("%w: %w", err, inner.Cause)
+	}
+	wrapped.Hints = slices.Clone(inner.Hints)
+	return wrapped
 }
 
 // rowHints reads the fix of a row of the error table. A test replaces it.

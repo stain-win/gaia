@@ -147,8 +147,7 @@ func runVersionCheck(cmd *cobra.Command, args []string) error {
 			ErrCodeNetwork,
 			"Failed to check for updates",
 			err,
-		).WithHint("Check your internet connection").
-			WithHint("You can manually check: https://github.com/stain-win/gaia/releases")
+		).withRowHints("cli-update-check", nil)
 	}
 
 	currentVersion := normalizeVersion(version)
@@ -191,8 +190,7 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 			ErrCodeUnknown,
 			"Refusing to self-update a development build",
 			nil,
-		).WithHint("Run 'gaia update --install --force' if you intentionally want to replace this dev build").
-			WithHint("For server installs, prefer: ansible-playbook -i inventories/production/hosts.yml update.yml")
+		).withRowHints("cli-update-dev-build", nil)
 	}
 
 	if comparison == 0 && !updateForce {
@@ -206,8 +204,7 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 			ErrCodeUnknown,
 			"Refusing to replace a newer local version",
 			nil,
-		).WithHint("Use --force to install the latest GitHub release anyway").
-			WithHint(fmt.Sprintf("Manual release page: %s", release.HTMLURL))
+		).withRowHints("cli-update-downgrade", map[string]string{"release-url": release.HTMLURL})
 	}
 
 	asset, err := findReleaseAsset(release, runtime.GOOS, runtime.GOARCH)
@@ -270,11 +267,11 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 	fmt.Printf("Downloading %s...\n", asset.Name)
 	if err := downloadFile(ctx, asset.BrowserDownloadURL, archivePath); err != nil {
 		return NewGaiaError(ErrCodeNetwork, "Failed to download Gaia release asset", err).
-			WithHint(fmt.Sprintf("Manual download: %s", asset.BrowserDownloadURL))
+			withRowHints("cli-update-download-asset", map[string]string{"url": asset.BrowserDownloadURL})
 	}
 	if err := downloadFile(ctx, checksumAsset.BrowserDownloadURL, checksumsPath); err != nil {
 		return NewGaiaError(ErrCodeNetwork, "Failed to download Gaia checksums", err).
-			WithHint(fmt.Sprintf("Manual download: %s", checksumAsset.BrowserDownloadURL))
+			withRowHints("cli-update-download-checksums", map[string]string{"url": checksumAsset.BrowserDownloadURL})
 	}
 
 	checksums, err := os.ReadFile(checksumsPath)
@@ -289,8 +286,10 @@ func runVersionInstall(release *GitHubRelease, currentVersion, latestVersion str
 	if err := installReleaseArchive(archivePath, checksums, executablePath); err != nil {
 		if isPermissionError(err) {
 			return NewGaiaError(ErrCodePermission, "Permission denied while replacing Gaia executable", err).
-				WithHint(fmt.Sprintf("Run with elevated permissions: sudo %s update --install --yes", shellQuote(executablePath))).
-				WithHint(fmt.Sprintf("For Ansible-managed servers: ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars \"gaia_version=%s\"", releaseFileVersion(release.TagName)))
+				withRowHints("cli-update-permission", map[string]string{
+					"executable": shellQuote(executablePath),
+					"version":    releaseFileVersion(release.TagName),
+				})
 		}
 		return err
 	}
@@ -316,22 +315,20 @@ func authenticateChecksums(ctx context.Context, release *GitHubRelease, tmpDir s
 			ErrCodeUnknown,
 			fmt.Sprintf("Release %s has no signature — refusing to install", release.TagName),
 			nil,
-		).WithHint(fmt.Sprintf("Every Gaia release carries %s; a release without it may have been tampered with", sigstoreBundleAssetName)).
-			WithHint("If you have independently verified this release, re-run with --skip-signature")
+		).withRowHints("cli-update-unsigned", map[string]string{"signature-file": sigstoreBundleAssetName})
 	}
 
 	bundlePath := filepath.Join(tmpDir, bundleAsset.Name)
 	if err := downloadFile(ctx, bundleAsset.BrowserDownloadURL, bundlePath); err != nil {
 		return NewGaiaError(ErrCodeNetwork, "Failed to download release signature bundle", err).
-			WithHint(fmt.Sprintf("Manual download: %s", bundleAsset.BrowserDownloadURL))
+			withRowHints("cli-update-download-signature", map[string]string{"url": bundleAsset.BrowserDownloadURL})
 	}
 	if err := verifyChecksumSignature(bundlePath, checksums, release.TagName); err != nil {
 		return NewGaiaError(
 			ErrCodeUnknown,
 			"Release signature verification FAILED — refusing to install",
 			err,
-		).WithHint("The release may have been tampered with, or Sigstore infrastructure is unreachable").
-			WithHint("If you have independently verified this release, re-run with --skip-signature")
+		).withRowHints("cli-update-signature-failed", nil)
 	}
 	fmt.Println(versionUpToDateStyle.Render("✓ Release signature verified (sigstore)"))
 	return nil
@@ -523,8 +520,7 @@ func findReleaseAsset(release *GitHubRelease, goos, goarch string) (GitHubAsset,
 		ErrCodeUnknown,
 		fmt.Sprintf("No Gaia release asset found for %s/%s", goos, goarch),
 		nil,
-	).WithHint("Use a manual update from https://github.com/stain-win/gaia/releases").
-		WithHint(fmt.Sprintf("Expected asset: %s", expectedName))
+	).withRowHints("cli-update-no-asset", map[string]string{"asset": expectedName})
 }
 
 func findChecksumAsset(release *GitHubRelease) (GitHubAsset, error) {
@@ -538,7 +534,7 @@ func findChecksumAsset(release *GitHubRelease) (GitHubAsset, error) {
 		ErrCodeUnknown,
 		"Release checksums.txt asset was not found",
 		nil,
-	).WithHint("Use a manual update from https://github.com/stain-win/gaia/releases")
+	).withRowHints("cli-update-no-checksums", nil)
 }
 
 func platformReleaseNames(goos, goarch string) (string, string, error) {
@@ -553,7 +549,7 @@ func platformReleaseNames(goos, goarch string) (string, string, error) {
 			ErrCodeUnknown,
 			fmt.Sprintf("Self-update is not supported on %s/%s; please use a manual update", goos, goarch),
 			nil,
-		).WithHint("Please use a manual update from https://github.com/stain-win/gaia/releases")
+		).withRowHints("cli-update-unsupported", nil)
 	}
 
 	var archName string
@@ -567,7 +563,7 @@ func platformReleaseNames(goos, goarch string) (string, string, error) {
 			ErrCodeUnknown,
 			fmt.Sprintf("Self-update is not supported on %s/%s; please use a manual update", goos, goarch),
 			nil,
-		).WithHint("Please use a manual update from https://github.com/stain-win/gaia/releases")
+		).withRowHints("cli-update-unsupported", nil)
 	}
 
 	return osName, archName, nil

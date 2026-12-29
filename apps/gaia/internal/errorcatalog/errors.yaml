@@ -599,23 +599,27 @@
   cause: "A step of the setup wizard failed, and the text under the message says why."
   fix:
     - "Fix what that text names, then run `gaia setup` again."
+    - "Run `gaia init --help` if you prefer to set Gaia up by hand."
 - id: cli-setup-directory
   surfaces: [cli]
   message: "Failed to create directory: <path>"
   cause: "The setup wizard could not create a folder that it needs."
   fix:
     - "Give your user write access to the parent folder, then run `gaia setup` again."
+    - "Run `mkdir -p <path>` to see why the folder cannot be created."
 - id: cli-setup-certificates
   surfaces: [cli]
   message: "Failed to generate certificates"
   cause: "The setup wizard could not write the mTLS certificates."
   fix:
+    - "Check that your user can write to `<certs-directory>`."
     - "Fix what the error under the message names, then run `gaia setup` again."
 - id: cli-setup-database
   surfaces: [cli]
   message: "Failed to initialize database"
   cause: "The setup wizard could not create the encrypted database."
   fix:
+    - "Check that your user can write to `<database-directory>` and that the disk has free space."
     - "Fix what the error under the message names, then run `gaia setup` again."
 - id: cli-setup-ca-unreadable
   surfaces: [cli]
@@ -660,12 +664,14 @@
   cause: "The command could not ask GitHub for the latest release."
   fix:
     - "Check that this host can reach GitHub, then run the command again."
+    - "Look on https://github.com/stain-win/gaia/releases for the latest version if the check keeps failing."
 - id: cli-update-dev-build
   surfaces: [cli]
   message: "Refusing to self-update a development build"
   cause: "The running binary carries no release version."
   fix:
-    - "Install a released binary."
+    - "Install a released binary, and on a server update it with `ansible-playbook -i inventories/production/hosts.yml update.yml`."
+    - "Run `gaia update --install --force` only if you mean to replace this development build."
   docs: /operations/install
 - id: cli-update-downgrade
   surfaces: [cli]
@@ -673,6 +679,7 @@
   cause: "The running version is newer than the latest release."
   fix:
     - "Keep the version you have, or pass `--force` if you mean to go back to the release."
+    - "Find that release at `<release-url>`."
 - id: cli-update-executable
   surfaces: [cli]
   message: "Could not determine current Gaia executable path"
@@ -686,7 +693,7 @@
   cause: "The release archive could not be downloaded."
   fix:
     - "Check the network and run the command again."
-    - "Verify a manual download before you install it."
+    - "Verify a manual download from `<url>` before you install it."
   docs: /operations/install
 - id: cli-update-download-checksums
   surfaces: [cli]
@@ -694,7 +701,7 @@
   cause: "The checksum file of the release could not be downloaded."
   fix:
     - "Check the network and run the command again."
-    - "Verify a manual download before you install it."
+    - "Verify a manual download from `<url>` before you install it."
   docs: /operations/install
 - id: cli-update-download-signature
   surfaces: [cli]
@@ -702,7 +709,7 @@
   cause: "The signature of the release could not be downloaded, so nothing was installed."
   fix:
     - "Check the network and run the command again."
-    - "Verify a manual download before you install it."
+    - "Verify a manual download from `<url>` before you install it."
   docs: /operations/install
 - id: cli-update-unsigned
   surfaces: [cli]
@@ -710,7 +717,7 @@
   cause: "The release carries no signature, so nothing proves that the project published it."
   fix:
     - "Do not install it, and report the release to the project."
-    - "Wait for a signed release and verify it before you install it."
+    - "Wait for a release that carries `<signature-file>`, and verify it before you install it."
   docs: /operations/install
 - id: cli-update-signature-failed
   surfaces: [cli]
@@ -718,13 +725,14 @@
   cause: "The signature does not prove that the downloaded checksum file comes from the project, so the download may have been altered."
   fix:
     - "Do not install the downloaded files."
-    - "Run the update again later, and report a failure that repeats to the project."
+    - "Run the update again later, in case Sigstore was unreachable, and report a failure that repeats to the project."
 - id: cli-update-no-asset
   surfaces: [cli]
   message: "No Gaia release asset found for <os>/<arch>"
   cause: "The latest release has no archive for this operating system and processor."
   fix:
-    - "Check which platforms have a release build."
+    - "Check which platforms have a release build on https://github.com/stain-win/gaia/releases and update by hand from there."
+    - "Look for the file `<asset>`, which the update expected."
   docs: /operations/install
 - id: cli-update-no-checksums
   surfaces: [cli]
@@ -737,11 +745,12 @@
   message: "Self-update is not supported on <os>/<arch>; please use a manual update"
   cause: "The update command supports only macOS and Linux on 64-bit Intel and Arm processors."
   fix:
-    - "Update the binary by hand."
+    - "Get the build for your platform from https://github.com/stain-win/gaia/releases and update the binary by hand."
   docs: /operations/install
 - id: cli-update-permission
   surfaces: [cli]
   message: "Permission denied while replacing Gaia executable"
   cause: "The user that runs the update may not write where the gaia binary is."
   fix:
-    - "Run the update with the permissions that the hint under the error shows, or use the tool that installed the binary."
+    - "Run `sudo <executable> update --install --yes` to update with elevated permissions, or use the tool that installed the binary."
+    - "Run `ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars \"gaia_version=<version>\"` instead on a server that Ansible manages."
