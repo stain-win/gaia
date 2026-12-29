@@ -123,12 +123,12 @@ func validateCatalog(checks []daemon.CheckInfo) error {
 	return nil
 }
 
-// validateProcedures rejects a procedure with no title, condition or step, a
-// step with no text, and a command that spans lines.
+// validateProcedures rejects a procedure with no title or text, a step with no
+// text, and a command that spans lines. A procedure may have no steps.
 func validateProcedures(c daemon.CheckInfo) error {
 	for _, p := range c.Procedures {
-		if strings.TrimSpace(p.Title) == "" || strings.TrimSpace(p.When) == "" || len(p.Steps) == 0 {
-			return fmt.Errorf("check %q has a procedure without a title, a condition or a step", c.ID)
+		if strings.TrimSpace(p.Title) == "" || strings.TrimSpace(p.When) == "" {
+			return fmt.Errorf("check %q has a procedure without a title or a condition", c.ID)
 		}
 		for _, step := range p.Steps {
 			if strings.TrimSpace(step.Text) == "" || strings.ContainsAny(step.Command, "\r\n") {

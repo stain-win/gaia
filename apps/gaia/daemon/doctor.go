@@ -170,9 +170,11 @@ type ProcedureStep struct {
 	Command string
 }
 
-// Procedure is a fix that takes several steps. It is documentation only: doctor
-// never prints it, so its commands are not remediation templates. In Title, When
-// and a step's Text, a `backtick span` is rendered as code.
+// Procedure is a titled part of a check's troubleshooting page: a fix that takes
+// several steps, or, with no steps, a case that needs text only. It is
+// documentation only: doctor never prints it, so its commands are not
+// remediation templates. In Title, When and a step's Text, a `backtick span` is
+// rendered as code.
 type Procedure struct {
 	Title string
 	// When is the sentence or sentences saying when the procedure applies.
@@ -370,11 +372,14 @@ func (certValidChecker) RemediationTemplates() []string {
 // Procedures documents the fix the templates cannot carry: `clients register`
 // refuses a registered name, so a certificate or key that is lost for good
 // needs a new name (D-26). It never offers the offline certificate command,
-// which would leave the lost key valid.
+// which would leave the lost key valid. Revoking cannot be undone, so the
+// reader asks the operator first, also about a client that is already revoked
+// (D-22). That case points at steps of the first procedure by number.
 func (certValidChecker) Procedures() []Procedure {
 	return []Procedure{{
 		Title: "The client is registered and its certificate or key is lost",
-		When: "`gaia clients register` refuses a registered name, with or without `--force`, and a revoked name " +
+		When: "Ask the operator before you start: revoking cannot be undone, and a revoked name cannot be registered again. " +
+			"`gaia clients register` refuses a registered name, with or without `--force`, and a revoked name " +
 			"still counts as registered, so the commands above work only for a name that was never used. " +
 			"Follow these steps when the certificate or key of a registered client is lost for good. " +
 			"They need a working admin certificate; if the lost one is the administrator's own, " +
@@ -401,7 +406,23 @@ func (certValidChecker) Procedures() []Procedure {
 					"then restart the service.",
 			},
 		},
-	}}
+	}, {
+		Title: "The client has been revoked",
+		When: "The daemon answers `client has been revoked`. The revocation may be deliberate, " +
+			"so ask the operator before you do anything else. If the operator wants the service back, " +
+			"follow steps 2 to 4 above with a new name.",
+	}, bundleNote(CheckIDCertPermissions)}
+}
+
+// bundleNote says on a certificate check's page how to run it, and the other
+// certificate check, on a service's folder (D-21).
+func bundleNote(otherCheckID string) Procedure {
+	return Procedure{
+		Title: "Check a service's certificate folder",
+		When: "`gaia doctor --bundle <certs-dir>` runs this check and `" + otherCheckID + "` on the folder that " +
+			"`gaia clients register -o` wrote for a service, without contacting the daemon. " +
+			"Releases up to 0.0.2 do not have the `--bundle` option.",
+	}
 }
 
 func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
@@ -498,6 +519,10 @@ func (certPermissionsChecker) RemediationTemplates() []string {
 		"gaia clients register <name> -o <certs-dir>",
 		"chmod 600 <key-file>",
 	}
+}
+
+func (certPermissionsChecker) Procedures() []Procedure {
+	return []Procedure{bundleNote(CheckIDCertValid)}
 }
 
 func (certPermissionsChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {

@@ -25,6 +25,10 @@ chmod 600 <key-file>
 
 `gaia doctor` prints the exact command for your setup in `remediation.command`. Replace each angle-bracket placeholder with your own value before you run a command from this page. A failing result with no command to print has no `remediation` field; its `message` field says what went wrong.
 
+## Check a service's certificate folder
+
+`gaia doctor --bundle <certs-dir>` runs this check and `cert.valid` on the folder that `gaia clients register -o` wrote for a service, without contacting the daemon. Releases up to 0.0.2 do not have the `--bundle` option.
+
 ## Machine-readable result
 
 Run `gaia doctor --json` and branch on the `id` and `status` of the result whose id is `cert.permissions`. The fix command is `remediation.command`. The field `remediation.docs_url` points at this page, whose path is `/troubleshooting/cert.permissions`.

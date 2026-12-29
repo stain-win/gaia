@@ -164,7 +164,9 @@ func TestCheckCatalog_IsACopy(t *testing.T) {
 	first[0].Summary = "tampered"
 	for _, info := range first {
 		for _, p := range info.Procedures {
-			p.Steps[0].Text = "tampered"
+			if len(p.Steps) > 0 {
+				p.Steps[0].Text = "tampered"
+			}
 		}
 	}
 

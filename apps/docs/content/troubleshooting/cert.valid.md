@@ -27,7 +27,7 @@ gaia clients register <name> -o <certs-dir> --force
 
 ## The client is registered and its certificate or key is lost
 
-`gaia clients register` refuses a registered name, with or without `--force`, and a revoked name still counts as registered, so the commands above work only for a name that was never used. Follow these steps when the certificate or key of a registered client is lost for good. They need a working admin certificate; if the lost one is the administrator's own, `gaia policy list` on the daemon's host prints the fix for the files that are left there.
+Ask the operator before you start: revoking cannot be undone, and a revoked name cannot be registered again. `gaia clients register` refuses a registered name, with or without `--force`, and a revoked name still counts as registered, so the commands above work only for a name that was never used. Follow these steps when the certificate or key of a registered client is lost for good. They need a working admin certificate; if the lost one is the administrator's own, `gaia policy list` on the daemon's host prints the fix for the files that are left there.
 
 1. Revoke the old client. The client API then refuses anyone who has the lost key. If the name is also in `tls.admin_common_names`, it keeps admin access until you take it out of that list and restart the daemon.
 
@@ -54,6 +54,14 @@ gaia clients register <name> -o <certs-dir> --force
    Reference: [`gaia secrets import`](/reference/cli/secrets-import).
 
 4. Point the service's mount and its certificate and key variables at the new bundle, then restart the service.
+
+## The client has been revoked
+
+The daemon answers `client has been revoked`. The revocation may be deliberate, so ask the operator before you do anything else. If the operator wants the service back, follow steps 2 to 4 above with a new name.
+
+## Check a service's certificate folder
+
+`gaia doctor --bundle <certs-dir>` runs this check and `cert.permissions` on the folder that `gaia clients register -o` wrote for a service, without contacting the daemon. Releases up to 0.0.2 do not have the `--bundle` option.
 
 ## Machine-readable result
 
