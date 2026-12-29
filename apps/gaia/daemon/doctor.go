@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
@@ -623,12 +624,26 @@ func (p *bundleProblem) result(checkID string) CheckResult {
 	return result
 }
 
+// printable reports whether s can go into a report as it is: valid UTF-8 with
+// no control or other non-printable character. quotePath makes a path safe for
+// a shell, not for the terminal that shows the command.
+func printable(s string) bool {
+	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) < 0
+}
+
 // resolveBundle finds the certificate and key of a service's folder, as `gaia
 // clients register -o` writes it: the one <name>.crt that is not ca.crt, and
 // <name>.key beside it. It reads the folder's listing only. The key path is
 // returned whether or not the file is there.
+//
+// Both paths, and the folder in every message, are printed as they are, so a
+// folder or certificate name that is not printable is refused and shown quoted.
+// The errors of the os calls repeat the same paths.
 func resolveBundle(bundleDir string) (certPath, keyPath string, problem *bundleProblem) {
 	dir := absPath(bundleDir)
+	if !printable(dir) {
+		return "", "", &bundleProblem{message: fmt.Sprintf("the folder path %s holds a control or non-printable character; rename the folder", strconv.Quote(dir))}
+	}
 	register := "gaia clients register <name> -o " + quotePath(dir)
 
 	info, err := os.Stat(dir)
@@ -655,6 +670,10 @@ func resolveBundle(bundleDir string) (certPath, keyPath string, problem *bundleP
 	}
 	switch len(clientCerts) {
 	case 1:
+		if !printable(clientCerts[0]) {
+			return "", "", &bundleProblem{message: fmt.Sprintf("the certificate %s in %s has a control or non-printable character in its name; rename it and its key",
+				strconv.Quote(clientCerts[0]), dir)}
+		}
 		certPath = filepath.Join(dir, clientCerts[0])
 		return certPath, strings.TrimSuffix(certPath, ".crt") + ".key", nil
 	case 0:
