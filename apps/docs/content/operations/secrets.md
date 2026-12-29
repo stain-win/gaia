@@ -66,7 +66,7 @@ If a path ends in `*`, that last `*` is its only wildcard: a `*` earlier in the 
 | `my-app*`, `my-app/prod*` | The final `*` cannot cross the `/` that follows. |
 | `*/production/*`, `my-app/*/*` | The earlier `*` is read as an ordinary character. |
 
-The daemon does not check paths when you set a policy, and neither does [`gaia policy validate`](/reference/cli/policy-validate). Both check the JSON, the client name, that there is at least one rule, and that each rule has a path and known capabilities.
+Neither [`gaia policy validate`](/reference/cli/policy-validate) nor `gaia policy set` checks whether a path can match anything. See [Test a policy](#test-a-policy).
 
 ### Shared secrets in `common`
 
@@ -107,6 +107,15 @@ gaia clients register my-app -o ./certs/my-app --policy my-app-policy.json
 
 Here the policy is stored for the client being registered, whatever `client_name` the file has. If the file is refused, the command fails but the client is already registered and keeps the default policy, which is wider than the example above. Correct the file and run `gaia policy set`. See [`gaia clients register`](/reference/cli/clients-register) for the flags.
 
+### Test a policy
+
+A policy can pass every check and still grant nothing, so test what it does:
+
+1. `gaia policy validate my-app-policy.json` checks the form of the file before you set it: valid JSON, a client name, at least one rule, and a path and known capabilities in each rule.
+2. After `set`, run the service and let it read one secret that it needs. Then make it ask for one that it must not get, and expect `PERMISSION_DENIED`. The [integration guides](/integrations) show how a service reads a secret with its own bundle.
+
+`gaia doctor --client my-app` is not this test. Its check `policy.access` passes as soon as any rule grants `list`, whatever its path.
+
 ### When a read is refused
 
 A refused `GetSecret` returns `PERMISSION_DENIED`, and the message names the path that the daemon checked. The Go client library reports it like this:
@@ -117,6 +126,6 @@ rpc error: code = PermissionDenied desc = permission denied: client my-app canno
 
 Compare that path with the rules in `gaia policy get my-app`. The daemon refuses before it looks for the secret, so the same answer comes back whether or not the secret exists. `NOT_FOUND` means that the policy allows the path and nothing is stored there.
 
-A listing does not fail for a secret that the policy does not allow: it leaves the secret out, and the daemon log says how many were left out. A client that has no policy at all is refused with `client my-app has no policy`, and the Go client library reports this as soon as it connects.
+A listing does not fail for a secret that the policy does not allow: it leaves the secret out, and the daemon log says how many were left out. For a client that has no policy at all, the listing itself is refused with `client my-app has no policy`, and the Go client library reports this as soon as it connects.
 
-A refused `GetSecret` writes nothing to the daemon log. With [audit logging](/operations/audit-logging) on, refused calls are recorded. For the other status codes, see [When a fetch fails](/concepts#when-a-fetch-fails) and the [policy.access](/troubleshooting/policy.access) check.
+The daemon log records a read that succeeded, as `secret accessed`, but has no line for a refused `GetSecret`. With [audit logging](/operations/audit-logging) on, refused calls are recorded. For the other status codes, see [When a fetch fails](/concepts#when-a-fetch-fails) and the [policy.access](/troubleshooting/policy.access) check.
