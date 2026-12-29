@@ -1,0 +1,104 @@
+{
+  "library": "go",
+  "package": "github.com/stain-win/gaia/libs/go",
+  "symbols": [
+    {
+      "name": "Client",
+      "kind": "type",
+      "parent": "client",
+      "signature": "type Client struct {\n\t// contains filtered or unexported fields\n}",
+      "doc": "Client is a high-level Gaia client for interacting with the Gaia daemon."
+    },
+    {
+      "name": "Config",
+      "kind": "type",
+      "parent": "client",
+      "signature": "type Config struct {\n\t// Address of the Gaia gRPC server (e.g., \"localhost:50051\").\n\tAddress string\n\t// CACertFile is the path to the CA certificate file.\n\tCACertFile string\n\t// ClientCertFile is the path to the client's certificate file.\n\tClientCertFile string\n\t// ClientKeyFile is the path to the client's private key file.\n\tClientKeyFile string\n\t// Timeout is the timeout for the initial connection.\n\tTimeout time.Duration\n\t// Insecure allows connecting without TLS. For development only.\n\tInsecure bool\n}",
+      "doc": "Config holds the configuration required to connect to the Gaia daemon."
+    },
+    {
+      "name": "LoadEnvOptions",
+      "kind": "type",
+      "parent": "client",
+      "signature": "type LoadEnvOptions struct {\n\t// Prefix is a string to prepend to the environment variable name.\n\t// E.g., \"GAIA\". If empty, no prefix is added.\n\tPrefix string\n\n\t// UseNamespace determines if the namespace should be included in the env var name.\n\t// If true, it will be included (e.g., PREFIX_NAMESPACE_KEY).\n\tUseNamespace bool\n}",
+      "doc": "LoadEnvOptions allows to configure how secrets are loaded into the environment."
+    },
+    {
+      "name": "NewClient",
+      "kind": "function",
+      "parent": "client",
+      "signature": "func NewClient(cfg Config) (*Client, error)",
+      "doc": "NewClient creates a new Gaia client with the provided configuration."
+    },
+    {
+      "name": "Close",
+      "kind": "method",
+      "parent": "client.Client",
+      "signature": "func (c *Client) Close() error",
+      "doc": "Close closes the client's connection to the Gaia daemon."
+    },
+    {
+      "name": "GetSecret",
+      "kind": "method",
+      "parent": "client.Client",
+      "signature": "func (c *Client) GetSecret(ctx context.Context, namespace, id string) (string, error)",
+      "doc": "GetSecret fetches a single secret for the authenticated client from a specific namespace."
+    },
+    {
+      "name": "ListSecrets",
+      "kind": "method",
+      "parent": "client.Client",
+      "signature": "func (c *Client) ListSecrets(ctx context.Context, namespace ...string) (map[string]map[string]string, error)",
+      "doc": "ListSecrets fetches all secrets for the authenticated client."
+    },
+    {
+      "name": "LoadEnv",
+      "kind": "method",
+      "parent": "client.Client",
+      "signature": "func (c *Client) LoadEnv(ctx context.Context, opts ...LoadEnvOptions) error",
+      "doc": "LoadEnv fetches all secrets available to the client and loads them into the current process's environment."
+    },
+    {
+      "name": "NewServer",
+      "kind": "function",
+      "parent": "gaiatest",
+      "signature": "func NewServer(t testing.TB, opts ...Option) *Server",
+      "doc": "NewServer starts an ephemeral Gaia daemon and registers t.Cleanup to stop it."
+    },
+    {
+      "name": "Option",
+      "kind": "type",
+      "parent": "gaiatest",
+      "signature": "type Option func(*serverConfig)",
+      "doc": "Option configures a Server before startup."
+    },
+    {
+      "name": "Server",
+      "kind": "type",
+      "parent": "gaiatest",
+      "signature": "type Server struct {\n\t// Addr is the gRPC listen address, e.g. \"127.0.0.1:50123\".\n\tAddr string\n\t// CertDir is the directory holding ca.crt, gaia_client.crt, gaia_client.key.\n\tCertDir string\n\t// contains filtered or unexported fields\n}",
+      "doc": "Server is an ephemeral Gaia daemon started for testing."
+    },
+    {
+      "name": "WithBin",
+      "kind": "function",
+      "parent": "gaiatest",
+      "signature": "func WithBin(path string) Option",
+      "doc": "WithBin sets the path to the gaia binary explicitly."
+    },
+    {
+      "name": "WithPassphrase",
+      "kind": "function",
+      "parent": "gaiatest",
+      "signature": "func WithPassphrase(p string) Option",
+      "doc": "WithPassphrase sets the master passphrase for the ephemeral daemon."
+    },
+    {
+      "name": "Cleanup",
+      "kind": "method",
+      "parent": "gaiatest.Server",
+      "signature": "func (s *Server) Cleanup()",
+      "doc": "Cleanup stops the daemon process and removes temporary files."
+    }
+  ]
+}

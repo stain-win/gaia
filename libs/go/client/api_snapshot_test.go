@@ -6,7 +6,14 @@ package client_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/doc"
+	"go/format"
+	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
@@ -48,7 +55,95 @@ type apiSnapshot struct {
 // name. A parent is the package name, or the package and type name for a
 // method.
 func goAPI(fset *token.FileSet, root string, dirs []string) ([]apiSymbol, error) {
-	return nil, nil
+	var symbols []apiSymbol
+	for _, dir := range dirs {
+		pkg, err := parsePackage(fset, filepath.Join(root, dir), modulePath+"/"+dir)
+		if err != nil {
+			return nil, err
+		}
+		found, err := packageSymbols(fset, pkg)
+		if err != nil {
+			return nil, err
+		}
+		symbols = append(symbols, found...)
+	}
+	slices.SortFunc(symbols, func(a, b apiSymbol) int {
+		return cmp.Or(strings.Compare(a.Parent, b.Parent), strings.Compare(a.Name, b.Name))
+	})
+	return symbols, nil
+}
+
+// parsePackage reads the files of one package folder, without its tests.
+func parsePackage(fset *token.FileSet, dir, importPath string) (*doc.Package, error) {
+	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	var files []*ast.File
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.ParseComments)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s holds no Go file", dir)
+	}
+	return doc.NewFromFiles(fset, files, importPath)
+}
+
+// packageSymbols lists what go/doc kept, which is the exported items only.
+// go/doc files constructors, constants and variables under the type they
+// return or have, so both places are read.
+func packageSymbols(fset *token.FileSet, pkg *doc.Package) ([]apiSymbol, error) {
+	var symbols []apiSymbol
+	var failed []error
+
+	add := func(name, kind, parent string, decl ast.Decl, comment string) {
+		var signature bytes.Buffer
+		if err := format.Node(&signature, fset, decl); err != nil {
+			failed = append(failed, fmt.Errorf("print %s.%s: %w", parent, name, err))
+			return
+		}
+		summary := pkg.Synopsis(comment)
+		if summary == "" {
+			failed = append(failed, fmt.Errorf("%s.%s has no doc comment", parent, name))
+			return
+		}
+		symbols = append(symbols, apiSymbol{name, kind, parent, signature.String(), summary})
+	}
+	values := func(kind string, list []*doc.Value) {
+		for _, v := range list {
+			for _, name := range v.Names {
+				if token.IsExported(name) {
+					add(name, kind, pkg.Name, v.Decl, v.Doc)
+				}
+			}
+		}
+	}
+	functions := func(list []*doc.Func) {
+		for _, f := range list {
+			add(f.Name, "function", pkg.Name, f.Decl, f.Doc)
+		}
+	}
+
+	values("const", pkg.Consts)
+	values("var", pkg.Vars)
+	functions(pkg.Funcs)
+	for _, t := range pkg.Types {
+		add(t.Name, "type", pkg.Name, t.Decl, t.Doc)
+		values("const", t.Consts)
+		values("var", t.Vars)
+		functions(t.Funcs)
+		for _, m := range t.Methods {
+			add(m.Name, "method", pkg.Name+"."+t.Name, m.Decl, m.Doc)
+		}
+	}
+	return symbols, errors.Join(failed...)
 }
 
 func renderSnapshot(t *testing.T, symbols []apiSymbol) []byte {
