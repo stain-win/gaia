@@ -2,7 +2,8 @@
 // the published Gaia client, and with only that dependency replaced by this
 // repository's libs/. A swap that silently does nothing would make the second
 // run a copy of the first, so every run also proves which client the image was
-// built with.
+// built with. The run against libs/ also has to show that its Compose service
+// ran an image built after the swap (imageProblem).
 //
 // RECIPES is keyed by the `lang` of a spec's `client` key. A recipe has:
 //   files                  what makes the client project complete
@@ -185,6 +186,64 @@ export function proofProblem(proof, { local, pin }) {
   }
   if (proof.source !== 'published') return 'the run with the published client was built with libs/'
   return proof.version === pin ? null : `the image was built with client ${proof.version}, but the pinned version is ${pin}`
+}
+
+const IMAGE_ID = /^sha256:[0-9a-f]{64}$/
+const CONTAINER_ID = /^[0-9a-f]{64}$/
+
+/**
+ * The images of one Compose service of a run, found by the labels Compose sets:
+ * `built`, the images built for it, and `ran`, the image of each of its
+ * containers (one-off `compose run` containers aside) with the Compose project
+ * that image says built it. A read that fails throws: unknown is not "none".
+ *
+ * @returns {Promise<{built: string[], ran: {image: string, project: string}[]}>}
+ */
+export async function serviceImages(project, service, { run = runTool } = {}) {
+  const options = { cwd: os.tmpdir(), env: process.env }
+  const docker = (...args) => must(run, 'docker', args, options)
+  // Only lines that are ids count: a warning on standard error is in the output too.
+  const ids = (output, id) => output.split('\n').map((line) => line.trim()).filter((line) => id.test(line))
+  const filters = [`label=com.docker.compose.project=${project}`, `label=com.docker.compose.service=${service}`]
+  const labels = filters.flatMap((filter) => ['--filter', filter])
+
+  const built = ids(await docker('image', 'ls', '--no-trunc', '-q', ...labels), IMAGE_ID)
+  const containers = ids(
+    await docker('ps', '-a', '-q', '--no-trunc', ...labels, '--filter', 'label=com.docker.compose.oneoff=False'),
+    CONTAINER_ID
+  )
+  const ran = []
+  for (const container of containers) {
+    const [image] = ids(await docker('inspect', '--type', 'container', '--format', '{{.Image}}', container), IMAGE_ID)
+    if (image === undefined) throw new Error(`client proof: the image of container ${container} is unreadable`)
+    const origin = await docker('image', 'inspect', '--format', '{{index .Config.Labels "com.docker.compose.project"}}', image)
+    ran.push({ image, project: origin.trim().split('\n').pop() })
+  }
+  return { built, ran }
+}
+
+/**
+ * Why the image a service ran does not show that the swapped client was run, or
+ * null (D-25). The proof reads a fresh build of the folder, so it says nothing
+ * about the image the page ran. That image has to be one this run's Compose
+ * project built after the swap: none that was there at the swap. Creation times
+ * cannot tell, because a build from the cache keeps the time of its first build.
+ *
+ * @param {{project: string, service: string, atSwap: object | null, atEnd: object}} images
+ *   two results of `serviceImages`; `atSwap` is null when that read failed
+ */
+export function imageProblem({ project, service, atSwap, atEnd }) {
+  if (atSwap === null) return `the images of the service ${service} before the swap could not be read`
+  const [first] = atEnd.ran
+  if (first === undefined) {
+    return `no container of the service ${service} exists at the end, so nothing shows which image the page ran`
+  }
+  if (atEnd.ran.some(({ image }) => image !== first.image)) return `the containers of the service ${service} run different images`
+  if (atSwap.built.includes(first.image) || atSwap.ran.some(({ image }) => image === first.image)) {
+    return `the page started the service ${service} from an image built before the swap`
+  }
+  if (first.project !== project) return `the image the service ${service} ran was not built by this run's Compose project`
+  return null
 }
 
 /**

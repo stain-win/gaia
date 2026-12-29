@@ -25,7 +25,9 @@
 // soon as the project is complete and before the next block; nothing else
 // differs from the run without it (D-02). After the last block it reads the
 // image's build stage and fails unless the client is the expected one, in both
-// kinds of run (lib/client-swap.mjs).
+// kinds of run (lib/client-swap.mjs). With `--local-libs` it also fails unless
+// the Compose service named after the client's folder ran an image that was
+// built after the swap (D-25).
 //
 // data/client-waiver.yaml lets an intentional break merge (D-24, D-29). It is
 // read on every run of a chain with a `client` key. An entry inverts the verdict
@@ -48,7 +50,8 @@
 // Specs listed under `after:` run first, in the same sandbox, so a guide can
 // build on a finished one. Every `teardown` in the chain always runs, then
 // every process group a block started is stopped, then the sandbox is deleted
-// unless `--keep` is given. The last output line is exactly `PASS <spec>` or
+// unless `--keep` is given; a SIGINT or SIGTERM does the same, once, and exits
+// 130 or 143. The last output line is exactly `PASS <spec>` or
 // `FAIL <spec>: <reason>`; the exit code is 0 only on PASS. Importing this
 // module runs nothing; the run starts only when the file is the entry point.
 import { spawn, spawnSync } from 'node:child_process'
@@ -59,7 +62,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
-import { isComplete, proofProblem, RECIPES } from './lib/client-swap.mjs'
+import { imageProblem, isComplete, proofProblem, RECIPES, serviceImages } from './lib/client-swap.mjs'
 import { judgeRun, prerequisiteSwitches, validateWaivers } from './lib/client-waiver.mjs'
 import { exampleFiles } from './lib/example-files.mjs'
 import {
@@ -447,7 +450,7 @@ export async function runGuide(specName, options = {}) {
 async function runChain(
   specName,
   chain,
-  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, localLibs, clients, log, switched }
+  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, localLibs, clients, images = serviceImages, log, switched }
 ) {
 
   // Read and check every page before anything runs.
@@ -529,10 +532,14 @@ async function runChain(
       dir: expandHome(spec.client.dir, sandbox),
       recipe: clients[spec.client.lang],
       due: (localLibs && name === specName) || switched.includes(name),
-      swapped: false
+      swapped: false,
+      // What Compose had built and run for the service at the swap (D-25).
+      atSwap: null
     }))
   // What the recipes run their tools with: the runner's deadline and clean-up.
   const run = (command, args, { cwd, env: toolEnv }) => runProcess(command, args, { cwd, env: toolEnv, groups, deadline })
+  // The Compose service of a client project is named after its folder.
+  const readImages = (project) => images(env.COMPOSE_PROJECT_NAME, path.basename(project.dir), { run })
   const needs = (p) => `client project ${p.shown} never became complete (needs ${p.recipe.files.join(', ')})`
 
   // The systemd container of this run, or null (a `dir` spec, or the CI host fallback).
@@ -542,10 +549,7 @@ async function runChain(
     return { name, docker, asRoot: (cmd, ms) => docker(['exec', '-u', 'root', name, ...cmd], ms) }
   }
 
-  let cleaned = false
-  const cleanup = async () => {
-    if (cleaned) return
-    cleaned = true
+  const removeRun = async () => {
     for (const { name, spec } of [...chain].reverse()) {
       if (spec.teardown.trim() === '') continue
       const r = box
@@ -565,11 +569,22 @@ async function runChain(
     if (keep) log(`run-guide: sandbox kept at ${sandbox}`)
     else if (path.basename(sandbox).startsWith(SANDBOX_PREFIX)) await rm(sandbox, { recursive: true, force: true })
   }
+  // One clean-up, and every caller waits for that same one: a caller that got
+  // an early return could end the process before the sandbox is removed (D-23).
+  let cleaning
+  const cleanup = () => (cleaning ??= removeRun())
+  // The exit code of the first signal. The handler stays registered until the
+  // clean-up is done, so a later signal cannot fall back to ending the process.
+  let stopped = null
   const onSignal = (sig) => {
-    cleanup().finally(() => process.exit(sig === 'SIGINT' ? 130 : 143))
+    if (stopped !== null) return
+    stopped = sig === 'SIGINT' ? 130 : 143
+    cleanup().finally(() => process.exit(stopped))
   }
-  process.once('SIGINT', onSignal)
-  process.once('SIGTERM', onSignal)
+  process.on('SIGINT', onSignal)
+  process.on('SIGTERM', onSignal)
+  // The clean-up stops the block that is running; nothing may be started after it.
+  const interrupted = { ok: false, reason: 'interrupted by a signal' }
 
   try {
     if (systemdEnv) {
@@ -594,9 +609,22 @@ async function runChain(
 
     const total = plan.length
     for (let i = 0; i < total; i++) {
+      // Before anything that starts a tool or writes into the sandbox.
+      if (stopped !== null) return interrupted
       const { block } = plan[i]
       for (const project of projects) {
         if (!project.due || project.swapped || !(await isComplete(project.dir, project.recipe))) continue
+        // Read before the swap: the last block may have built and started the project.
+        if (localLibs && project.name === specName) {
+          try {
+            project.atSwap = await readImages(project)
+            const known = new Set([...project.atSwap.built, ...project.atSwap.ran.map(({ image }) => image)])
+            log(`run-guide: images of ${project.shown} before the swap: ${[...known].map((id) => id.slice(0, 19)).join(', ') || 'none'}`)
+          } catch (err) {
+            // The run goes on, so its blocks are still tested, and fails at the end.
+            log(`run-guide: cannot read the images of ${project.shown} before the swap: ${err.message}`)
+          }
+        }
         try {
           const what = await project.recipe.swap(project.dir, REPO_ROOT, { run })
           log(`run-guide: client swapped in ${project.shown}: ${what}`)
@@ -605,6 +633,7 @@ async function runChain(
         }
         project.swapped = true
       }
+      if (stopped !== null) return interrupted
       const where = `${block.file}:${block.line}`
       const label = `run-guide: ${specName} block ${i + 1}/${total} (${where})`
       const home = box ? SYSTEMD_HOME : sandbox
@@ -676,6 +705,7 @@ async function runChain(
       if (missing.length > 0) {
         return { ok: false, reason: `${where}: missing prerequisite ${missing.join(', ')} (named by # Requires:)` }
       }
+      if (stopped !== null) return interrupted
       const result = box
         ? await runProcess('docker', systemdExecArgs(box.name, block.code), { cwd: sandbox, env, groups, deadline })
         : await runBash(['-euo', 'pipefail', '-c', block.code], { cwd: sandbox, env, groups, deadline })
@@ -711,13 +741,21 @@ async function runChain(
         return { ok: false, reason: `the client project ${project.shown} was not swapped: it was complete only after the last block, so nothing was built with libs/` }
       }
     }
+    if (stopped !== null) return interrupted
     // Which client was built, for the spec under test, in both kinds of run.
     const tested = projects.find((p) => p.name === specName)
     if (tested) {
       try {
         const proof = await tested.recipe.proof(tested.dir, `gaia-guide-proof-${specName}-${suffix}`, { run })
         log(`run-guide: client proof for ${specName} (${proof.source}): ${proof.evidence}`)
-        const problem = proofProblem(proof, { local: localLibs, pin: await tested.recipe.pin(REPO_ROOT) })
+        let problem = proofProblem(proof, { local: localLibs, pin: await tested.recipe.pin(REPO_ROOT) })
+        // The proof built the folder again; this is about the image the page ran.
+        if (!problem && localLibs) {
+          const service = path.basename(tested.dir)
+          const atEnd = await readImages(tested)
+          problem = imageProblem({ project: env.COMPOSE_PROJECT_NAME, service, atSwap: tested.atSwap, atEnd })
+          if (!problem) log(`run-guide: the service ${service} ran ${atEnd.ran[0].image.slice(0, 19)}, built after the swap`)
+        }
         if (problem) return { ok: false, reason: `client proof failed for ${tested.shown}: ${problem}` }
       } catch (err) {
         return { ok: false, reason: `client proof failed for ${tested.shown}: ${err.message}` }
@@ -725,9 +763,13 @@ async function runChain(
     }
     return { ok: true, reason: '' }
   } finally {
-    process.removeListener('SIGINT', onSignal)
-    process.removeListener('SIGTERM', onSignal)
-    await cleanup()
+    try {
+      await cleanup()
+    } finally {
+      process.removeListener('SIGINT', onSignal)
+      process.removeListener('SIGTERM', onSignal)
+      if (stopped !== null) process.exit(stopped)
+    }
   }
 }
 
