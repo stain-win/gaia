@@ -665,7 +665,8 @@
   message: "Refusing to self-update a development build"
   cause: "The running binary carries no release version."
   fix:
-    - "Install a released binary as [Install](/operations/install) shows."
+    - "Install a released binary."
+  docs: /operations/install
 - id: cli-update-downgrade
   surfaces: [cli]
   message: "Refusing to replace a newer local version"
@@ -677,35 +678,40 @@
   message: "Could not determine current Gaia executable path"
   cause: "The command could not find the file of the running binary, so it has nothing to replace."
   fix:
-    - "Update the binary by hand as [Install](/operations/install) shows."
+    - "Update the binary by hand."
+  docs: /operations/install
 - id: cli-update-download-asset
   surfaces: [cli]
   message: "Failed to download Gaia release asset"
   cause: "The release archive could not be downloaded."
   fix:
     - "Check the network and run the command again."
-    - "Verify a manual download as [Install](/operations/install) shows."
+    - "Verify a manual download before you install it."
+  docs: /operations/install
 - id: cli-update-download-checksums
   surfaces: [cli]
   message: "Failed to download Gaia checksums"
   cause: "The checksum file of the release could not be downloaded."
   fix:
     - "Check the network and run the command again."
-    - "Verify a manual download as [Install](/operations/install) shows."
+    - "Verify a manual download before you install it."
+  docs: /operations/install
 - id: cli-update-download-signature
   surfaces: [cli]
   message: "Failed to download release signature bundle"
   cause: "The signature of the release could not be downloaded, so nothing was installed."
   fix:
     - "Check the network and run the command again."
-    - "Verify a manual download as [Install](/operations/install) shows."
+    - "Verify a manual download before you install it."
+  docs: /operations/install
 - id: cli-update-unsigned
   surfaces: [cli]
   message: "Release <tag> has no signature — refusing to install"
   cause: "The release carries no signature, so nothing proves that the project published it."
   fix:
     - "Do not install it, and report the release to the project."
-    - "Wait for a signed release and verify it as [Install](/operations/install) shows."
+    - "Wait for a signed release and verify it before you install it."
+  docs: /operations/install
 - id: cli-update-signature-failed
   surfaces: [cli]
   message: "Release signature verification FAILED — refusing to install"
@@ -718,7 +724,8 @@
   message: "No Gaia release asset found for <os>/<arch>"
   cause: "The latest release has no archive for this operating system and processor."
   fix:
-    - "Check which platforms [Install](/operations/install) lists."
+    - "Check which platforms have a release build."
+  docs: /operations/install
 - id: cli-update-no-checksums
   surfaces: [cli]
   message: "Release checksums.txt asset was not found"
@@ -730,7 +737,8 @@
   message: "Self-update is not supported on <os>/<arch>; please use a manual update"
   cause: "The update command supports only macOS and Linux on 64-bit Intel and Arm processors."
   fix:
-    - "Update by hand as [Install](/operations/install) shows."
+    - "Update the binary by hand."
+  docs: /operations/install
 - id: cli-update-permission
   surfaces: [cli]
   message: "Permission denied while replacing Gaia executable"
