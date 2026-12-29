@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -329,5 +330,44 @@ func TestDoctorCmd_BundleFlag(t *testing.T) {
 				t.Errorf("expected zero options, got %+v", opts)
 			}
 		})
+	}
+}
+
+// doctorUse matches a `gaia doctor` command in the check data, with the options
+// and placeholders written after it.
+var doctorUse = regexp.MustCompile(`gaia doctor((?:[ =]+(?:--[A-Za-z0-9-]+|<[^<>\s]*>))*)`)
+
+// TestDoctorCheckData_OptionsAreReal: the troubleshooting pages are generated
+// from the check data, so an option named there must be one the command has.
+func TestDoctorCheckData_OptionsAreReal(t *testing.T) {
+	var texts []string
+	for _, check := range daemon.CheckCatalog() {
+		texts = append(texts, check.Summary)
+		texts = append(texts, check.RemediationTemplates...)
+		for _, p := range check.Procedures {
+			texts = append(texts, p.Title, p.When)
+			for _, step := range p.Steps {
+				texts = append(texts, step.Text, step.Command)
+			}
+		}
+	}
+
+	options := 0
+	for _, text := range texts {
+		for _, use := range doctorUse.FindAllStringSubmatch(text, -1) {
+			for _, word := range strings.FieldsFunc(use[1], func(r rune) bool { return r == ' ' || r == '=' }) {
+				name, isOption := strings.CutPrefix(word, "--")
+				if !isOption {
+					continue
+				}
+				options++
+				if doctorCmd.Flags().Lookup(name) == nil {
+					t.Errorf("the check data gives %q to gaia doctor, which has no such flag: %s", word, text)
+				}
+			}
+		}
+	}
+	if options == 0 {
+		t.Fatal("no option of gaia doctor was found in the check data")
 	}
 }

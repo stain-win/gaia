@@ -271,7 +271,6 @@ func TestTroubleshootingRejectsBadProcedure(t *testing.T) {
 	}{
 		{"empty title", daemon.Procedure{When: "When.", Steps: step}},
 		{"empty condition", daemon.Procedure{Title: "T", Steps: step}},
-		{"no steps", daemon.Procedure{Title: "T", When: "When."}},
 		{"empty step text", daemon.Procedure{Title: "T", When: "When.", Steps: []daemon.ProcedureStep{{Command: "x"}}}},
 		{"multi-line command", daemon.Procedure{Title: "T", When: "When.", Steps: []daemon.ProcedureStep{{Text: "Do.", Command: "x\ny"}}}},
 	}
@@ -285,6 +284,28 @@ func TestTroubleshootingRejectsBadProcedure(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTroubleshootingSteplessProcedure: a procedure with no steps of its own is
+// a heading and its text, with no list.
+func TestTroubleshootingSteplessProcedure(t *testing.T) {
+	catalog := troubleshootingCatalog()
+	catalog[1].Procedures = []daemon.Procedure{{Title: "The client is gone", When: "Follow `beta` above."}}
+	s := troubleshootingSection{catalog: func() []daemon.CheckInfo { return catalog }}
+	files, err := s.Render(Inputs{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	want := "## The client is gone\n\nFollow `beta` above.\n\n## Machine-readable result"
+	for _, f := range files {
+		if f.Path == "content/troubleshooting/beta.valid.md" {
+			if !strings.Contains(string(f.Content), want) {
+				t.Errorf("page =\n%s\nwant it to hold\n%s", f.Content, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no beta.valid page")
 }
 
 // TestProcedureCommandsAreReal checks every command of every live procedure

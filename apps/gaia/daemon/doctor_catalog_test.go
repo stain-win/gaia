@@ -174,7 +174,7 @@ func TestCheckCatalog_IsACopy(t *testing.T) {
 	}
 	for _, info := range again {
 		for _, p := range info.Procedures {
-			if p.Steps[0].Text == "tampered" {
+			if len(p.Steps) > 0 && p.Steps[0].Text == "tampered" {
 				t.Error("editing a returned procedure step changed what the next call returns")
 			}
 		}
@@ -192,21 +192,27 @@ var procedurePlaceholders = map[string]bool{
 }
 
 // TestCheckCatalog_Procedures proves the lost-certificate procedure is on
-// cert.valid alone and gives the steps in the order that works (D-26).
+// cert.valid alone and gives the steps in the order that works (D-26), that the
+// revoked-client case follows it (D-22), and that both certificate checks say
+// how to check a service's folder (D-21).
 func TestCheckCatalog_Procedures(t *testing.T) {
 	for _, id := range lockedCheckIDs {
-		if id != CheckIDCertValid && len(catalogEntry(t, id).Procedures) != 0 {
-			t.Errorf("%s has a procedure; only cert.valid has one", id)
+		if id != CheckIDCertValid && id != CheckIDCertPermissions && len(catalogEntry(t, id).Procedures) != 0 {
+			t.Errorf("%s has a procedure; only the certificate checks have one", id)
 		}
 	}
 
 	procedures := catalogEntry(t, CheckIDCertValid).Procedures
-	if len(procedures) != 1 {
-		t.Fatalf("cert.valid has %d procedures, want 1", len(procedures))
+	if len(procedures) != 3 {
+		t.Fatalf("cert.valid has %d procedures, want 3", len(procedures))
 	}
 	p := procedures[0]
 	if p.Title != "The client is registered and its certificate or key is lost" {
 		t.Errorf("Title = %q", p.Title)
+	}
+	operatorFirst := "Ask the operator before you start: revoking cannot be undone, and a revoked name cannot be registered again. "
+	if !strings.HasPrefix(p.When, operatorFirst) {
+		t.Errorf("When does not start with %q: %s", operatorFirst, p.When)
 	}
 	for _, want := range []string{"with or without `--force`", "revoked name", "never used", "admin certificate", "`gaia policy list`"} {
 		if !strings.Contains(p.When, want) {
@@ -249,6 +255,30 @@ func TestCheckCatalog_Procedures(t *testing.T) {
 	}
 	if strings.Contains(all, "create-client") {
 		t.Errorf("the procedure offers the offline certificate command: %s", all)
+	}
+
+	// The second procedure points at steps of the first by number.
+	revoked := procedures[1]
+	wantRevoked := "The daemon answers `client has been revoked`. The revocation may be deliberate, " +
+		"so ask the operator before you do anything else. If the operator wants the service back, " +
+		"follow steps 2 to 4 above with a new name."
+	if revoked.Title != "The client has been revoked" || revoked.When != wantRevoked || len(revoked.Steps) != 0 {
+		t.Errorf("revoked procedure = %+v", revoked)
+	}
+	if len(p.Steps) != 4 || p.Steps[0].Command != "gaia clients revoke <client-name>" {
+		t.Error("\"steps 2 to 4\" no longer means the steps after the revoke")
+	}
+
+	permissions := catalogEntry(t, CheckIDCertPermissions).Procedures
+	if len(permissions) != 1 {
+		t.Fatalf("cert.permissions has %d procedures, want 1", len(permissions))
+	}
+	for id, note := range map[string]Procedure{CheckIDCertValid: procedures[2], CheckIDCertPermissions: permissions[0]} {
+		for _, want := range []string{"`gaia doctor --bundle <certs-dir>`", "Releases up to 0.0.2 do not have"} {
+			if !strings.Contains(note.When, want) || len(note.Steps) != 0 {
+				t.Errorf("%s bundle note = %+v, want %q and no steps", id, note, want)
+			}
+		}
 	}
 }
 
