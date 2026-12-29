@@ -1,9 +1,7 @@
 use crate::config::GaiaClientConfig;
 use crate::error::Result;
 use crate::proto::gaia_client_client::GaiaClientClient;
-use crate::proto::{
-    GetSecretRequest, Namespace, Secret,
-};
+use crate::proto::{GetSecretRequest, Namespace, Secret};
 use crate::tls::create_tls_channel;
 use tonic::transport::Channel;
 
@@ -13,7 +11,7 @@ pub struct LoadEnvOptions {
     /// Prefix to prepend to environment variable names.
     /// If strictly empty or None, no prefix is added.
     pub prefix: Option<String>,
-    
+
     /// Whether to include the namespace in the environment variable name.
     pub use_namespace: bool,
 }
@@ -118,14 +116,6 @@ impl GaiaClient {
         let response = self.inner.get_secret(request).await?;
         Ok(response.into_inner())
     }
-
-
-
-
-
-
-
-
 
     /// Lists all secrets for the authenticated client.
     ///

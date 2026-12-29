@@ -30,20 +30,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "proto"
             };
 
-            tonic_build::configure()
+            tonic_prost_build::configure()
                 .build_server(false)
-                .compile(&[proto_path], &[proto_dir])?;
+                .compile_protos(&[proto_path], &[proto_dir])?;
 
             // Cargo's target/ layout is not a stable interface, so print the real path.
             let generated = std::path::Path::new(&std::env::var("OUT_DIR")?).join("gaia.rs");
-            println!("cargo:warning=Protobuf code regenerated in {}", generated.display());
-            println!("cargo:warning=Copy it to src/proto.rs: cp {} src/proto.rs", generated.display());
+            println!(
+                "cargo:warning=Protobuf code regenerated in {}",
+                generated.display()
+            );
+            println!(
+                "cargo:warning=Copy it to src/proto.rs: cp {} src/proto.rs",
+                generated.display()
+            );
         }
 
         #[cfg(not(feature = "regenerate-proto"))]
         {
             println!("cargo:warning=REGENERATE_PROTO is set but 'regenerate-proto' feature is not enabled");
-            println!("cargo:warning=Use: REGENERATE_PROTO=1 cargo build --features regenerate-proto");
+            println!(
+                "cargo:warning=Use: REGENERATE_PROTO=1 cargo build --features regenerate-proto"
+            );
         }
     } else {
         // Normal build - use pre-generated code in src/proto.rs

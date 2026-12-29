@@ -48,6 +48,4 @@ mod tls;
 pub use client::{GaiaClient, LoadEnvOptions};
 pub use config::GaiaClientConfig;
 pub use error::{GaiaError, Result};
-pub use proto::{
-    gaia_client_client::GaiaClientClient, GetSecretRequest, Namespace, Secret,
-};
+pub use proto::{gaia_client_client::GaiaClientClient, GetSecretRequest, Namespace, Secret};
