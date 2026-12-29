@@ -2,6 +2,7 @@ import { Footer, Layout, Navbar } from 'nextra-theme-docs'
 import { Head } from 'nextra/components'
 import { getPageMap } from 'nextra/page-map'
 import 'nextra-theme-docs/style.css'
+import './target-row.css' // the site's one custom rule; after the theme's (D-15)
 import ErrorSearch from '../components/error-search.jsx'
 import { footerText } from '../scripts/lib/stamp.mjs'
 
