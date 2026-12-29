@@ -12,6 +12,8 @@
 /integrations/go
 /integrations/nextjs
 /integrations/rust-actix
+/operations
+/operations/install
 /quickstart
 /reference
 /reference/cli

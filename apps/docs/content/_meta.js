@@ -5,6 +5,7 @@ export default {
   deployment: 'Deployment',
   integrations: 'Integrations',
   skills: 'Skills',
+  operations: 'Operations',
   reference: 'Reference',
   troubleshooting: 'Troubleshooting'
 }
