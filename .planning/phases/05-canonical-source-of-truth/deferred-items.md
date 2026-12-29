@@ -135,3 +135,23 @@
 - From 05-16: the Rust `gaiatest` is not on the Rust page
   status: open
   **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default; the user has not decided.
+
+- From 05-18: HIGH: `make clean` deletes hand-written source
+  status: open
+  **What:** The target removes `libs/rust` and `libs/js` with `rm -rf`, and `libs/go/proto`. Uncommitted work there is lost. Its text calls this a removal of build artifacts.
+
+- From 05-18: make targets that fail
+  status: open
+  **What:** `make cross-build` in a fresh clone (no required module provides `apps/gaia/cmd`), `make protoc-client-rust` (protoc wants `experimental-codegen=enabled`) and `make debug_build` (no `build` folder).
+
+- From 05-18: tool versions and ignores
+  status: open
+  **What:** The test, build, lint and release jobs install the Go protoc plugins with `@latest`, not the pinned versions. `bin/` is not in `.gitignore`.
+
+- From 05-29: one path still prints errors unescaped
+  status: open
+  **What:** `reportError` in `apps/gaia/cmd/root.go` prints an error that is not a `GaiaError` as it is, control characters included.
+
+- From 05-29: `GaiaError.WithHint` has only a test as its caller
+  status: open
+  **What:** `apps/gaia/cmd/errors.go`.
