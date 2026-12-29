@@ -99,7 +99,7 @@ Writes one JSON object per line to `path`, or to standard output when `path` is 
 
 Stores entries in the daemon's database file, as plain JSON that is not encrypted the way secrets are. Gaia has no command or RPC that reads them back, so use the file or webhook backend if you need to read the log.
 
-Entries older than the retention period are deleted when the daemon starts and once a day after that. While the daemon is locked, the database is closed: up to 1000 entries wait in memory and are written at the next unlock. Stopping the daemon while it is locked loses them.
+Entries older than the retention period are deleted when the daemon starts and once a day after that. `gaia lock` closes the database: until the next unlock, up to 1000 entries wait in memory and are then written. Stopping the daemon before that unlock loses them.
 
 ### Webhook
 
