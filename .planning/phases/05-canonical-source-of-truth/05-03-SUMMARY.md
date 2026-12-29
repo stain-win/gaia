@@ -15,9 +15,8 @@ affects: [05-05 error catalog, 05-08 skill versions, 05-16]
 
 actuals:
   tokens: 53000
-  basis: touched
   tasks: 3
-  commits: 8
+  commits: 10
 
 tech-stack:
   added: []
@@ -104,8 +103,8 @@ duration: 16min
 completed: 2026-12-29
 status: complete
 plan_head_before: e6122311807cbfbc4b066d9ad2befb6acb5d8eca
-plan_head_after: 531bc272eed8b561d494ab14473f2cd66e72db7f
-commits: 8
+plan_head_after: 16b1246c7e7e0393a3eb0808779f390f53c665e2
+commits: 10
 ---
 
 # Phase 05 Plan 03: Doctor on a Service's Certificate Folder Summary
@@ -135,6 +134,8 @@ commits: 8
 3. **Security finding** - `8124e9b` (test), `78100f8` (fix)
 4. **Task 3** - `8729e33` (docs)
 5. **Deferred items** - `531bc27` (docs)
+6. **Summary** - `82c9dcc` (docs)
+7. **Skill, which `chmod` to run** - `16b1246` (docs)
 
 **Deleted file:** `.planning/todos/pending/doctor-misses-open-service-key.md` (in `2693e23`).
 
@@ -165,6 +166,7 @@ AssertionError [ERR_ASSERTION]: .claude/skills/consuming-gaia-secrets/SKILL.md g
 - **Missing key on Windows.** It fails before the Windows skip, since it is known there too. A present key is still skipped.
 - **Daemon checks.** `RunChecks` skips them and does not call `newRunContext`, so `doctor_daemon_checks.go` is unchanged.
 - **Page text.** The daemon's words `client has been revoked` are set as code. The rest is the UI-SPEC text. The bundle sentence is a third part of the page, with no steps.
+- **Skill, admin container.** A `chmod` printed by a `--bundle` run inside the container names `/creds/...`. The skill now says to run it on the host path instead.
 - **Help text.** The long help, and so `/reference/cli/doctor`, says that releases up to 0.0.2 lack the option.
 
 ## Deviations from Plan
@@ -195,6 +197,16 @@ AssertionError [ERR_ASSERTION]: .claude/skills/consuming-gaia-secrets/SKILL.md g
 - **Committed in:** `b527867`, `2693e23`
 
 **Total deviations:** 4 (1 security, 2 blocking, 1 validation). Files outside the plan's list: `troubleshooting.go`, `doctor_catalog_test.go`, `help_test.go`, `deferred-items.md`.
+
+## Failed Runs During Execution
+
+All were fixed before their commit, except the first, which led to a test change in the same task.
+
+- `TestEntryPointFlagsUnchanged/doctor`: `doctor flag set = [bundle client json], want [client json]`.
+- `TestCheckCatalog_IsACopy` failed at `doctor_catalog_test.go:167`, on the first step of a procedure that has none. `make docs-generate` ran in the same call.
+- The first run of the security tests was a build failure (`format %+q has arg r of wrong type`). The recorded RED run is the next one.
+
+Read only in part before Task 3: `skill.test.mjs` (to line 135 and by search). `skill-excerpts.test.mjs` was not opened. The whole docs test run passes.
 
 ## Verification Results
 
