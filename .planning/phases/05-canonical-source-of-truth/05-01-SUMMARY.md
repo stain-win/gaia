@@ -220,7 +220,7 @@ With the token: `verify-search: 5 checks, 0 failed`.
 
 ## Verification
 
-The plan's Task 2 command exited 0 (with `GOWORK=off`): Go tests of both packages, both scoped drift checks, `npm ci --ignore-scripts`, build, 629 of 629 docs tests, `make docs-up`, `docs-verify` 300/300, `verify-search` 5/5. The unscoped `make docs-check-drift` also exited 0. The tracer gate (automated only, end-of-phase mode) is that run.
+The plan's Task 2 command exited 0 (with `GOWORK=off`): Go tests of both packages, both scoped drift checks, `npm ci --ignore-scripts`, build, 629 of 629 docs tests, `make docs-up`, `docs-verify` 300/300, `verify-search` 5/5. The unscoped `make docs-check-drift` also exited 0, and `go test ./...` over the whole `apps/gaia` module passed. The tracer gate (automated only, end-of-phase mode) is that run.
 
 Also tried once by hand, outside the committed checks: a box-drawn multi-line paste with a file path listed the row first, with no browser console error or warning. `make docs-down` ran afterwards. The image tag `gaia-docs:local` now holds this build.
 
@@ -254,7 +254,10 @@ Also tried once by hand, outside the committed checks: a box-drawn multi-line pa
 - Unknown YAML keys, multi-line fields, more than two fixes and a `docs` value that is not a site path are refused; a doctor check id `errors` is refused because it would overwrite the table page.
 - **Committed in:** b54fe15
 
-**Total deviations:** 4 (1 blocking, 3 missing critical). No scope added beyond the plan.
+**5. Where `errorcatalog.Load()` is called**
+- The plan's first `key_links` entry names `internal/docgen/errors.go` as the caller. The call is in `internal/docgen/troubleshooting.go`, where the section renders its files; `errors.go` holds the two render functions and uses `errorcatalog.Entry`. The link from `errors.yaml` to the page and the JSON is as planned.
+
+**Total deviations:** 5 (1 blocking, 3 missing critical, 1 placement). No scope added beyond the plan.
 
 ## Issues Encountered
 
