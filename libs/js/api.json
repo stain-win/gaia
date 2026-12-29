@@ -104,7 +104,7 @@
       "name": "GaiaTestServerOptions",
       "kind": "interface",
       "parent": "@stain-win/gaia-client/dist/gaiatest",
-      "signature": "interface GaiaTestServerOptions {\n    /** Path to the gaia binary. Defaults to GAIA_BIN env var or PATH lookup. */\n    bin?: string;\n    /** Master passphrase for the ephemeral daemon. Defaults to 'gaiatest-dev'. */\n    passphrase?: string;\n}",
+      "signature": "interface GaiaTestServerOptions {\n    /** Path of the Gaia executable. Defaults to GAIA_BIN env var or PATH lookup. */\n    bin?: string;\n    /** Master passphrase for the ephemeral daemon. Defaults to 'gaiatest-dev'. */\n    passphrase?: string;\n}",
       "doc": "Options of GaiaTestServer.start."
     },
     {

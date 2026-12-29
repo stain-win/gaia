@@ -237,7 +237,7 @@ It is a stub, and no instance of it can be made. The package's entry point does 
 
 ```ts
 interface GaiaTestServerOptions {
-    /** Path to the gaia binary. Defaults to GAIA_BIN env var or PATH lookup. */
+    /** Path of the Gaia executable. Defaults to GAIA_BIN env var or PATH lookup. */
     bin?: string;
     /** Master passphrase for the ephemeral daemon. Defaults to 'gaiatest-dev'. */
     passphrase?: string;
