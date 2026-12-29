@@ -7,8 +7,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stain-win/gaia/apps/gaia/audit"
 	"github.com/stain-win/gaia/apps/gaia/certs"
@@ -913,4 +917,337 @@ func TestPolicyAccessCheck(t *testing.T) {
 			t.Errorf("expected at least one ordinary GetStatus audit entry with no origin marker, entries: %+v", entries)
 		}
 	})
+}
+
+// newBundle writes a service's certificate folder as `gaia clients register -o`
+// does: ca.crt, <name>.crt and <name>.key. The key file holds bytes that are no
+// key, so a check that read it could not pass.
+func newBundle(t *testing.T, dir, name string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, crt := range []string{"ca.crt", name + ".crt"} {
+		writeTestCert(t, filepath.Join(dir, crt), time.Now().Add(-time.Hour), time.Now().Add(365*24*time.Hour))
+	}
+	writeBundleFile(t, filepath.Join(dir, name+".key"), "not a key\x00\xff", 0o600)
+	return dir
+}
+
+func writeBundleFile(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// bundleResults runs doctor on dir and checks what holds for every such run:
+// the five ids in registry order, and the three checks that do not concern the
+// folder skipped with their reason.
+func bundleResults(t *testing.T, dir string) (valid, permissions CheckResult) {
+	t.Helper()
+	results := RunChecks(context.Background(), DoctorOptions{BundleDir: dir})
+	var ids []string
+	for _, r := range results {
+		ids = append(ids, r.ID)
+		if r.ID == CheckIDCertValid || r.ID == CheckIDCertPermissions {
+			continue
+		}
+		if r.Status != CheckSkipped || r.Message != "not checked with --bundle" || r.Remediation != nil {
+			t.Errorf("%s = %+v, want skipped with %q and no remediation", r.ID, r, "not checked with --bundle")
+		}
+	}
+	if !slices.Equal(ids, lockedCheckIDs) {
+		t.Fatalf("ids = %v, want %v", ids, lockedCheckIDs)
+	}
+	return findResult(t, results, CheckIDCertValid), findResult(t, results, CheckIDCertPermissions)
+}
+
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes are not enforced on Windows")
+	}
+}
+
+func TestDoctorBundle_GoodBundle(t *testing.T) {
+	skipOnWindows(t)
+	// 0200 is owner-only and cannot be opened for reading, so this row also
+	// passes on the mode alone.
+	for _, mode := range []os.FileMode{0o600, 0o400, 0o200} {
+		t.Run(fmt.Sprintf("%#o", mode), func(t *testing.T) {
+			dir := newBundle(t, t.TempDir(), "svc")
+			if err := os.Chmod(filepath.Join(dir, "svc.key"), mode); err != nil {
+				t.Fatal(err)
+			}
+			valid, permissions := bundleResults(t, dir)
+			if valid.Status != CheckPass || !strings.Contains(valid.Message, filepath.Join(dir, "svc.crt")) {
+				t.Errorf("cert.valid = %+v, want a pass that names svc.crt", valid)
+			}
+			if permissions.Status != CheckPass || !strings.Contains(permissions.Message, filepath.Join(dir, "svc.key")) {
+				t.Errorf("cert.permissions = %+v, want a pass that names svc.key", permissions)
+			}
+		})
+	}
+}
+
+// TestDoctorBundle_DialsNothing counts the connections a run makes to the
+// configured address. The run without --bundle is the control: it shows that
+// the counter sees a dial with these certificates.
+func TestDoctorBundle_DialsNothing(t *testing.T) {
+	certsDir := t.TempDir()
+	cfg := config.NewDefaultConfig()
+	cfg.TLS.CertsDirectory = certsDir
+	createDummyCerts(t, certsDir)
+	if err := certs.GenerateAdminClientCertificate(cfg, "gaia_client"); err != nil {
+		t.Fatalf("GenerateAdminClientCertificate: %v", err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	cfg.Daemon.ListenAddr = listener.Addr().String()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			_ = conn.Close()
+		}
+	}()
+
+	RunChecks(context.Background(), DoctorOptions{Config: cfg, BundleDir: newBundle(t, t.TempDir(), "svc")})
+	if got := accepted.Load(); got != 0 {
+		t.Errorf("a run with --bundle made %d connections, want none", got)
+	}
+	RunChecks(context.Background(), DoctorOptions{Config: cfg})
+	if accepted.Load() == 0 {
+		t.Fatal("the control run made no connection, so the count above proves nothing")
+	}
+}
+
+func TestDoctorBundle_OpenKey(t *testing.T) {
+	skipOnWindows(t)
+	for _, mode := range []os.FileMode{0o640, 0o620, 0o610, 0o604, 0o602, 0o601} {
+		t.Run(fmt.Sprintf("%#o", mode), func(t *testing.T) {
+			dir := newBundle(t, t.TempDir(), "svc")
+			key := filepath.Join(dir, "svc.key")
+			if err := os.Chmod(key, mode); err != nil {
+				t.Fatal(err)
+			}
+			_, permissions := bundleResults(t, dir)
+			if permissions.Status != CheckFail || permissions.Remediation == nil {
+				t.Fatalf("cert.permissions = %+v, want a failure with a fix", permissions)
+			}
+			if want := "chmod 600 " + quotePath(key); permissions.Remediation.Command != want {
+				t.Errorf("command = %q, want %q", permissions.Remediation.Command, want)
+			}
+		})
+	}
+}
+
+// TestDoctorBundle_Failures gives every way a folder can be wrong its own
+// message. register is the fix only where the client may still be new.
+func TestDoctorBundle_Failures(t *testing.T) {
+	skipOnWindows(t)
+	root := t.TempDir()
+	missing := filepath.Join(root, "missing")
+	file := filepath.Join(root, "file")
+	writeBundleFile(t, file, "x", 0o600)
+	empty := filepath.Join(root, "empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	caOnly := newBundle(t, filepath.Join(root, "ca-only"), "svc")
+	two := newBundle(t, newBundle(t, filepath.Join(root, "two"), "svc-a"), "svc-b")
+	noKey := newBundle(t, filepath.Join(root, "no-key"), "svc")
+	for _, p := range []string{filepath.Join(caOnly, "svc.crt"), filepath.Join(noKey, "svc.key")} {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register := func(dir string) string { return "gaia clients register <name> -o " + quotePath(dir) }
+
+	rows := []struct {
+		name, dir string
+		says      []string
+		// command is the fix, or "" where no command can help.
+		command string
+	}{
+		{"no folder", missing, []string{"no folder at " + missing}, register(missing)},
+		{"a file", file, []string{file + " is not a folder"}, ""},
+		{"empty folder", empty, []string{"no client certificate in " + empty, "the folder is empty"}, register(empty)},
+		{"no client certificate", caOnly, []string{"no client certificate in " + caOnly, `"ca.crt"`, `"svc.key"`}, register(caOnly)},
+		{"two client certificates", two, []string{"2 client certificates in " + two, `"svc-a.crt"`, `"svc-b.crt"`}, ""},
+	}
+	seen := map[string]string{}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			valid, permissions := bundleResults(t, row.dir)
+			for _, r := range []CheckResult{valid, permissions} {
+				if r.Status != CheckFail {
+					t.Fatalf("%s = %+v, want a failure", r.ID, r)
+				}
+				for _, want := range row.says {
+					if !strings.Contains(r.Message, want) {
+						t.Errorf("%s message = %q, want it to say %q", r.ID, r.Message, want)
+					}
+				}
+				if strings.Contains(r.Message, "administrator") || strings.ContainsAny(r.Message, "\r\n") {
+					t.Errorf("%s message is not worded for a service on one line: %q", r.ID, r.Message)
+				}
+				switch {
+				case row.command == "" && r.Remediation != nil:
+					t.Errorf("%s offers %q, which cannot help", r.ID, r.Remediation.Command)
+				case row.command != "":
+					if r.Remediation == nil || r.Remediation.Command != row.command || r.Remediation.DocsURL != docsURL(r.ID) {
+						t.Errorf("%s remediation = %+v, want %q", r.ID, r.Remediation, row.command)
+					}
+				}
+			}
+			if other, ok := seen[valid.Message]; ok {
+				t.Errorf("same message as %q: %q", other, valid.Message)
+			}
+			seen[valid.Message] = row.name
+		})
+	}
+
+	t.Run("a certificate without its key", func(t *testing.T) {
+		valid, permissions := bundleResults(t, noKey)
+		if valid.Status != CheckPass {
+			t.Errorf("cert.valid = %+v, want a pass", valid)
+		}
+		if permissions.Status != CheckFail || permissions.Remediation == nil {
+			t.Fatalf("cert.permissions = %+v, want a failure with a fix", permissions)
+		}
+		if want := "no key file at " + filepath.Join(noKey, "svc.key"); !strings.HasPrefix(permissions.Message, want) {
+			t.Errorf("message = %q, want it to start with %q", permissions.Message, want)
+		}
+		if !strings.Contains(permissions.Message, "ask the operator") || strings.Contains(permissions.Message, "administrator") {
+			t.Errorf("message is not worded for a service: %q", permissions.Message)
+		}
+		// register into the same folder is refused, because ca.crt is there.
+		if want := "gaia clients register <name> -o <new-certs-dir>"; permissions.Remediation.Command != want {
+			t.Errorf("command = %q, want %q", permissions.Remediation.Command, want)
+		}
+		assertRemediationMatchesCatalog(t, CheckIDCertPermissions, permissions.Remediation.Command)
+	})
+}
+
+// TestDoctorBundle_BadCertificate: the folder holds a certificate of a name
+// that cannot be registered again, so --force into the same folder is no fix.
+func TestDoctorBundle_BadCertificate(t *testing.T) {
+	skipOnWindows(t)
+	expired := newBundle(t, t.TempDir(), "svc")
+	writeTestCert(t, filepath.Join(expired, "svc.crt"), time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour))
+	garbage := newBundle(t, t.TempDir(), "svc")
+	writeBundleFile(t, filepath.Join(garbage, "svc.crt"), "not a certificate", 0o600)
+
+	for dir, start := range map[string]string{
+		expired: "certificate at " + filepath.Join(expired, "svc.crt") + " expired on ",
+		garbage: "certificate at " + filepath.Join(garbage, "svc.crt") + " could not be parsed",
+	} {
+		valid, permissions := bundleResults(t, dir)
+		if valid.Status != CheckFail || valid.Remediation == nil || !strings.HasPrefix(valid.Message, start) {
+			t.Fatalf("cert.valid = %+v, want a failure starting %q", valid, start)
+		}
+		if !strings.Contains(valid.Message, "ask the operator") || strings.Contains(valid.Message, "administrator") {
+			t.Errorf("message is not worded for a service: %q", valid.Message)
+		}
+		if want := "gaia clients register <name> -o <new-certs-dir>"; valid.Remediation.Command != want {
+			t.Errorf("command = %q, want %q", valid.Remediation.Command, want)
+		}
+		assertRemediationMatchesCatalog(t, CheckIDCertValid, valid.Remediation.Command)
+		if permissions.Status != CheckPass {
+			t.Errorf("cert.permissions = %+v, want a pass", permissions)
+		}
+	}
+}
+
+func TestDoctorBundle_QuotesTheFolder(t *testing.T) {
+	skipOnWindows(t)
+	for _, segment := range []string{"my certs", "o'brien", "a;touch pwned", "$(id)"} {
+		t.Run(segment, func(t *testing.T) {
+			empty := filepath.Join(t.TempDir(), segment)
+			if err := os.Mkdir(empty, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			open := newBundle(t, filepath.Join(t.TempDir(), segment), "svc")
+			if err := os.Chmod(filepath.Join(open, "svc.key"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			valid, permissions := bundleResults(t, empty)
+			_, openKey := bundleResults(t, open)
+			wants := map[*Remediation]string{
+				valid.Remediation:       "gaia clients register <name> -o " + quotePath(empty),
+				permissions.Remediation: "gaia clients register <name> -o " + quotePath(empty),
+				openKey.Remediation:     "chmod 600 " + quotePath(filepath.Join(open, "svc.key")),
+			}
+			for got, want := range wants {
+				if got == nil || got.Command != want {
+					t.Errorf("remediation = %+v, want %q", got, want)
+					continue
+				}
+				assertNoUnquotedMetachars(t, got.Command)
+			}
+		})
+	}
+}
+
+// TestDoctorBundle_Windows: the platform skip applies to a bundle too, but a
+// key that is not there is known on every platform.
+func TestDoctorBundle_Windows(t *testing.T) {
+	dir := newBundle(t, t.TempDir(), "svc")
+	if got := checkBundleKey(dir, "windows"); got.Status != CheckSkipped {
+		t.Errorf("present key on windows = %+v, want skipped", got)
+	}
+	if err := os.Remove(filepath.Join(dir, "svc.key")); err != nil {
+		t.Fatal(err)
+	}
+	if got := checkBundleKey(dir, "windows"); got.Status != CheckFail {
+		t.Errorf("missing key on windows = %+v, want a failure", got)
+	}
+}
+
+// TestDoctorBundle_ResultShape: the flag changes neither the set of checks nor
+// the --json keys.
+func TestDoctorBundle_ResultShape(t *testing.T) {
+	cfg := bareConfig(t)
+	for name, opts := range map[string]DoctorOptions{
+		"without the flag": {Config: cfg},
+		"with the flag":    {Config: cfg, BundleDir: newBundle(t, t.TempDir(), "svc")},
+	} {
+		results := RunChecks(context.Background(), opts)
+		var ids []string
+		for _, r := range results {
+			ids = append(ids, r.ID)
+			raw, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var keys map[string]any
+			if err := json.Unmarshal(raw, &keys); err != nil {
+				t.Fatal(err)
+			}
+			for key := range keys {
+				if !slices.Contains([]string{"id", "status", "message", "remediation"}, key) {
+					t.Errorf("%s: unexpected --json key %q", name, key)
+				}
+			}
+		}
+		if !slices.Equal(ids, lockedCheckIDs) {
+			t.Errorf("%s: ids = %v, want %v", name, ids, lockedCheckIDs)
+		}
+		skipped := findResult(t, results, CheckIDDaemonReachable).Message == "not checked with --bundle"
+		if skipped != (opts.BundleDir != "") {
+			t.Errorf("%s: daemon.reachable skipped for the bundle = %v", name, skipped)
+		}
+	}
 }

@@ -45,7 +45,7 @@ needed, with no live checks against a running daemon.`,
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		opts, err := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient)
+		opts, err := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient, "", false)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ needed, with no live checks against a running daemon.`,
 // whole run (D-19, D-22). An empty clientFlag (the default, no-flag case)
 // stays valid and unvalidated — it means "diagnose the caller's own
 // identity" (D-18), not "a client named empty string".
-func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag string) (daemon.DoctorOptions, error) {
+func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag, _ string, _ bool) (daemon.DoctorOptions, error) {
 	if clientFlag != "" {
 		if err := validation.ValidateClient(clientFlag); err != nil {
 			return daemon.DoctorOptions{}, fmt.Errorf("invalid --client flag %q: %w", clientFlag, err)

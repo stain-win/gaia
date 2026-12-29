@@ -113,6 +113,10 @@ type DoctorOptions struct {
 	Config     *config.Config
 	ClientName string
 	Ctx        context.Context
+	// BundleDir, when set, is a service's certificate folder, as
+	// `gaia clients register -o` writes it. The two certificate checks then
+	// read that folder, and the checks that ask the daemon are skipped.
+	BundleDir string
 
 	// runCtx carries the shared daemon dial and GetStatus result for the
 	// three daemon-dependent checks (daemon.reachable, database.unlocked,
@@ -456,6 +460,8 @@ func checkCertValid(certPath string) CheckResult {
 		Message: fmt.Sprintf("certificate at %s is valid until %s", certPath, info.NotAfter.Format("2006-01-02")),
 	}
 }
+
+func checkBundleKey(_, _ string) CheckResult { return CheckResult{} }
 
 // certPermissionsChecker implements the cert.permissions check: the
 // caller's client private key must be owner-only (no group/other bits).
