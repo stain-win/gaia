@@ -1,43 +1,66 @@
 package errorcatalog
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
 )
 
-func TestLoad(t *testing.T) {
+func load(t *testing.T) []Entry {
+	t.Helper()
 	entries, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(entries) != 1 {
-		t.Fatalf("Load returned %d entries, want 1", len(entries))
-	}
-	e := entries[0]
-	if e.ID != "daemon-locked" || e.Message != "daemon is locked" || !slices.Equal(e.Surfaces, []string{"daemon"}) {
-		t.Errorf("entry = %q %q %v, want daemon-locked, \"daemon is locked\", [daemon]", e.ID, e.Message, e.Surfaces)
+	return entries
+}
+
+// The ids other things point at. client-revoked is the address the check of the
+// daemon's real messages looks up.
+func TestLoad(t *testing.T) {
+	entries := load(t)
+	for id, message := range map[string]string{
+		"daemon-locked":  "daemon is locked",
+		"client-revoked": "client has been revoked",
+	} {
+		i := slices.IndexFunc(entries, func(e Entry) bool { return e.ID == id })
+		if i < 0 {
+			t.Errorf("there is no %s entry", id)
+			continue
+		}
+		if e := entries[i]; e.Message != message || !slices.Contains(e.Surfaces, "daemon") {
+			t.Errorf("%s = %q %v, want %q on the daemon surface", id, e.Message, e.Surfaces, message)
+		}
 	}
 }
 
-// The message is the daemon's own: a reworded sentinel must not leave a dead
-// row behind.
-func TestLockedMessageIsInTheSource(t *testing.T) {
-	entries, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+// The table and the sources of this repository agree (D-13).
+func TestTableMatchesSources(t *testing.T) {
+	if err := CheckSources("../../../..", load(t)); err != nil {
+		t.Fatal(err)
 	}
-	source, err := os.ReadFile("../errors/errors.go")
-	if err != nil {
-		t.Fatalf("read errors.go: %v", err)
+}
+
+// The search box shows a cause as plain text, so markdown in it would be read
+// as it is written.
+func TestCausesArePlainText(t *testing.T) {
+	for _, e := range load(t) {
+		if strings.ContainsAny(e.Cause, "`<>{}*") || strings.Contains(e.Cause, "](") {
+			t.Errorf("%s: the cause holds markup: %s", e.ID, e.Cause)
+		}
 	}
-	i := slices.IndexFunc(entries, func(e Entry) bool { return e.ID == "daemon-locked" })
-	if i < 0 {
-		t.Fatal("there is no daemon-locked entry")
-	}
-	if !strings.Contains(string(source), `errors.New("`+entries[i].Message+`")`) {
-		t.Errorf("internal/errors/errors.go defines no error with the message %q", entries[i].Message)
+}
+
+// A fix never tells a reader to switch a check off.
+func TestFixesKeepTheProtectionsOn(t *testing.T) {
+	for _, e := range load(t) {
+		for _, fix := range e.Fix {
+			for _, flag := range []string{"--skip-signature", "--skip-certs"} {
+				if strings.Contains(fix, flag) {
+					t.Errorf("%s: the fix names %s: %s", e.ID, flag, fix)
+				}
+			}
+		}
 	}
 }
 
