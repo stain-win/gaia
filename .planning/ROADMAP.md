@@ -272,7 +272,7 @@ Plans:
   4. The root README and the three client-library READMEs are short pointers to the docs site — in particular the Rust README no longer documents `get_status`, `is_unlocked`, or `get_namespaces`
   5. Every shipped skill declares an explicit version, and changing a skill's documented interface without bumping that version is caught rather than merged
 
-**Plans:** 2/29 plans executed in 13 waves
+**Plans:** 5/29 plans executed in 13 waves
 
 Plans:
 **Wave 1**
@@ -280,9 +280,9 @@ Plans:
 - [x] 05-04-PLAN.md — Guide runner: clean-up after an interrupt, client proof on the image that ran, `cargo fmt` (D-23 to D-25)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-02-PLAN.md — Crate confirmation; Rust client on tonic 0.14, its API snapshot and its tests in CI (D-26)
-- [ ] 05-07-PLAN.md — Operations section: Install and verify, Audit logging
-- [ ] 05-27-PLAN.md — The outline on the linked error row, also after a client-side page change
+- [x] 05-02-PLAN.md — Crate confirmation; Rust client on tonic 0.14, its API snapshot and its tests in CI (D-26)
+- [x] 05-07-PLAN.md — Operations section: Install and verify, Audit logging
+- [x] 05-27-PLAN.md — The outline on the linked error row, also after a client-side page change
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 05-03-PLAN.md — `gaia doctor --bundle` and the revoked-client case (D-21, D-22)
@@ -417,7 +417,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
 | 4. Language Reference Integrations | 13/13 | Complete    | 2026-12-28 |
-| 5. Canonical Source of Truth | 2/29 | In Progress | - |
+| 5. Canonical Source of Truth | 5/29 | In Progress | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
 | 8. MCP Destructive-Op Guardrails | 0/TBD | Not started | - |
