@@ -1,4 +1,5 @@
-// Browser check of the search box against the running docs site (D-15, D-16).
+// Browser check of the search box and the linked-row highlight against the
+// running docs site (D-15, D-16).
 //
 // Usage: node scripts/verify-search.mjs <baseURL>
 // Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
@@ -20,14 +21,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 const PASTED = 'rpc error: code = FailedPrecondition desc = daemon is locked'
-const PASTED_TARGET = '/troubleshooting/errors#daemon-locked'
+const ERRORS_PATH = '/troubleshooting/errors'
+const PASTED_TARGET = `${ERRORS_PATH}#daemon-locked`
 // A plain word that many pages hold and no error message template matches, so
 // only the full-text index can answer it. Without this the check would pass
 // with the index broken: the matching error needs no index.
 const WORD = 'passphrase'
+const ROW = 'daemon-locked'
+// The page with an ordinary content link to the error table. No page links a
+// row yet, so the check adds the fragment to that link as the page is served.
+const LINKING_PAGE = '/troubleshooting'
 
 const COMMAND_DEADLINE_MS = 15_000
 const WAIT_DEADLINE_MS = 20_000
+const TARGET_DEADLINE_MS = 5_000
 
 const CHROME_BY_PLATFORM = {
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -205,6 +212,88 @@ async function openPage(cdp) {
   return { sessionId, requests, messages, evaluate }
 }
 
+// Run `fn` while the document at `url` is served with every link to the error
+// page pointing at the row. The link is then rendered, hydrated and followed by
+// the site's own code: editing it in the page would not change where the
+// router goes.
+async function withRowLink(cdp, page, url, fn) {
+  let listening = true
+  let rewritten = 0
+  let failure
+  cdp.on(({ method, params, sessionId }) => {
+    if (!listening || method !== 'Fetch.requestPaused' || sessionId !== page.sessionId) return
+    const { requestId, responseStatusCode, responseHeaders } = params
+    const serve = async () => {
+      const got = await cdp.send('Fetch.getResponseBody', { requestId }, sessionId)
+      const html = Buffer.from(got.body, got.base64Encoded ? 'base64' : 'utf8').toString('utf8')
+      // In the markup `href="…"`, in the inlined page data `\\"href\\":\\"…\\"`.
+      const body = html.replace(/(href(?:="|\\?":\\?"))\/troubleshooting\/errors(?=\\?")/g, (found) => {
+        rewritten++
+        return `${found}#${ROW}`
+      })
+      await cdp.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: responseStatusCode,
+        responseHeaders: responseHeaders.filter((h) => !/^content-(encoding|length)$/i.test(h.name)),
+        body: Buffer.from(body).toString('base64'),
+      }, sessionId)
+    }
+    serve().catch((err) => {
+      failure = err
+      cdp.send('Fetch.continueRequest', { requestId }, sessionId).catch(() => {})
+    })
+  })
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: url, requestStage: 'Response' }] }, page.sessionId)
+  try {
+    await visit(page, url)
+    if (failure) throw failure
+    if (rewritten === 0) throw new Error(`no link to the error page found in the document at ${url}`)
+    await fn()
+  } finally {
+    listening = false
+    await cdp.send('Fetch.disable', {}, page.sessionId)
+  }
+}
+
+const TARGET = `document.querySelector(':target')?.id ?? null`
+const HEADING = `document.querySelector('h1')?.innerText ?? null`
+
+// Wait until the row is the element that matches :target.
+async function targeted(page) {
+  let seen
+  await until(`${ROW} to match :target`, async () => {
+    seen = await page.evaluate(TARGET)
+    return seen === ROW
+  }, TARGET_DEADLINE_MS).catch((err) => {
+    throw new Error(`${err.message} (:target is ${JSON.stringify(seen)} at ${PASTED_TARGET})`)
+  })
+}
+
+// A full load sets :target by itself, so a case about a client-side page change
+// has to show that there was no full load.
+const mark = (page) => page.evaluate('window.sameDocument = true')
+
+async function sameDocument(page) {
+  if (!(await page.evaluate('window.sameDocument === true'))) {
+    throw new Error('the page was loaded again, so no client-side page change was tested')
+  }
+}
+
+// Wait until the address and the content both belong to one page. The router
+// can change the address and keep the old page on screen.
+async function shown(page, what, pathname, heading) {
+  await until(`${what} to show ${pathname}`, async () =>
+    (await page.evaluate(`location.pathname === ${JSON.stringify(pathname)} && (${HEADING}) === ${JSON.stringify(heading)}`)), TARGET_DEADLINE_MS)
+}
+
+async function pickRow(cdp, page) {
+  await paste(cdp, page, PASTED)
+  await until('the matching error to be listed', async () => (await page.evaluate(OPTIONS))[0]?.href === PASTED_TARGET)
+  await pressEnter(cdp, page)
+  await until(`the address ${PASTED_TARGET}`, async () =>
+    (await page.evaluate('location.pathname + location.hash')) === PASTED_TARGET)
+}
+
 // The search box the reader sees: the theme mounts it twice.
 const BOX = `[...document.querySelectorAll('input[type=search]')].find((el) => el.offsetParent !== null)`
 const OPTIONS = `[...document.querySelectorAll('[role=option]')].map((el) => ({
@@ -265,13 +354,78 @@ async function run(cdp, base) {
     return undefined
   })
 
+  let home
   await check('Enter opens the row', async () => {
+    home = await page.evaluate(HEADING)
+    await mark(page)
     await pressEnter(cdp, page)
     await until(`the address ${PASTED_TARGET}`, async () =>
       (await page.evaluate('location.pathname + location.hash')) === PASTED_TARGET)
     const tag = await until('the element with the id daemon-locked', () =>
       page.evaluate(`document.getElementById('daemon-locked')?.tagName`))
     return tag === 'TR' ? undefined : `#daemon-locked is a ${tag}, want a table row (TR)`
+  })
+
+  await check('a result picked on another page outlines its row', async () => {
+    await targeted(page)
+    await sameDocument(page)
+  })
+
+  await check('Back and Forward work after a result picked on another page', async () => {
+    const errorPage = await page.evaluate(HEADING)
+    await page.evaluate('history.back(); true')
+    await shown(page, 'Back', '/', home)
+    await page.evaluate('history.forward(); true')
+    await shown(page, 'Forward', ERRORS_PATH, errorPage)
+    await targeted(page)
+    await sameDocument(page)
+  })
+
+  await check('a direct link outlines its row', async () => {
+    await visit(page, `${base}/`)
+    await visit(page, `${base}${PASTED_TARGET}`)
+    await targeted(page)
+    const outline = await page.evaluate(`(({ outlineStyle, outlineWidth }) => outlineStyle + ' ' + outlineWidth)(getComputedStyle(document.getElementById('${ROW}')))`)
+    return outline === 'solid 2px' ? undefined : `the row's outline is ${JSON.stringify(outline)}, want "solid 2px"`
+  })
+
+  let errorPage
+  await check('a result picked on the error page outlines its row', async () => {
+    await visit(page, `${base}/`)
+    await visit(page, `${base}${ERRORS_PATH}`)
+    errorPage = await page.evaluate(HEADING)
+    await mark(page)
+    await pickRow(cdp, page)
+    await targeted(page)
+    await sameDocument(page)
+  })
+
+  await check('Back and Forward work after a result picked on the error page', async () => {
+    await page.evaluate(`document.querySelector('a[href="/"]').click(); true`)
+    await shown(page, 'the link to the home page', '/', home)
+    await page.evaluate('history.back(); true')
+    await shown(page, 'Back', ERRORS_PATH, errorPage)
+    await targeted(page)
+    await page.evaluate('history.forward(); true')
+    await shown(page, 'Forward', '/', home)
+    await sameDocument(page)
+  })
+
+  await check('a content link from another page outlines its row', async () => {
+    await withRowLink(cdp, page, `${base}${LINKING_PAGE}`, async () => {
+      const linking = await page.evaluate(HEADING)
+      await mark(page)
+      await page.evaluate(`document.querySelector('article a[href="${PASTED_TARGET}"]').click(); true`)
+      await until(`the address ${PASTED_TARGET}`, async () =>
+        (await page.evaluate('location.pathname + location.hash')) === PASTED_TARGET)
+      await targeted(page)
+      await page.evaluate('history.back(); true')
+      await shown(page, 'Back', LINKING_PAGE, linking)
+      await page.evaluate('history.forward(); true')
+      await shown(page, 'Forward', ERRORS_PATH, errorPage)
+      await targeted(page)
+      await sameDocument(page)
+    })
   })
 
   await check('a plain word gets full-text results from the index', async () => {
