@@ -24,8 +24,9 @@ name = "gaia_client"
 path = "src/lib.rs"
 
 [dependencies]
-tonic = { version = "0.11", features = ["tls"] }
-prost = "0.12"
+tonic = { version = "0.14", features = ["tls-ring"] }
+tonic-prost = "0.14"
+prost = "0.14"
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros"] }
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -33,15 +34,17 @@ serde_json = "1.0"
 
 # Optional: only needed if regenerating proto code
 [build-dependencies]
-tonic-build = { version = "0.11", optional = true }
+tonic-prost-build = { version = "0.14", optional = true }
 
 [features]
 # Enable proto regeneration (requires protoc)
-regenerate-proto = ["tonic-build"]
+regenerate-proto = ["tonic-prost-build"]
 
 [dev-dependencies]
 tokio = { version = "1.0", features = ["full"] }
 tempfile = "3.8"
+# tests/api_snapshot.rs reads the sources with it to write api.json
+syn = { version = "3", features = ["full"] }
 
 [[example]]
 name = "simple_client"

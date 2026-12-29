@@ -48,4 +48,3 @@ impl From<tonic::Status> for GaiaError {
         GaiaError::StatusError(Box::new(status))
     }
 }
-

@@ -1,0 +1,209 @@
+{
+  "library": "rust",
+  "package": "gaia-client",
+  "symbols": [
+    {
+      "name": "GaiaClient",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GaiaClient",
+      "doc": "A client for interacting with the Gaia secret management daemon."
+    },
+    {
+      "name": "GaiaClientClient",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GaiaClientClient<T>",
+      "doc": "GaiaClient is the read-only API that application clients use to fetch their secrets."
+    },
+    {
+      "name": "GaiaClientConfig",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GaiaClientConfig { pub server_address: String, pub ca_cert_path: PathBuf, pub client_cert_path: PathBuf, pub client_key_path: PathBuf, pub domain_name: String }",
+      "doc": "Configuration for the Gaia client."
+    },
+    {
+      "name": "GaiaError",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub enum GaiaError { ConnectionError(String), TlsError(String), IoError(std::io::Error), TransportError(tonic::transport::Error), StatusError(Box<tonic::Status>), SecretNotFound(String, String), ConfigError(String), DaemonLocked, DaemonOffline }",
+      "doc": "Errors that can occur when using the Gaia client."
+    },
+    {
+      "name": "GetSecretRequest",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GetSecretRequest { pub namespace: ::prost::alloc::string::String, pub id: ::prost::alloc::string::String }",
+      "doc": "GetSecretRequest selects one secret to read."
+    },
+    {
+      "name": "LoadEnvOptions",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct LoadEnvOptions { pub prefix: Option<String>, pub use_namespace: bool }",
+      "doc": "Options for loading secrets into the environment."
+    },
+    {
+      "name": "Namespace",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct Namespace { pub name: ::prost::alloc::string::String, pub secrets: ::prost::alloc::vec::Vec<Secret> }",
+      "doc": "A Namespace contains a collection of secrets."
+    },
+    {
+      "name": "Result",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub type Result<T> = std::result::Result<T, GaiaError>",
+      "doc": "Result type alias for Gaia client operations."
+    },
+    {
+      "name": "Secret",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct Secret { pub id: ::prost::alloc::string::String, pub value: ::prost::alloc::string::String }",
+      "doc": "Secret is one secret: its id (the key name) and its plaintext value."
+    },
+    {
+      "name": "connect",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "pub async fn connect(config: GaiaClientConfig) -> Result<Self>",
+      "doc": "Connects to the Gaia daemon using the provided configuration."
+    },
+    {
+      "name": "get_secret",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "pub async fn get_secret(&mut self, namespace: &str, id: &str) -> Result<Secret>",
+      "doc": "Retrieves a secret from the specified namespace."
+    },
+    {
+      "name": "list_secrets",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "pub async fn list_secrets(&mut self, namespace: Option<String>) -> Result<Vec<Namespace>>",
+      "doc": "Lists all secrets for the authenticated client."
+    },
+    {
+      "name": "load_env",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "pub async fn load_env(&mut self, options: Option<LoadEnvOptions>) -> Result<()>",
+      "doc": "Fetches all accessible secrets and loads them into the current process's environment."
+    },
+    {
+      "name": "accept_compressed",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn accept_compressed(self, encoding: CompressionEncoding) -> Self",
+      "doc": "Enable decompressing responses."
+    },
+    {
+      "name": "connect",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub async fn connect<D>(dst: D) -> Result<Self, tonic::transport::Error> where D: TryInto<tonic::transport::Endpoint>, D::Error: Into<StdError>",
+      "doc": "Attempt to create a new client by connecting to a given endpoint."
+    },
+    {
+      "name": "get_secret",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub async fn get_secret(&mut self, request: impl tonic::IntoRequest<super::GetSecretRequest>) -> std::result::Result<tonic::Response<super::Secret>, tonic::Status>",
+      "doc": "GetSecret returns the plaintext value of one secret."
+    },
+    {
+      "name": "list_secrets",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub async fn list_secrets(&mut self, request: impl tonic::IntoRequest<super::ClientListSecretsRequest>) -> std::result::Result<tonic::Response<super::ListSecretsResponse>, tonic::Status>",
+      "doc": "ListSecrets returns the secrets the caller's policy lets it list and read, grouped by namespace, with plaintext values."
+    },
+    {
+      "name": "max_decoding_message_size",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn max_decoding_message_size(self, limit: usize) -> Self",
+      "doc": "Limits the maximum size of a decoded message."
+    },
+    {
+      "name": "max_encoding_message_size",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn max_encoding_message_size(self, limit: usize) -> Self",
+      "doc": "Limits the maximum size of an encoded message."
+    },
+    {
+      "name": "new",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn new(inner: T) -> Self",
+      "doc": ""
+    },
+    {
+      "name": "send_compressed",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn send_compressed(self, encoding: CompressionEncoding) -> Self",
+      "doc": "Compress requests with the given encoding."
+    },
+    {
+      "name": "with_interceptor",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn with_interceptor<F>(inner: T, interceptor: F) -> GaiaClientClient<InterceptedService<T, F>> where F: tonic::service::Interceptor, T::ResponseBody: Default, T: tonic::codegen::Service<http::Request<tonic::body::Body>, Response = http::Response<<T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody>>, <T as tonic::codegen::Service<http::Request<tonic::body::Body>>>::Error: Into<StdError> + std::marker::Send + std::marker::Sync",
+      "doc": ""
+    },
+    {
+      "name": "with_origin",
+      "kind": "method",
+      "parent": "GaiaClientClient",
+      "signature": "pub fn with_origin(inner: T, origin: Uri) -> Self",
+      "doc": ""
+    },
+    {
+      "name": "from_env",
+      "kind": "method",
+      "parent": "GaiaClientConfig",
+      "signature": "pub fn from_env() -> Self",
+      "doc": "Creates a configuration from environment variables."
+    },
+    {
+      "name": "new",
+      "kind": "method",
+      "parent": "GaiaClientConfig",
+      "signature": "pub fn new<S, P>(server_address: S, ca_cert_path: P, client_cert_path: P, client_key_path: P) -> Self where S: Into<String>, P: AsRef<Path>",
+      "doc": "Creates a new Gaia client configuration."
+    },
+    {
+      "name": "with_domain_name",
+      "kind": "method",
+      "parent": "GaiaClientConfig",
+      "signature": "pub fn with_domain_name<S: Into<String>>(self, domain_name: S) -> Self",
+      "doc": "Sets a custom domain name for TLS verification."
+    },
+    {
+      "name": "new",
+      "kind": "method",
+      "parent": "LoadEnvOptions",
+      "signature": "pub fn new() -> Self",
+      "doc": "Create new options with default values (key only)."
+    },
+    {
+      "name": "with_namespace",
+      "kind": "method",
+      "parent": "LoadEnvOptions",
+      "signature": "pub fn with_namespace(self, use_namespace: bool) -> Self",
+      "doc": "Set whether to use the namespace."
+    },
+    {
+      "name": "with_prefix",
+      "kind": "method",
+      "parent": "LoadEnvOptions",
+      "signature": "pub fn with_prefix(self, prefix: impl Into<String>) -> Self",
+      "doc": "Set the prefix."
+    }
+  ]
+}
