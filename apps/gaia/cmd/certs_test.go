@@ -969,7 +969,7 @@ func TestCARefusalIsNotRelabelled(t *testing.T) {
 			t.Errorf("FormatError output contains %q (re-labelled as a missing CA?): %q", bad, shown)
 		}
 	}
-	// A GaiaError wrapped by fmt.Errorf would be re-labelled by wrapError.
+	// Wrapping it would put other words in front of the remedy Cobra prints.
 	var ge *GaiaError
 	if !errors.As(err, &ge) || err != error(ge) {
 		t.Errorf("refusal must be returned directly as *GaiaError, got %T", err)
