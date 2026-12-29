@@ -12,13 +12,13 @@ provides:
 affects: [guide runner, adding guide specs with a client key]
 
 actuals:
-  tokens: 34898
+  tokens: 37538
   basis: touched
   tasks: 2
-  commits: 5
+  commits: 7
 
 plan_head_before: 4cb247e9ccb2f77b4380531b6c61b4e0c93f2a10
-plan_head_after: f028be16b452be30811d369d6f606fda43cc3f9e
+plan_head_after: 6ff7008abd71617b0a22df56c8ee67f5975c5728
 
 tech-stack:
   added: []
@@ -77,7 +77,7 @@ coverage:
         status: pass
     human_judgment: false
 
-duration: 18min
+duration: 25min
 completed: 2026-12-29
 status: complete
 ---
@@ -88,9 +88,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** 18 min
+- **Duration:** 25 min
 - **Started:** 2026-12-29T01:25:26Z
-- **Completed:** 2026-12-29T01:43:41Z
+- **Completed:** 2026-12-29T01:50:36Z
 - **Tasks:** 2
 - **Files:** 5 created or modified, 2 todo files removed
 
@@ -106,6 +106,7 @@ status: complete
    - `d774ee4` (test, RED)
    - `d32e72e` (fix, GREEN, includes the formatting and the todo removal)
    - `98eaec5` (fix, one more signal check found in review)
+   - `6ff7008` (test, another run's sandbox and process survive an interrupt)
 2. **Task 2: Refuse a client proof for an image that was not rebuilt after the swap**
    - `0f27b47` (test, RED)
    - `f028be1` (fix, GREEN, includes the todo removal)
@@ -116,7 +117,7 @@ status: complete
 
 **Task 2 RED.** Against the old runner, `client-swap.test.mjs` had 34 passing and 5 failing. The target test (a page that writes and starts its project in one block) failed with `ok: true`, "the service ran the published client". `check tdd-red-evidence` returned `RED_EVIDENCE_OK`. After the fix: 39 of 39 pass.
 
-No refactor commits.
+`6ff7008` came after the fix and passes on it. It tests the plan's prohibition: cleaning up removes only what the run created. `fec6751` is the first commit of this summary. No refactor commits.
 
 ## Can a cached build give an old creation time after a swap?
 
@@ -159,6 +160,7 @@ Also seen: on this image store a rebuild of unchanged content still gives a new 
 | `--local-libs`: `deployment-docker-compose`, `skill-go`, `integration-rust-actix`, `skill-rust-actix`, `integration-nextjs`, `skill-nextjs` | all PASS |
 | Throwaway page, service only restarted after the swap | refused: "from an image built before the swap" |
 | Throwaway page, service rebuilt after the swap | PASS |
+| Real Compose run, SIGINT while a block ran `docker compose up` | exit 130, sandbox gone, no container or network left |
 
 Not run: the published variants of the specs other than `integration-go` (their verdict logic did not change), and anything in CI.
 
