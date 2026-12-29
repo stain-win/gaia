@@ -250,6 +250,112 @@ database_url has 38 characters
 
 To stop the service, run `sudo systemctl stop gaia`. The database, the certificates and the passphrase file stay where they are.
 
+## Files and permissions
+
+The role sets these owners and modes. The daemon creates the database itself.
+
+| Path | Owner and group | Mode | What it is |
+| --- | --- | --- | --- |
+| `/etc/gaia` | `root:gaia` | `0750` | Configuration directory |
+| `/etc/gaia/certs` | `gaia:gaia` | `0750` | Certificate directory |
+| `/etc/gaia/certs/ca.key` | `gaia:gaia` | `0600` | Key of the certificate authority |
+| `/etc/gaia/certs/server.key` | `gaia:gaia` | `0600` | Key of the daemon |
+| `/etc/gaia/certs/gaia_client.key` | `gaia:gaia` | `0600` | Key of the administrator |
+| `/etc/gaia/certs/ca.crt` | `gaia:gaia` | `0644` | Certificate, public |
+| `/etc/gaia/certs/server.crt` | `gaia:gaia` | `0644` | Certificate, public |
+| `/etc/gaia/certs/gaia_client.crt` | `gaia:gaia` | `0644` | Certificate, public |
+| `/etc/gaia/gaia-config.yaml` | `gaia:gaia` | `0600` | Configuration, holds the audit key |
+| `/etc/gaia/passphrase` | `gaia:gaia` | `0600` | Passphrase file the unit reads |
+| `/var/lib/gaia` | `gaia:gaia` | `0750` | Data directory |
+| `/var/lib/gaia/gaia.db` | `gaia:gaia` | `0600` | Encrypted database |
+
+The administrator key is readable by `gaia` alone, so run administrative commands as that account: `sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml`.
+
+## The variables of the role
+
+Every variable and its default is in the role: `~/gaia-ansible/roles/gaia/defaults/main.yml` in your copy, or [the same file of that release](https://github.com/stain-win/gaia/blob/v0.0.2/deploy/ansible/roles/gaia/defaults/main.yml). Set the ones you want to change in your variables file, or with `-e`.
+
+One default matters for the network: `gaia_listen_addr` is `0.0.0.0:50051`, so the daemon listens on every interface unless you set it. The commands on this page set it to the loopback address.
+
+## Open the port in the firewall
+
+The role leaves the firewall alone by default. With `gaia_configure_firewall: true` it opens the port of `gaia_listen_addr` with `ufw` or `firewalld`, whichever the host has. List the addresses that may connect in `gaia_firewall_allowed_ips`. **While that list is empty, the role opens the port to every address.** The firewall tasks need the collections in `requirements.yml` of the role archive.
+
+## Give containers on the host access to certificates
+
+With `gaia_docker_acl_enabled: true` the role grants the group `gaia_docker_group` (by default `docker`) read access to `/etc/gaia/certs` with a POSIX ACL, and sets a default ACL so that files created there later are covered. It needs the `ansible.posix` collection. To apply only this part, run the play with `--tags docker`.
+
+- The key of the certificate authority, the server key and the administrator key are left out and stay `0600`.
+- Every member of the group can read every other key in that directory. Such a key has mode `0640`, and a check that wants an owner-only key, such as `cert.permissions` of [`gaia doctor`](/reference/cli/doctor), fails on it.
+- The access covers that directory only. The bundles that [step 8](#8-register-a-client-with-a-policy) writes to `/var/lib/gaia/bundles` are not covered.
+
+## Backups
+
+The role installs a backup job by default. `/usr/local/bin/gaia-backup.sh` runs from the crontab of `gaia` every day at 02:00, writes to `/backup/gaia` (mode `0750`), removes copies older than 30 days, and logs to `/var/log/gaia/backup.log`. Each run copies:
+
+- the database,
+- the certificate directory, **with every private key in it**, the certificate authority key included,
+- the configuration file, which holds the audit key.
+
+Protect these copies as you protect the originals, and move them to another host: a backup on the same disk is lost with the disk. The job does not copy the passphrase file. Keep the passphrase somewhere safe, because a restored database cannot be opened without it.
+
+The job copies the database while the daemon runs. For a copy that is certain to be consistent, stop the service, copy `/var/lib/gaia/gaia.db`, and start the service again.
+
+## Run part of the role
+
+`--tags` limits the play to some parts: `install`, `configure`, `certificates`, `service`, `docker`, `firewall` and `backup`. The checks before the installation always run, so pass your variables file as in [step 4](#4-run-the-play).
+
+## Upgrade Gaia
+
+Run the install and service tags with the new version:
+
+```bash
+cd ~/gaia-ansible
+~/ansible-venv/bin/ansible-playbook -i inventory.ini site.yml \
+  --tags install,service \
+  -e gaia_listen_addr=127.0.0.1:50051 \
+  -e "@$HOME/.gaia/ansible-vars.yml" \
+  -e gaia_version=<new-version> \
+  --ask-become-pass
+```
+
+The play downloads the release and checks it against its checksums, keeps a copy of the old binary next to it, stops the service, replaces the binary and checks that it runs. If that fails, it puts the old binary back. It then starts the service, which unlocks from the passphrase file, and waits until the daemon reports `unlocked`. Add `--ask-vault-pass` if your variables file is encrypted.
+
+## Troubleshooting
+
+For a message of the daemon or of the command line, search [Errors](/troubleshooting/errors). The entries here are about the play and the service it installs.
+
+### The service stopped and does not restart
+
+The daemon exits with status 3 when it cannot unlock: the passphrase in the file is wrong, or the file cannot be read. The unit does not restart it, because a restart cannot fix either cause. Read the reason, then correct the file, or its owner (`gaia`) and mode (`0600`), and start the service:
+
+```bash
+sudo journalctl -u gaia -n 50
+sudo ls -l /etc/gaia/passphrase
+sudo systemctl start gaia
+```
+
+The play does not replace the contents of a non-empty passphrase file once the database exists, so running it again does not repair a wrong passphrase. It does rewrite a missing or empty file from `gaia_passphrase`.
+
+### Commands fail with a permission or connection error
+
+Run them as the service account, and name the configuration file:
+
+```bash
+sudo -u gaia gaia status --config /etc/gaia/gaia-config.yaml
+sudo -u gaia gaia doctor --config /etc/gaia/gaia-config.yaml
+```
+
+On a new deployment `doctor` reports `policy.access` as failed for `gaia_client`, the administrator, which has no policy until you set one.
+
+### The play stops at the audit key
+
+The play refuses a `gaia_audit_hmac_key` that is shorter than 32 characters, uses fewer than 8 distinct characters, is a placeholder of the role or its inventories, or contains `change`, `placeholder`, `example` or `test-key`. Set a random value, for example from `openssl rand -hex 32`.
+
+### The play stops and asks for `gaia_passphrase`
+
+Either the database does not exist yet, so the first run needs the passphrase, or the passphrase file is missing or empty. The play stops at this point after the install, configuration and certificate steps have already run, so the next run starts from that state. Pass your variables file again, or restore the passphrase file from your backup.
+
 ## Next steps
 
 - [systemd](/deployment/systemd): what the unit and each file do, built by hand with plain commands.

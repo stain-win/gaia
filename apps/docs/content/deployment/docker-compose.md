@@ -29,7 +29,7 @@ mkdir -p gaia-compose/bin gaia-compose/state/etc gaia-compose/state/data gaia-co
 
 The passphrase unlocks the database that holds your secrets. This block writes 32 random bytes, base64-encoded, to `~/.gaia/compose-passphrase` with mode `0600`, and does nothing if the file already exists, so running it twice cannot replace the passphrase of a database you already created. The value is never printed.
 
-Keep this file outside the project directory and back it up. If you lose it, you lose the data: there is no recovery.
+Keep this file outside the project directory and back it up. If you lose it, you lose the data: there is no recovery. If you write a passphrase of your own into the file instead, it has to pass Gaia's strength check.
 
 ```sh
 cd ~
@@ -455,7 +455,7 @@ docker compose run --rm --no-deps --entrypoint find app /creds -name '*.key'
 
 ## 9. Stop and restart
 
-The daemon exits within 5 seconds of a stop signal, because it forces an exit after that long. The `daemon` service allows Compose to wait up to 10 seconds, twice that, so `docker compose stop` returns promptly and never reaches the kill. A restart unlocks again from the same passphrase secret file with no human involved, which is the property that lets a host reboot or an update leave Gaia running.
+The daemon exits within 5 seconds of a stop signal, because it forces an exit after that long. The `daemon` service allows Compose to wait up to 10 seconds, twice that, so `docker compose stop` returns promptly and never reaches the kill. A restart unlocks again from the same passphrase secret file with no human involved, which is the property that lets a host reboot or an update leave Gaia running. A wrong passphrase makes the daemon exit with status 3, and `restart: on-failure:3` ends the restarts after the third one.
 
 This block restarts the daemon, waits up to 60 seconds for it to report healthy, which it does only once unlocked, and runs the sample service again. The line under the block is the proof that the restarted daemon is unlocked and still serves the secret.
 
@@ -607,6 +607,41 @@ sample-app: read production/database_url over mTLS (35 characters)
 ```
 
 The opposite mistake gives no message: a key that other users can read loads normally. Keep it at mode `0600`.
+
+## Monitor the stack
+
+`daemon` reports healthy only once it is unlocked, so the first command shows whether it can serve secrets. `status` prints `unlocked` or `locked` and exits with status 0 in both cases, so a script has to read the text. [`gaia doctor`](/reference/cli/doctor) runs the health checks.
+
+```bash
+cd ~/gaia-compose
+docker compose ps
+docker compose logs -f daemon
+docker compose run --rm admin status
+docker compose run --rm admin doctor
+```
+
+On a new deployment `doctor` reports `policy.access` as failed for `gaia_client`, the administrator, which has no policy until you set one, and exits with status 1. The other checks should pass.
+
+Audit logging is off by default. See [Audit logging](/operations/audit-logging) to turn it on.
+
+## Back up the stack
+
+Stop the daemon, so that the database is not being written, and copy `state/`:
+
+```bash
+cd ~/gaia-compose
+docker compose stop daemon
+(umask 077 && tar -czf ~/gaia-compose-backup.tar.gz state)
+docker compose start daemon
+```
+
+`state/` holds the database, the certificates with every private key, the certificate authority key included, and the client bundles. Protect the copy as you protect the originals, and move it to another host. The passphrase file is not in it. Keep the passphrase somewhere safe too, because a restored database cannot be opened without it.
+
+## The stack in the repository
+
+The source repository holds a stack of the same shape in [`deploy/docker`](https://github.com/stain-win/gaia/tree/main/deploy/docker): `compose.yaml` with the services `init`, `daemon`, `register`, `app` and `admin`, and a sample Go service. The header of `compose.yaml` lists the preparation: the state directories, a passphrase file with mode `0600`, a Linux `gaia` binary at `bin/gaia`, and a `.env` file that sets `GAIA_UID`, `GAIA_GID` and `GAIA_PASSPHRASE_FILE`. Before the first start, also write `seed/secrets.json`, an [import file](/operations/secrets#import-and-export) that holds the secret `database_url` in the namespace `production` of the client `sample-app`. The repository has no such file, and without it the sample app finds no secret. Then `docker compose up -d --build` in that directory starts the stack. The gRPC port is not published on the host.
+
+To remove that stack with its state, run `docker compose down` and delete `state/`. This destroys the database and the certificates.
 
 ## Next steps
 

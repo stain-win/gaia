@@ -5,7 +5,7 @@ description: "How to run Gaia as a service: pick a deployment guide, follow it f
 
 # Deployment
 
-These guides take you from an empty machine to a running, unlocked Gaia daemon. Each one is tested: a script runs every command on the page from an empty directory on each change to Gaia, so a command that stops working fails there before it fails for you.
+These guides take you from an empty machine to a running, unlocked Gaia daemon. Each one is tested: a script runs the steps of the guide from an empty directory on each change to Gaia, so a step that stops working fails there before it fails for you. The command lists after the steps, such as those for monitoring, backups and upgrades, are not part of that run.
 
 Every guide ends the same way: the daemon is unlocked from a passphrase file, so a restart needs no human, and a registered client reads a secret over mTLS.
 
@@ -14,3 +14,5 @@ Every guide ends the same way: the daemon is unlocked from a passphrase file, so
 - [systemd](/deployment/systemd): choose this for a single Linux host without Docker. The daemon runs as an ordinary system service under its own account, a unit starts it at boot and a passphrase file unlocks it with no human involved.
 
 - [Ansible](/deployment/ansible): choose this for several hosts, or hosts you already manage with Ansible. One play installs, initializes and unlocks Gaia on every host in the inventory, and running it again is safe.
+
+Whichever you choose, keep two things safe: a backup of the database and the certificates, and, apart from it, the passphrase. A database cannot be opened without its passphrase, and there is no recovery. Each guide says how to back up its deployment.
