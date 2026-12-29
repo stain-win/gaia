@@ -109,7 +109,7 @@ async function fixture(t) {
   await writeFile(path.join(docsDir, 'content', 'skills', 'install.md'), page, 'utf8')
   await mkdir(path.join(outDir, 'skills'), { recursive: true })
   await writeFile(path.join(outDir, 'skills', 'install.html'), '<html></html>', 'utf8')
-  const skill = `---\nname: consuming-gaia-secrets\n---\nFollow ${FROM}/deployment/systemd, then ${FROM}/concepts.\n`
+  const skill = `---\nname: consuming-gaia-secrets\nmetadata:\n  version: "1.0.0"\n---\nFollow ${FROM}/deployment/systemd, then ${FROM}/concepts.\n`
   for (const listed of SKILLS) {
     const file = path.join(root, sourceOf(listed))
     await mkdir(path.dirname(file), { recursive: true })

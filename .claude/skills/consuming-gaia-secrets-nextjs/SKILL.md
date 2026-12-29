@@ -1,6 +1,9 @@
 ---
 name: consuming-gaia-secrets-nextjs
 description: Use when a Next.js app needs to read a secret from Gaia over mTLS on its server, when wiring the @stain-win/gaia-client package into Next.js, or when a Next.js server fails to start, to connect to Gaia or to read its secret, for example with "the Gaia daemon is locked", "cannot reach the Gaia daemon" or "cannot read its protocol file".
+metadata:
+  version: "1.0.0"
+  requires-base: "1.0.0"
 ---
 
 # Consuming Gaia Secrets from Next.js

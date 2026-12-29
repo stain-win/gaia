@@ -154,7 +154,7 @@ test('D-21: llms.txt has one line per raw skill, under the Skills section, in li
   await build(fx)
   const index = await readFile(path.join(fx.outDir, 'llms.txt'), 'utf8')
   const section = index.split('\n## ').find((s) => s.startsWith('Skills\n')) ?? ''
-  const wanted = list.SKILLS.map((skill) => list.llmsLineOf(skill, HOST))
+  const wanted = list.SKILLS.map((skill) => list.llmsLineOf({ ...skill, version: '1.0.0' }, HOST))
   assert.deepEqual(section.split('\n').filter((line) => line.includes('/skill.md)')), wanted)
   assert.equal(index.split('\n').filter((line) => line.includes('/skill.md)')).length, list.SKILLS.length)
 })

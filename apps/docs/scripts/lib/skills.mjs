@@ -1,14 +1,16 @@
 // The agent skills the docs ship (D-18, D-21), in the one order every surface
 // follows: the base skill first, then the language skills. The raw URLs, the
 // llms.txt lines, the checks of the served site and the files the docs image may
-// read are all derived from this list.
+// read are all derived from this list. A skill's version is not in the list: the
+// header of its file is the one place where it is written.
 //
 // A new skill is one entry here, its .claude/skills/<name>/SKILL.md, its page
 // content/skills/<name>.md, its key in content/skills/_meta.js, and one line each
 // in Dockerfile.docs and its ignore file. A forgotten one fails the build or the
 // docs tests.
-import { access, readdir } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { parse as parseYaml } from 'yaml'
 
 /**
  * `name` is the skill's folder and the last segment of its page URL, `title` the
@@ -56,8 +58,27 @@ export const pageUrlOf = (skill) => `/skills/${skill.name}`
 /** The URL of the raw file the install command fetches. */
 export const rawUrlOf = (skill) => `${pageUrlOf(skill)}/skill.md`
 
-/** Its line in llms.txt. */
-export const llmsLineOf = (skill, host) => `- [${skill.name} skill](${host}${rawUrlOf(skill)}): ${skill.description}`
+/**
+ * The versions in the header of the skill file under `root`: `metadata.version`,
+ * and for a language skill `metadata.requires-base`, the lowest base-skill
+ * version it works with. The version must stand as `  version: "x.y.z"`, because
+ * the compare command of the skills index reads that line.
+ *
+ * @returns {Promise<{version: string, requiresBase?: string}>}
+ */
+export async function versionsOf(root, skill) {
+  const file = path.join(root, sourceOf(skill))
+  const header = /^---\n([\s\S]*?)\n---\n/.exec(await readFile(file, 'utf8'))?.[1] ?? ''
+  const { version, 'requires-base': requiresBase } = parseYaml(header)?.metadata ?? {}
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !header.split('\n').includes(`  version: "${version}"`)) {
+    throw new Error(`${file}: the header needs metadata.version as a quoted x.y.z string`)
+  }
+  return { version, requiresBase }
+}
+
+/** Its line in llms.txt, from a skill with its version. */
+export const llmsLineOf = (skill, host) =>
+  `- [${skill.name} skill](${host}${rawUrlOf(skill)}): ${skill.description} (version ${skill.version})`
 
 /**
  * The arguments of the one curl command that installs every skill from `host`

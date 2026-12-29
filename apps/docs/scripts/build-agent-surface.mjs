@@ -10,7 +10,7 @@ import { rewriteDefaultHost } from './lib/docs-host-rewrite.mjs'
 import { flattenMdx } from './lib/flatten.mjs'
 import { rewriteMdLinks } from './lib/md-links.mjs'
 import { docsHost, listPages } from './lib/pages.mjs'
-import { llmsLineOf, rawUrlOf, SKILLS, skillProblems, sourceOf } from './lib/skills.mjs'
+import { llmsLineOf, rawUrlOf, SKILLS, skillProblems, sourceOf, versionsOf } from './lib/skills.mjs'
 import { checkStamp } from './lib/stamp.mjs'
 
 // The one sentence that says what the docs cover. `app/layout.jsx` reuses it
@@ -151,6 +151,9 @@ export async function buildAgentSurface({
   // shipping a site that cannot install it.
   const listProblems = await skillProblems(skillsRoot, skills)
   if (listProblems.length > 0) throw new Error(listProblems.join('\n'))
+  const versioned = await Promise.all(
+    skills.map(async (skill) => ({ ...skill, ...(await versionsOf(skillsRoot, skill)) }))
+  )
 
   const from = defaultHost ?? (await defaultHostOf(docsDir))
   const rewrite = (text) => rewriteDefaultHost(text, { from, to: host })
@@ -217,7 +220,7 @@ export async function buildAgentSurface({
         `- [${escapeLinkText(page.title)}](${host}/${outBase(page.url)}.md): ${page.description}`
       )
     }
-    if (name === 'Skills') lines.push(...skills.map((skill) => llmsLineOf(skill, host)))
+    if (name === 'Skills') lines.push(...versioned.map((skill) => llmsLineOf(skill, host)))
   }
   lines.push(
     '',

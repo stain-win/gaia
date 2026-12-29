@@ -1,6 +1,8 @@
 ---
 name: consuming-gaia-secrets
 description: Use when registering a service as a Gaia client, giving it a policy, importing its secret, mounting its certificate bundle, or debugging a "permission denied", "no such file or directory" or gRPC access error such as PERMISSION_DENIED when it reads that bundle or its secret; it also holds connect snippets for other stacks, while for connect code in Go, Rust/Actix or Next.js use the matching language skill together with it.
+metadata:
+  version: "1.0.0"
 ---
 
 # Consuming Gaia Secrets

@@ -1,6 +1,9 @@
 ---
 name: consuming-gaia-secrets-go
 description: Use when a Go service needs to read a secret from Gaia over mTLS, when wiring the Gaia Go client into a service, or when a Go service fails to connect to Gaia or to read its secret, for example with "the Gaia daemon is locked", "cannot reach the Gaia daemon" or a certificate or key error.
+metadata:
+  version: "1.0.0"
+  requires-base: "1.0.0"
 ---
 
 # Consuming Gaia Secrets from Go
