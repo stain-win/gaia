@@ -603,6 +603,8 @@ async function runChain(
 
     const total = plan.length
     for (let i = 0; i < total; i++) {
+      // Before anything that starts a tool or writes into the sandbox.
+      if (stopped !== null) return interrupted
       const { block } = plan[i]
       for (const project of projects) {
         if (!project.due || project.swapped || !(await isComplete(project.dir, project.recipe))) continue
@@ -614,6 +616,7 @@ async function runChain(
         }
         project.swapped = true
       }
+      if (stopped !== null) return interrupted
       const where = `${block.file}:${block.line}`
       const label = `run-guide: ${specName} block ${i + 1}/${total} (${where})`
       const home = box ? SYSTEMD_HOME : sandbox
