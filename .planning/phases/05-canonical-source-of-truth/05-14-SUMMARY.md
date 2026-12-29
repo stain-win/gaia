@@ -97,7 +97,7 @@ coverage:
     human_judgment: true
     rationale: "Sentences were checked against the code, and no test holds them. Config.Insecure is in the signature, with the comment For development only; the prose says to leave it unset"
 
-duration: about 15min
+duration: 8min
 completed: 2026-12-29
 status: complete
 ---
@@ -108,7 +108,7 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 15 min
+- **Duration:** about 8 min, not counting the reading before it
 - **Completed:** 2026-12-29T03:52Z
 - **Tasks:** 2 of 2
 - **Files:** 19 changed, plus this summary
@@ -179,7 +179,9 @@ Defects found and not fixed, because their files are outside this plan:
 | medium | Each `NewServer` run leaves a `gaia-ephemeral-*` folder with `ca.key` and `gaia_client.key` in the system's temporary folder, because `Cleanup` kills the daemon | three probe runs left three folders, which were then removed |
 | low | The comment of `client.Config.Insecure` says "For development only", but the daemon accepts only mutual TLS. The page shows the comment | a probe with `Insecure: true` got `Unavailable` |
 
-- `prose_test.go` reads a file outside the `libs/go` module. The Go test cache does not watch it, so run the test with `-count=1` after editing the prose. CI starts clean.
+- `prose_test.go` reads a file outside the `libs/go` module, and the Go test cache does not watch it. Seen locally: after a changed go block in `go.md`, `go test ./client` printed `ok (cached)`, and with `-count=1` it failed. `ci.yml` uses `actions/setup-go@v5`, which restores the Go cache by default, and runs `go test ./...` without `-count=1`, so CI can likely reuse an old pass too (not observed there). `ci.yml` belongs to 05-28: its `libs/go` step needs `-count=1`.
+- For the same reason the tests of the published module fail outside this repository, for example under `go test all` in a project that uses it.
+- The plan's `key_links` names `libs/go/client/readme_test.go`. The test is now `libs/go/client/prose_test.go`.
 - `golangci-lint run ./...` in `libs/go` reports 6 issues in `client_test.go` and `server.go`, which this plan did not change. It reports 0 in the generator packages.
 
 ## TDD Gate Compliance
@@ -208,7 +210,7 @@ None.
 
 ## Verification
 
-Run after the last commit, with `GOWORK=off`: the plan's Task 2 `<verify>` command as a whole, exit 0. The Task 1 `<verify>` command exited 0 before commit `06e4b9e`. `go vet` on the changed Go packages passed. Not run: CI on GitHub, `make test` for all of `apps/gaia`, and the docs container.
+Run after the last code commit, with `GOWORK=off`: the plan's Task 2 `<verify>` command as a whole, with `-count=1` added to the `libs/go` tests, exit 0. The Task 1 `<verify>` command exited 0 before commit `06e4b9e`. `go vet` on the changed Go packages passed. Not run: CI on GitHub, `make test` for all of `apps/gaia`, and the docs container.
 
 ## Self-Check: PASSED
 
