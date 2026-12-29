@@ -38,6 +38,30 @@ func joinedHints(e *GaiaError) string {
 	return strings.Join(e.Hints, "\n")
 }
 
+// A plain error is shown as it is. No hint is guessed from its words.
+func TestFormatErrorPlainErrorHasNoHint(t *testing.T) {
+	const msg = "x509: certificate signed by unknown authority"
+	got := FormatError(errors.New(msg))
+	if !strings.Contains(got, msg) {
+		t.Errorf("output lacks the error's own text:\n%s", got)
+	}
+	for _, added := range []string{"To fix this", "See:", "Error [", "Certificate validation failed"} {
+		if strings.Contains(got, added) {
+			t.Errorf("output adds %q to a plain error:\n%s", added, got)
+		}
+	}
+}
+
+func TestFormatErrorGaiaError(t *testing.T) {
+	got := FormatError(NewGaiaError(ErrCodeDaemonOffline, "daemon gone", errors.New("dial refused")).
+		WithHint("Start it").WithDocs("/operations"))
+	for _, want := range []string{"[" + ErrCodeDaemonOffline + "]", "daemon gone", "Cause: dial refused", "1. Start it", "See: /operations"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestWrapErrorExpiredCertHints(t *testing.T) {
 	err := errors.New("x509: certificate has expired or is not yet valid: current time 2030-01-01T00:00:00Z is after 2029-01-01T00:00:00Z")
 	got := wrapError(err)
