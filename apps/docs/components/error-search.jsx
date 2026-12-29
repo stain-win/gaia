@@ -5,6 +5,7 @@
 // `window.pagefind` is unset, so this puts its own object there. That relies on
 // undocumented behaviour of nextra 4.6.1; scripts/verify-search.mjs is what
 // notices a change.
+import { usePathname } from 'next/navigation'
 import { Search } from 'nextra/components'
 import { useEffect } from 'react'
 import errors from '../generated/errors.json'
@@ -51,9 +52,56 @@ async function debouncedSearch(query, options) {
   return { results: pages.map((page) => ({ data: async () => page })) }
 }
 
+// The linked row is outlined by `tr:target` (app/target-row.css), and `:target`
+// does not follow history.pushState, which the router uses to change pages.
+// Only the browser's own navigation to a fragment sets it, so this repeats one
+// to the address the page already has. That empties the entry's state, and the
+// router ignores Back and Forward to an entry with none: put it back.
+// Does nothing when the row is not in the page yet (false) or already matches,
+// so a second mounted box running it is harmless.
+function retarget() {
+  const row = document.getElementById(location.hash.slice(1))
+  if (!row) return false
+  if (!row.matches(':target')) {
+    const state = history.state
+    location.replace(location.hash)
+    if (state !== null) history.replaceState(state, '')
+  }
+  return true
+}
+
+// The router's state for the page on screen. A fragment navigation the browser
+// does by itself (the theme's search, picking a row of the current page; a `#`
+// link) makes an entry without it, and Back to that entry from another page
+// would change the address but not the page.
+let routed
+
+function keepState(event) {
+  if (event.state === null && routed?.pathname === location.pathname) {
+    history.replaceState(routed.state, '')
+  }
+}
+
 export default function ErrorSearch() {
+  const pathname = usePathname()
+
   useEffect(() => {
     window.pagefind = { debouncedSearch }
+    window.addEventListener('popstate', keepState)
+    return () => window.removeEventListener('popstate', keepState)
   }, [])
+
+  // After every page change: keep the page's state and mark the row, waiting
+  // for it if the page is not filled yet.
+  useEffect(() => {
+    if (history.state !== null) routed = { pathname: location.pathname, state: history.state }
+    if (!location.hash || retarget()) return
+    const observer = new MutationObserver(() => {
+      if (retarget()) observer.disconnect()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [pathname])
+
   return <Search placeholder="Search or paste an error…" aria-label="Search documentation" />
 }
