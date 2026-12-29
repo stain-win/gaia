@@ -62,3 +62,80 @@ test('at most three rows, the longest literal match first', () => {
   ]
   assert.deepEqual(ids('secret not found in namespace prod', entries), ['c', 'd', 'b'])
 })
+
+// The messages in the fixtures were printed by the programs named in their source,
+// against a scratch daemon. Home paths are replaced; the rest is as printed.
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
+const rows = read('../generated/errors.json')
+const pasted = read('./fixtures/paste-errors.json')
+const first = (query) => matchErrors(query, rows)[0]?.id
+const named = (fixture) => `${fixture.source.program} ${fixture.source.situation} (${fixture.source.version})`
+const notFirst = (read) =>
+  pasted
+    .map((fixture) => [named(fixture), fixture.id, first(read(fixture))])
+    .filter(([, want, got]) => got !== want)
+    .map(([name, want, got]) => `${name}: want ${want}, got ${got}`)
+
+test('every captured message says where it came from and names a row of the table', () => {
+  const known = new Set(rows.map((row) => row.id))
+  for (const fixture of pasted) {
+    assert.ok(fixture.text, 'a fixture has no text')
+    assert.ok(fixture.source.program && fixture.source.version && fixture.source.situation, fixture.text)
+    assert.ok(known.has(fixture.id), `${named(fixture)}: no row ${fixture.id}`)
+    assert.ok(fixture.partial || fixture.noPartial, `${named(fixture)}: no part and no reason`)
+  }
+})
+
+test('the captured messages cover every program and situation', () => {
+  const all = (field) => [...new Set(pasted.map((fixture) => fixture.source[field]))].sort()
+  assert.deepEqual(all('program'), ['cli', 'doctor', 'go', 'js', 'rust'])
+  assert.deepEqual(all('situation'), [
+    'cli-box',
+    'client-not-registered',
+    'daemon-locked',
+    'daemon-stopped',
+    'doctor-output',
+    'policy-denied',
+    'unknown-secret',
+    'unreadable-key',
+    'wrong-ca',
+    'wrong-cert-path',
+  ])
+})
+
+test('each captured message finds its row first', () => {
+  assert.deepEqual(notFirst((fixture) => fixture.text), [])
+})
+
+test('a part of a captured message finds the same row first', () => {
+  assert.deepEqual(notFirst((fixture) => fixture.partial ?? fixture.text), [])
+})
+
+test('a captured message with another path, name and date finds the same row first', () => {
+  const elsewhere = (text) =>
+    `2027-01-02T08:09:10Z billing | ${text}`
+      .replaceAll('/home/app', '/srv/billing')
+      .replaceAll('paste-reader', 'billing-api')
+      .replaceAll('missing_token', 'api_key')
+      .replaceAll('62628', '50051')
+  assert.deepEqual(notFirst((fixture) => elsewhere(fixture.text)), [])
+})
+
+test('the message an error marker introduces is listed before a longer wrapper', () => {
+  const entries = [entry('wrapper', 'failed to verify the connection: <error>'), entry('cause', 'daemon is locked')]
+  for (const printed of [
+    'rpc error: code = FailedPrecondition desc = daemon is locked',
+    '9 FAILED_PRECONDITION: daemon is locked',
+    'status: FailedPrecondition, message: "daemon is locked"',
+    '[fail]  database.unlocked  daemon is locked',
+  ]) {
+    assert.deepEqual(ids(`failed to verify the connection: ${printed}`, entries), ['cause', 'wrapper'], printed)
+  }
+  assert.deepEqual(ids('failed to verify the connection: daemon is locked', entries), ['wrapper', 'cause'])
+})
+
+test('of two messages that differ in case only, the one written as pasted is first', () => {
+  const entries = [entry('go', 'failed to connect: <error>'), entry('js', 'Failed to connect: <error>')]
+  assert.deepEqual(ids('Error: Failed to connect: no answer', entries), ['js', 'go'])
+  assert.deepEqual(ids('failed to connect: no answer', entries), ['go', 'js'])
+})
