@@ -111,3 +111,27 @@
 - From 05-28: the major-version rule of D-18 fires often
   status: open
   **What:** Over past edits it asks for a major bump in 7 of 11 edits of the base skill, 3 of 8 Next.js, 1 of 8 Rust and 0 of 6 Go. It also counts flags of other tools and paths in sample output. Keep or narrow is the user's decision.
+
+- From 05-16: the next npm release needs a new version number
+  status: open
+  **What:** npm already holds `0.1.0`, an older build without `listSecrets`, and `libs/js/package.json` says `0.1.0`.
+
+- From 05-16: the JavaScript test server points readers the wrong way
+  status: open
+  **What:** The error of `GaiaTestServer.start` names the Go `gaiatest`, which cannot be used (05-14). The header of `libs/js/src/gaiatest.ts` shows an import path that does not resolve.
+
+- From 05-16: Rust `load_env` sets environment variables under a multi-threaded runtime
+  status: open
+  **What:** It calls `std::env::set_var`. The Rust page warns about it.
+
+- From 05-16: secret calls have no deadline
+  status: open
+  **What:** Neither the JavaScript nor the Rust client sets one, and the Rust client sets no connect timeout.
+
+- From 05-16: four `GaiaError` variants of the Rust client are never returned
+  status: open
+  **What:** `libs/rust/README.md` matches on one of them.
+
+- From 05-16: the Rust `gaiatest` is not on the Rust page
+  status: open
+  **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default; the user has not decided.
