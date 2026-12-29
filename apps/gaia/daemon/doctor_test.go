@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1216,6 +1217,75 @@ func TestDoctorBundle_CertificateOfAnotherUser(t *testing.T) {
 	valid, _ := bundleResults(t, dir)
 	if valid.Status != CheckFail || valid.Remediation != nil || !strings.Contains(valid.Message, cert) {
 		t.Errorf("cert.valid = %+v, want a failure that names the file and offers no command", valid)
+	}
+}
+
+// TestDoctorBundle_UnprintableNames: doctor prints messages and commands as
+// they are, so a file or folder name that could add a line to the report or
+// drive the terminal is refused, and shown quoted.
+func TestDoctorBundle_UnprintableNames(t *testing.T) {
+	skipOnWindows(t)
+	for label, row := range map[string]struct{ name, raw string }{
+		"newline":                {"svc\n[pass] cert.valid", "\n"},
+		"escape sequence":        {"svc\x1b[2J", "\x1b"},
+		"right-to-left override": {"svc\u202e", "\u202e"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			// The certificate file, whose name also gives the key path.
+			badFile := newBundle(t, t.TempDir(), row.name)
+			if err := os.Chmod(filepath.Join(badFile, row.name+".key"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// The folder given to --bundle, which reaches the chmod command,
+			// and the message of a folder that is not there.
+			badFolder := newBundle(t, filepath.Join(t.TempDir(), row.name), "svc")
+			if err := os.Chmod(filepath.Join(badFolder, "svc.key"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			missing := filepath.Join(t.TempDir(), row.name)
+
+			for dir, shown := range map[string]string{
+				badFile:   strconv.Quote(row.name + ".crt"),
+				badFolder: strconv.Quote(badFolder),
+				missing:   strconv.Quote(missing),
+			} {
+				valid, permissions := bundleResults(t, dir)
+				for _, r := range []CheckResult{valid, permissions} {
+					if r.Status != CheckFail || r.Remediation != nil {
+						t.Errorf("%s = %#v, want a failure with no command", r.ID, r)
+					}
+					if strings.Contains(r.Message, row.raw) || !strings.Contains(r.Message, shown) {
+						t.Errorf("%s message = %+q, want %s quoted and no raw character", r.ID, r.Message, shown)
+					}
+					if r.Remediation != nil && strings.Contains(r.Remediation.Command, row.raw) {
+						t.Errorf("%s command holds the raw character: %+q", r.ID, r.Remediation.Command)
+					}
+				}
+			}
+		})
+	}
+
+	// Bytes that are not UTF-8 reach an 8-bit terminal as control codes. Not
+	// every filesystem can hold such a name, so the path alone is given.
+	t.Run("not UTF-8", func(t *testing.T) {
+		valid, permissions := bundleResults(t, filepath.Join(t.TempDir(), "svc\x9b2J"))
+		for _, r := range []CheckResult{valid, permissions} {
+			if r.Status != CheckFail || r.Remediation != nil || strings.Contains(r.Message, "\x9b") {
+				t.Errorf("%s = %#v, want a failure with no command and no raw byte", r.ID, r)
+			}
+		}
+	})
+}
+
+// TestDoctorBundle_RenamedFiles: the names need not be client names. An
+// operator may have renamed the certificate and its key.
+func TestDoctorBundle_RenamedFiles(t *testing.T) {
+	skipOnWindows(t)
+	for _, name := range []string{"My Service (prod)", "usługa-Δ", "o'brien.v2"} {
+		valid, permissions := bundleResults(t, newBundle(t, filepath.Join(t.TempDir(), name), name))
+		if valid.Status != CheckPass || permissions.Status != CheckPass {
+			t.Errorf("%q: cert.valid = %+v, cert.permissions = %+v, want both to pass", name, valid, permissions)
+		}
 	}
 }
 
