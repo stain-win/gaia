@@ -54,7 +54,8 @@ func TestEntryPointHelpSignposting(t *testing.T) {
 // command in scope, recorded before this plan's text-only Short/Long edits.
 // A mismatch here means a flag was added, removed, or renamed by a change
 // that was only supposed to touch string literals — the mechanical
-// enforcement of this plan's prohibition against behavior change.
+// enforcement of this plan's prohibition against behavior change. A flag added
+// on purpose by a later decision is added here: doctor --bundle (D-21).
 var entryPointFlagSnapshot = map[string][]string{
 	"start":            {"certs-dir", "db-file", "dir", "ephemeral", "passphrase-file", "port", "unsafe"},
 	"init":             {"auto-certs", "db-file", "dir", "passphrase-file", "skip-certs", "unsafe"},
@@ -62,7 +63,7 @@ var entryPointFlagSnapshot = map[string][]string{
 	"dev":              {"dir", "passphrase", "seed"},
 	"unlock":           {"passphrase-file"},
 	"clients register": {"force", "json", "output-dir", "policy"},
-	"doctor":           {"client", "json"},
+	"doctor":           {"bundle", "client", "json"},
 	"config paths":     {"certs-dir", "db-file", "json"},
 }
 

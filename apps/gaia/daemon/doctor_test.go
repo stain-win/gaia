@@ -1201,6 +1201,24 @@ func TestDoctorBundle_QuotesTheFolder(t *testing.T) {
 	}
 }
 
+// TestDoctorBundle_CertificateOfAnotherUser: a certificate that cannot be
+// opened gets no command, because no new certificate would help.
+func TestDoctorBundle_CertificateOfAnotherUser(t *testing.T) {
+	skipOnWindows(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every file")
+	}
+	dir := newBundle(t, t.TempDir(), "svc")
+	cert := filepath.Join(dir, "svc.crt")
+	if err := os.Chmod(cert, 0); err != nil {
+		t.Fatal(err)
+	}
+	valid, _ := bundleResults(t, dir)
+	if valid.Status != CheckFail || valid.Remediation != nil || !strings.Contains(valid.Message, cert) {
+		t.Errorf("cert.valid = %+v, want a failure that names the file and offers no command", valid)
+	}
+}
+
 // TestDoctorBundle_Windows: the platform skip applies to a bundle too, but a
 // key that is not there is known on every platform.
 func TestDoctorBundle_Windows(t *testing.T) {
