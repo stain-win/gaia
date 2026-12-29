@@ -8,8 +8,8 @@
 import { parse as parseYaml } from 'yaml'
 
 // Fenced blocks in these languages are source listings. Slashes and single
-// dashes in them are syntax more often than paths and flags, and a capital word
-// with a colon is not a setting.
+// dashes in them are syntax more often than paths and flags, and they hold no
+// Compose environment.
 const LISTINGS = new Set(['go', 'gomod', 'rust', 'rs', 'toml', 'ts', 'tsx', 'typescript', 'js', 'jsx', 'javascript', 'proto'])
 
 /** The fenced blocks and inline code spans of a markdown text. */
@@ -52,8 +52,32 @@ const LONG_FLAG = /(?<![\w-])--[a-z][a-z0-9-]*/g
 const SHORT_FLAG = /(?<=^|[ \t[])-[A-Za-z]+(?=$|[ \t\]=])/gm
 const DOLLAR_VARIABLE = /\$\{?([A-Z][A-Z0-9_]*)/g
 const ASSIGNED_VARIABLE = /(?<![\w.$-])([A-Z][A-Z0-9_]*)=(?!=)/g
-// An indented `NAME: value`, as in the environment of a Compose service.
-const YAML_VARIABLE = /^[ \t]+(?:- )?([A-Z][A-Z0-9_]+):(?=[ \t]|$)/gm
+// An entry under `environment:`, as a Compose service states its variables.
+const ENVIRONMENT_KEY = /^([ \t]*)(?:environment|env):[ \t]*$/
+const ENVIRONMENT_ENTRY = /^[ \t]*(?:- )?([A-Z][A-Z0-9_]+):(?=[ \t]|$)/
+
+/**
+ * The `NAME: value` entries of every `environment:` block. Elsewhere a capital
+ * word with a colon is as likely a gRPC code in a message.
+ */
+function environmentKeysOf(text) {
+  const keys = []
+  let depth
+  for (const line of text.split(/\r?\n/)) {
+    const opened = ENVIRONMENT_KEY.exec(line)
+    if (opened) depth = opened[1].length
+    else if (depth !== undefined && line.trim() !== '') {
+      const indent = line.length - line.trimStart().length
+      // A list may stand at the depth of its key.
+      if (indent < depth || (indent === depth && !line.trimStart().startsWith('- '))) depth = undefined
+      else {
+        const entry = ENVIRONMENT_ENTRY.exec(line)
+        if (entry) keys.push(entry[1])
+      }
+    }
+  }
+  return keys
+}
 
 const URL_TEXT = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`)]*/gi
 const EXTENSIONS = 'conf|crt|env|go|gz|js|json|key|lock|md|mjs|mod|pem|proto|rs|service|sh|sum|toml|ts|tsx|txt|yaml|yml'
@@ -97,7 +121,7 @@ export function interfaceOf(text) {
     for (const [, variable] of code.matchAll(DOLLAR_VARIABLE)) add('variable', variable)
     for (const [, variable] of code.matchAll(ASSIGNED_VARIABLE)) add('variable', variable)
     if (listing) continue
-    for (const [, variable] of code.matchAll(YAML_VARIABLE)) add('variable', variable)
+    for (const variable of environmentKeysOf(code)) add('variable', variable)
     for (const [flag] of code.matchAll(SHORT_FLAG)) add('flag', flag)
     for (const file of pathsOf(code)) add('path', file)
   }
