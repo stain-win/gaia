@@ -1,16 +1,25 @@
 package cmd
 
 import (
+	"archive/tar"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/internal/errorcatalog"
 )
 
 // gaiaWordRe matches one command word: a lowercase letter followed by
@@ -308,5 +317,358 @@ func TestHintArgsValidation(t *testing.T) {
 				t.Errorf("validateGaiaArgs(%q) = %v, want nil", tt.literal, err)
 			}
 		})
+	}
+}
+
+// hintSite is one call of withRowHints in the sources.
+type hintSite struct {
+	pos   token.Position
+	id    string
+	slots []string
+}
+
+// hintSites reads the calls of withRowHints in the non-test files of package
+// cmd. It also fails on a hint that does not come from the table: a WithHint
+// call, or the table read past withRowHints.
+func hintSites(t *testing.T) []hintSite {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("glob: %v", err)
+	}
+	fset := token.NewFileSet()
+	var sites []hintSite
+	reads := 0
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "errorcatalog" && strings.HasPrefix(sel.Sel.Name, "Hints") {
+					reads++
+				}
+			}
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pos := fset.Position(call.Pos())
+			switch sel.Sel.Name {
+			case "WithHint":
+				t.Errorf("%s: WithHint: write the fix in errors.yaml and read it with withRowHints", pos)
+			case "withRowHints":
+				site, err := readHintSite(call)
+				if err != nil {
+					t.Errorf("%s: %v", pos, err)
+					return true
+				}
+				site.pos = pos
+				sites = append(sites, site)
+			}
+			return true
+		})
+	}
+	if reads != 1 {
+		t.Errorf("errorcatalog.Hints is named %d times, want once, in rowHints: a site that reads it directly is not checked", reads)
+	}
+	return sites
+}
+
+// readHintSite takes the row id and the slot names of a call, which must be
+// written as literals so that they can be checked here.
+func readHintSite(call *ast.CallExpr) (hintSite, error) {
+	literal := func(e ast.Expr) (string, error) {
+		lit, ok := e.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return "", fmt.Errorf("write the row id and the slot names as string literals")
+		}
+		return strconv.Unquote(lit.Value)
+	}
+	var site hintSite
+	if len(call.Args) != 2 {
+		return site, fmt.Errorf("withRowHints takes an id and values")
+	}
+	id, err := literal(call.Args[0])
+	if err != nil {
+		return site, err
+	}
+	site.id = id
+	switch values := call.Args[1].(type) {
+	case *ast.Ident:
+		if values.Name != "nil" {
+			return site, fmt.Errorf("write the values as nil or as a map literal")
+		}
+	case *ast.CompositeLit:
+		for _, element := range values.Elts {
+			pair, ok := element.(*ast.KeyValueExpr)
+			if !ok {
+				return site, fmt.Errorf("write each value as name: value")
+			}
+			slot, err := literal(pair.Key)
+			if err != nil {
+				return site, err
+			}
+			site.slots = append(site.slots, slot)
+		}
+	default:
+		return site, fmt.Errorf("write the values as nil or as a map literal")
+	}
+	return site, nil
+}
+
+// Every row a call site names exists, every slot of it gets a value there, and
+// every command in it exists (D-13).
+func TestHintSitesMatchTheTable(t *testing.T) {
+	sites := hintSites(t)
+	if len(sites) == 0 {
+		t.Fatal("found no call of withRowHints")
+	}
+	entries, err := errorcatalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot := regexp.MustCompile(`<([^<>]+)>`)
+	code := regexp.MustCompile("`([^`]*)`")
+	for _, site := range sites {
+		i := slices.IndexFunc(entries, func(e errorcatalog.Entry) bool { return e.ID == site.id })
+		if i < 0 {
+			t.Errorf("%s: errors.yaml has no row %q", site.pos, site.id)
+			continue
+		}
+		var want []string
+		for _, fix := range entries[i].Fix {
+			if strings.Contains(fix, "](") {
+				t.Errorf("%s: row %s holds a markdown link, which a terminal prints as it is", site.pos, site.id)
+			}
+			for _, m := range slot.FindAllStringSubmatch(fix, -1) {
+				want = append(want, m[1])
+			}
+			// TestHintsResolve reads the sources only, so the commands of the
+			// rows are checked here.
+			for _, span := range code.FindAllStringSubmatch(fix, -1) {
+				for _, inv := range scanGaiaInvocations(span[1]) {
+					if err := resolveGaiaCommand(inv.words); err != nil {
+						t.Errorf("row %s: `%s` does not exist: %v", site.id, span[1], err)
+					} else if err := validateGaiaArgs(inv); err != nil {
+						t.Errorf("row %s: cobra rejects the arguments of `%s`: %v", site.id, span[1], err)
+					}
+				}
+			}
+		}
+		slices.Sort(want)
+		got := slices.Sorted(slices.Values(site.slots))
+		if !slices.Equal(got, slices.Compact(want)) {
+			t.Errorf("%s: row %s has the slots %q, the call gives %q", site.pos, site.id, want, got)
+		}
+	}
+}
+
+// assertRowHints checks that err prints the fix of row id, filled with values.
+func assertRowHints(t *testing.T, err error, id string, values map[string]string) {
+	t.Helper()
+	var ge *GaiaError
+	if !errors.As(err, &ge) {
+		t.Fatalf("error = %v, want a GaiaError", err)
+	}
+	want, readErr := errorcatalog.Hints(id, values)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if !slices.Equal(ge.Hints, want) {
+		t.Errorf("hints = %q\nrow %s says %q", ge.Hints, id, want)
+	}
+}
+
+// keepUpdateState puts the settings of the update command back after a test.
+func keepUpdateState(t *testing.T) {
+	t.Helper()
+	executable, ver, yes, force, skip := currentExecutable, version, updateYes, updateForce, updateSkipSignature
+	t.Cleanup(func() {
+		currentExecutable, version, updateYes, updateForce, updateSkipSignature = executable, ver, yes, force, skip
+	})
+	version, updateYes, updateForce, updateSkipSignature = "1.0.0", true, false, false
+}
+
+func TestUpdateRefusalsPrintTheirRows(t *testing.T) {
+	keepUpdateState(t)
+	release := &GitHubRelease{TagName: "v9.9.9", HTMLURL: "https://github.com/stain-win/gaia/releases/tag/v9.9.9"}
+
+	_, err := findReleaseAsset(release, "linux", "amd64")
+	name, nameErr := releaseArchiveName("v9.9.9", "linux", "amd64")
+	if nameErr != nil {
+		t.Fatal(nameErr)
+	}
+	assertRowHints(t, err, "cli-update-no-asset", map[string]string{"asset": name})
+
+	_, err = findChecksumAsset(release)
+	assertRowHints(t, err, "cli-update-no-checksums", nil)
+
+	for _, platform := range [][2]string{{"plan9", "amd64"}, {"linux", "386"}} {
+		_, _, err = platformReleaseNames(platform[0], platform[1])
+		assertRowHints(t, err, "cli-update-unsupported", nil)
+	}
+
+	err = authenticateChecksums(t.Context(), release, t.TempDir(), nil)
+	assertRowHints(t, err, "cli-update-unsigned", map[string]string{"signature-file": sigstoreBundleAssetName})
+
+	err = runVersionInstall(release, "9.9.10", "9.9.9", 1)
+	assertRowHints(t, err, "cli-update-downgrade", map[string]string{"release-url": release.HTMLURL})
+
+	version = "dev"
+	err = runVersionInstall(release, "dev", "9.9.9", -1)
+	assertRowHints(t, err, "cli-update-dev-build", nil)
+
+	serveRelease(t, nil)
+	assertRowHints(t, runVersionCheck(nil, nil), "cli-update-check", nil)
+}
+
+func TestUpdateDownloadsPrintTheirRows(t *testing.T) {
+	keepUpdateState(t)
+	name, err := releaseArchiveName("v9.9.9", runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skipf("no release archive for this platform: %v", err)
+	}
+	const base = "https://github.com/stain-win/gaia/releases/download/v9.9.9/"
+	release := &GitHubRelease{TagName: "v9.9.9", Assets: []GitHubAsset{
+		{Name: name, BrowserDownloadURL: base + name},
+		{Name: "checksums.txt", BrowserDownloadURL: base + "checksums.txt"},
+		{Name: sigstoreBundleAssetName, BrowserDownloadURL: base + sigstoreBundleAssetName},
+	}}
+	installed := filepath.Join(t.TempDir(), "gaia")
+	if err := os.WriteFile(installed, []byte("original"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	currentExecutable = func() (string, error) { return installed, nil }
+
+	files := map[string][]byte{}
+	for _, step := range []struct {
+		id, address, body string
+		values            map[string]string
+	}{
+		{"cli-update-download-asset", base + name, "archive", map[string]string{"url": base + name}},
+		{"cli-update-download-checksums", base + "checksums.txt", "sums", map[string]string{"url": base + "checksums.txt"}},
+		{"cli-update-download-signature", base + sigstoreBundleAssetName, "not a bundle", map[string]string{"url": base + sigstoreBundleAssetName}},
+		{"cli-update-signature-failed", "", "", nil},
+	} {
+		serveRelease(t, files)
+		assertRowHints(t, runVersionInstall(release, "1.0.0", "9.9.9", -1), step.id, step.values)
+		files[step.address] = []byte(step.body)
+	}
+}
+
+// lockedDir is a directory nothing can be written into, with a name that a
+// shell splits and unquotes.
+func lockedDir(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory that this user cannot write to")
+	}
+	dir := filepath.Join(t.TempDir(), "my dir's")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	return dir
+}
+
+// A path that goes into a command stays one quoted word there (T-05-50).
+func TestUpdatePermissionPrintsItsRow(t *testing.T) {
+	keepUpdateState(t)
+	name, err := releaseArchiveName("v9.9.9", runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skipf("no release archive for this platform: %v", err)
+	}
+	dir := lockedDir(t)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(dir, "gaia")
+	if err := os.WriteFile(installed, []byte("original"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	currentExecutable = func() (string, error) { return installed, nil }
+	updateSkipSignature = true
+	const base = "https://github.com/stain-win/gaia/releases/download/v9.9.9/"
+	archive := gaiaArchive(t, tar.Header{Name: "gaia", Mode: 0o755, Typeflag: tar.TypeReg}, "new binary")
+	serveRelease(t, map[string][]byte{
+		base + name:            archive,
+		base + "checksums.txt": fmt.Appendf(nil, "%x  %s\n", sha256.Sum256(archive), name),
+	})
+	release := &GitHubRelease{TagName: "v9.9.9", Assets: []GitHubAsset{
+		{Name: name, BrowserDownloadURL: base + name},
+		{Name: "checksums.txt", BrowserDownloadURL: base + "checksums.txt"},
+	}}
+
+	err = runVersionInstall(release, "1.0.0", "9.9.9", -1)
+	assertRowHints(t, err, "cli-update-permission", map[string]string{"executable": shellQuote(resolved), "version": "9.9.9"})
+	if got, want := FormatError(err), "sudo "+shellQuote(resolved)+" update --install --yes "; !strings.Contains(got, want) {
+		t.Errorf("output lacks %q:\n%s", want, got)
+	}
+}
+
+func TestSetupFailuresPrintTheirRows(t *testing.T) {
+	assertRowHints(t, wrapSetupError("a step", errors.New("boom")), "cli-setup-failed", nil)
+
+	dir := filepath.Join(lockedDir(t), "data")
+	cfg := &config.Config{}
+	cfg.Daemon.DBFile = filepath.Join(dir, "gaia.db")
+	cfg.TLS.CertsDirectory = filepath.Join(dir, "certs")
+	cfg.Log.FilePath = filepath.Join(dir, "gaia.log")
+	err := createDirectoriesWithProgress(cfg)
+	assertRowHints(t, err, "cli-setup-directory", map[string]string{"path": shellQuote(dir)})
+	if got, want := FormatError(err), "mkdir -p "+shellQuote(dir)+" "; !strings.Contains(got, want) {
+		t.Errorf("output lacks %q:\n%s", want, got)
+	}
+
+	locked := lockedDir(t)
+	cfg = &config.Config{}
+	cfg.TLS.CertsDirectory = locked
+	cfg.TLS.CACert = "ca.crt"
+	assertRowHints(t, generateCertificatesWithProgress(cfg), "cli-setup-certificates",
+		map[string]string{"certs-directory": locked})
+
+	cfg.Daemon.DBFile = filepath.Join(locked, "gaia.db")
+	assertRowHints(t, initializeDatabaseWithProgress(cfg, "correct horse battery staple 41!"), "cli-setup-database",
+		map[string]string{"database-directory": locked})
+}
+
+// The wizard wraps a failed step. The step's own fix and cause must still print:
+// FormatError shows only the message of an error's cause.
+func TestSetupWrapperKeepsTheFixAndTheCauseOfAStep(t *testing.T) {
+	step := NewGaiaError(ErrCodeCertGenerate, "Failed to generate certificates", errors.New("open ca.key: read-only file system")).
+		withRowHints("cli-setup-certificates", map[string]string{"certs-directory": "/etc/gaia/certs"})
+	for _, wrapped := range []error{
+		wrapSetupError("certificate generation", step),
+		setupCertificateStepError(step),
+	} {
+		assertRowHints(t, wrapped, "cli-setup-certificates", map[string]string{"certs-directory": "/etc/gaia/certs"})
+		got := FormatError(wrapped)
+		for _, want := range []string{"Setup failed during certificate generation", "Failed to generate certificates", "read-only file system"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("output lacks %q:\n%s", want, got)
+			}
+		}
+		if !errors.Is(wrapped, step) {
+			t.Error("the step's error is no longer in the chain")
+		}
 	}
 }
