@@ -225,12 +225,13 @@ test('each proto drift rule finds the workflow that breaks it', async (t) => {
   }
 })
 
-// The reference services' own tests. The guide runs build and start the services
-// but run none of these; the Go one's run in the `test` job.
+// The reference services' own tests and the Rust client's. The guide runs build
+// and start the services but run none of these; the Go ones run in the `test` job.
 const EXAMPLE_TESTS = [
   ['examples/rust-actix', 'cargo test --locked'],
   ['examples/nextjs', 'npm ci --ignore-scripts'],
-  ['examples/nextjs', 'npm test']
+  ['examples/nextjs', 'npm test'],
+  ['libs/rust', 'cargo test --locked']
 ]
 
 /** What in a parsed workflow could let an example's tests be skipped or ignored. */
@@ -263,12 +264,13 @@ function exampleTestProblems(workflow) {
   return problems
 }
 
-test('CI runs the Rust and Next.js examples’ own tests and nothing can skip them', async () => {
+test('CI runs the Rust client’s and the reference apps’ own tests and nothing can skip them', async () => {
   assert.deepEqual(exampleTestProblems(await readWorkflow()), [])
 })
 
 const exampleStep = (w, command) => w.jobs['example-tests'].steps.find((s) => s.run?.trim() === command)
 const without = (w, pattern) => (w.jobs['example-tests'].steps = w.jobs['example-tests'].steps.filter((s) => !pattern.test(s.run ?? s.uses)))
+const inFolder = (w, directory) => w.jobs['example-tests'].steps.filter((s) => s['working-directory'] === directory)
 
 const EXAMPLE_MUTATIONS = {
   'no job': [(w) => delete w.jobs['example-tests'], /example-tests: missing/],
@@ -282,6 +284,14 @@ const EXAMPLE_MUTATIONS = {
   'the Next.js result ignored': [(w) => (exampleStep(w, 'npm test')['continue-on-error'] = true), /has continue-on-error/],
   'a write permission': [(w) => (w.jobs['example-tests'].permissions.contents = 'write'), /permissions/],
   'no Rust tests': [(w) => without(w, /cargo test/), /does not run cargo test --locked/],
+  'no Rust client tests': [
+    (w) => (w.jobs['example-tests'].steps = w.jobs['example-tests'].steps.filter((s) => s['working-directory'] !== 'libs/rust')),
+    /does not run cargo test --locked in libs\/rust$/
+  ],
+  'the Rust client tests moved to another folder': [
+    (w) => inFolder(w, 'libs/rust').forEach((s) => (s['working-directory'] = 'libs/go')),
+    /does not run cargo test --locked in libs\/rust$/
+  ],
   'no Next.js tests': [(w) => without(w, /npm test/), /does not run npm test/],
   'no install': [(w) => without(w, /npm ci/), /does not run npm ci/],
   'an unlocked cargo test': [(w) => (exampleStep(w, 'cargo test --locked').run = 'cargo test'), /does not run cargo test --locked/],
