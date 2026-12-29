@@ -243,6 +243,68 @@ func TestClientsSection_CommittedPagesMatchTheSnapshots(t *testing.T) {
 	}
 }
 
+// committedClientFile reads a committed file of the clients section.
+func committedClientFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(committedDocsDir, filepath.FromSlash(clientsDir), name))
+	if err != nil {
+		t.Fatalf("read the committed page (run make docs-generate): %v", err)
+	}
+	return string(data)
+}
+
+// Every page has the same sections in the same order, and writes each
+// signature in a fence of its own language.
+func TestClientsSection_CommittedPagesShareTheirShape(t *testing.T) {
+	var pages []string
+	for _, l := range liveClientLanguages {
+		pages = append(pages, l.Slug+":"+l.Fence)
+	}
+	if got, want := strings.Join(pages, " "), "go:go rust:rust javascript:ts"; got != want {
+		t.Fatalf("the live languages are %q, want %q", got, want)
+	}
+	for _, l := range liveClientLanguages {
+		t.Run(l.Slug, func(t *testing.T) {
+			page := committedClientFile(t, l.Slug+".md")
+			assertInOrder(t, page, "\n## Install\n", "\n## Connect\n", "(/integrations/", "\n## Types and methods\n", "\n## Errors\n", "(/troubleshooting/errors)")
+			snapshot, err := loadClientSnapshot(filepath.Join(liveLibsDir, l.Dir, "api.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range snapshot.Symbols {
+				block := "\n### " + EscapeInline(s.key()) + "\n\n" + FencedBlock(l.Fence, s.Signature)
+				if !strings.Contains(page, strings.TrimRight(block, "\n")) {
+					t.Errorf("%s has no signature in a %s fence below its heading", s.key(), l.Fence)
+				}
+			}
+		})
+	}
+}
+
+func TestClientsSection_CommittedIndexListsInstallAndGuide(t *testing.T) {
+	assertInOrder(t, committedClientFile(t, "index.md"),
+		"| [Go](/reference/clients/go) | `go get github.com/stain-win/gaia/libs/go` | [Go guide](/integrations/go) |",
+		"| [Rust](/reference/clients/rust) | `cargo add gaia-client` | [Rust guide](/integrations/rust-actix) |",
+		"| [JavaScript](/reference/clients/javascript) | `npm install @stain-win/gaia-client` | [JavaScript guide](/integrations/nextjs) |",
+	)
+}
+
+// The JavaScript test server is a stub, which its page says at the method that
+// fails. The Rust README named methods that the crate no longer has.
+func TestClientsSection_CommittedPagesTellWhatDoesNotWork(t *testing.T) {
+	_, start, found := strings.Cut(committedClientFile(t, "javascript.md"), "\n### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer.start\n")
+	start, _, _ = strings.Cut(start, "\n##")
+	if warning := "> [!WARNING]\n>\n> Not implemented: calling it returns an error."; !found || !strings.Contains(start, warning) {
+		t.Errorf("GaiaTestServer.start has no warning that it is not implemented:\n%s", start)
+	}
+	rust := committedClientFile(t, "rust.md")
+	for _, gone := range []string{"get_status", "is_unlocked", "get_namespaces", "gaiatest"} {
+		if strings.Contains(rust, gone) {
+			t.Errorf("the Rust page names %s, which the crate does not have", gone)
+		}
+	}
+}
+
 func TestClientsRegistered(t *testing.T) {
 	for _, s := range sections() {
 		if s.Name() != "clients" {

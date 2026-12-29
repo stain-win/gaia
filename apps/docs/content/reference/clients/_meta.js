@@ -1,4 +1,6 @@
 export default {
   index: 'Overview',
-  go: 'Go'
+  go: 'Go',
+  rust: 'Rust',
+  javascript: 'JavaScript'
 }

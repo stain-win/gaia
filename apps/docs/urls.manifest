@@ -55,6 +55,8 @@
 /reference/cli/version
 /reference/clients
 /reference/clients/go
+/reference/clients/javascript
+/reference/clients/rust
 /reference/config
 /reference/grpc
 /reference/grpc/gaia-admin

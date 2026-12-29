@@ -268,6 +268,6 @@ secret loaded (34 characters)
 ## Use it in your own project
 
 - Copy `Cargo.toml`, `Cargo.lock`, `src/`, `Dockerfile`, `.dockerignore`, `.gitignore` and `compose.gaia.yaml` from `examples/rust-actix`. Rename the package, the service, the client and the `rust-actix` words in the messages together.
-- The only Gaia dependency is the published crate, `gaia-client`, pinned to one exact version in `Cargo.toml`. You do not need a copy of the Gaia repository to build.
+- The only Gaia dependency is the published crate, `gaia-client`, pinned to one exact version in `Cargo.toml`. You do not need a copy of the Gaia repository to build. The [Rust client reference](/reference/clients/rust) lists its types and methods.
 - A route gets the secret as `web::Data<Secret>`. Its type has no `Debug` or `Display`, so it cannot be logged by accident; do not add them.
 - `GAIA_ADDRESS` must use a name that the daemon's server certificate carries. In the Compose stack that name is `daemon`.

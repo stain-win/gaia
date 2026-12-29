@@ -1,0 +1,139 @@
+{
+  "library": "javascript",
+  "package": "@stain-win/gaia-client",
+  "symbols": [
+    {
+      "name": "GaiaClient",
+      "kind": "class",
+      "parent": "",
+      "signature": "class GaiaClient",
+      "doc": "High-level Gaia client for interacting with the Gaia daemon."
+    },
+    {
+      "name": "GaiaClientConfig",
+      "kind": "interface",
+      "parent": "",
+      "signature": "interface GaiaClientConfig {\n    /**\n     * Address of the Gaia gRPC server (e.g., \"localhost:50051\").\n     */\n    address: string;\n    /**\n     * Path to the CA certificate file.\n     */\n    caCertFile?: string;\n    /**\n     * Path to the client's certificate file.\n     */\n    clientCertFile?: string;\n    /**\n     * Path to the client's private key file.\n     */\n    clientKeyFile?: string;\n    /**\n     * Timeout in milliseconds for the initial connection.\n     * Default: 5000ms\n     */\n    timeout?: number;\n    /**\n     * Allow connecting without TLS. For development only.\n     * Default: false\n     */\n    insecure?: boolean;\n    /**\n     * Override the path to the gaia-client.proto file.\n     * Useful in environments like Next.js standalone where __dirname resolution fails.\n     */\n    protoPath?: string;\n    /**\n     * Override the expected server hostname for TLS certificate validation.\n     * Useful in Docker Compose where the hostname is 'gaia' but the cert is for 'localhost'.\n     */\n    hostOverride?: string;\n}",
+      "doc": "Configuration for connecting to the Gaia daemon."
+    },
+    {
+      "name": "LoadEnvOptions",
+      "kind": "interface",
+      "parent": "",
+      "signature": "interface LoadEnvOptions {\n    /**\n     * Prefix to prepend to environment variable names.\n     * If undefined or empty, no prefix is added.\n     */\n    prefix?: string;\n    /**\n     * Whether to include the namespace in the environment variable name.\n     * Default: false\n     */\n    useNamespace?: boolean;\n}",
+      "doc": "Options for loading secrets into the environment."
+    },
+    {
+      "name": "Namespace",
+      "kind": "interface",
+      "parent": "",
+      "signature": "interface Namespace {\n    name: string;\n    secrets: Secret[];\n}",
+      "doc": "Represents a namespace containing secrets."
+    },
+    {
+      "name": "Secret",
+      "kind": "interface",
+      "parent": "",
+      "signature": "interface Secret {\n    id: string;\n    value: string;\n}",
+      "doc": "Represents a secret with an ID and value."
+    },
+    {
+      "name": "SecretsMap",
+      "kind": "type",
+      "parent": "",
+      "signature": "type SecretsMap = Record<string, Record<string, string>>",
+      "doc": "Map of namespace names to their secrets (key-value pairs)."
+    },
+    {
+      "name": "createClient",
+      "kind": "function",
+      "parent": "",
+      "signature": "function createClient(config: GaiaClientConfig): Promise<GaiaClient>",
+      "doc": "Creates and connects a Gaia client in one step."
+    },
+    {
+      "name": "close",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "close(): Promise<void>",
+      "doc": "Closes the client's connection to the Gaia daemon."
+    },
+    {
+      "name": "connect",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "connect(): Promise<void>",
+      "doc": "Initializes the gRPC connection to the Gaia daemon."
+    },
+    {
+      "name": "constructor",
+      "kind": "constructor",
+      "parent": "GaiaClient",
+      "signature": "constructor(config: GaiaClientConfig)",
+      "doc": "Creates a new Gaia client."
+    },
+    {
+      "name": "getSecret",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "getSecret(namespace: string, id: string): Promise<string>",
+      "doc": "Fetches a single secret for the authenticated client from a specific namespace."
+    },
+    {
+      "name": "listSecrets",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "listSecrets(namespace?: string): Promise<SecretsMap>",
+      "doc": "Lists all secrets for the authenticated client."
+    },
+    {
+      "name": "loadEnv",
+      "kind": "method",
+      "parent": "GaiaClient",
+      "signature": "loadEnv(options?: LoadEnvOptions): Promise<void>",
+      "doc": "Fetches all accessible secrets and loads them into process.env."
+    },
+    {
+      "name": "GaiaTestServer",
+      "kind": "class",
+      "parent": "@stain-win/gaia-client/dist/gaiatest",
+      "signature": "class GaiaTestServer",
+      "doc": "GaiaTestServer manages an ephemeral Gaia daemon subprocess for testing."
+    },
+    {
+      "name": "GaiaTestServerOptions",
+      "kind": "interface",
+      "parent": "@stain-win/gaia-client/dist/gaiatest",
+      "signature": "interface GaiaTestServerOptions {\n    /** Path of the Gaia executable. Defaults to GAIA_BIN env var or PATH lookup. */\n    bin?: string;\n    /** Master passphrase for the ephemeral daemon. Defaults to 'gaiatest-dev'. */\n    passphrase?: string;\n}",
+      "doc": "Options of GaiaTestServer.start."
+    },
+    {
+      "name": "addr",
+      "kind": "property",
+      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "signature": "readonly addr: string",
+      "doc": "gRPC address of the running daemon, e.g. \"127.0.0.1:50123\"."
+    },
+    {
+      "name": "certDir",
+      "kind": "property",
+      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "signature": "readonly certDir: string",
+      "doc": "Directory containing ca.crt, gaia_client.crt, gaia_client.key."
+    },
+    {
+      "name": "start",
+      "kind": "method",
+      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "signature": "static start(_opts?: GaiaTestServerOptions): Promise<GaiaTestServer>",
+      "doc": "Start an ephemeral Gaia daemon."
+    },
+    {
+      "name": "stop",
+      "kind": "method",
+      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "signature": "stop(): Promise<void>",
+      "doc": "Stop the daemon and clean up all temporary files."
+    }
+  ]
+}

@@ -30,6 +30,8 @@ type clientLanguage struct {
 // liveClientLanguages is what the site documents, in navigation order.
 var liveClientLanguages = []clientLanguage{
 	{Slug: "go", Title: "Go", Dir: "go", Fence: "go"},
+	{Slug: "rust", Title: "Rust", Dir: "rust", Fence: "rust"},
+	{Slug: "javascript", Title: "JavaScript", Dir: "js", Fence: "ts"},
 }
 
 func init() { Register(clientsSection{languages: liveClientLanguages}) }
