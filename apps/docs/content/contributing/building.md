@@ -11,7 +11,7 @@ Run the commands from the root of the repository. They are written for a Unix sh
 
 ## Tools
 
-Install what the part you change needs. Each version is set in the linked file.
+Install what the part you change needs. The last column says where each version comes from.
 
 | Tool | Version | Needed for | Set in |
 |------|---------|------------|--------|
@@ -19,7 +19,7 @@ Install what the part you change needs. Each version is set in the linked file.
 | `protoc` | 29.3 | building the binary and regenerating code | [scripts/check-proto-drift.sh](https://github.com/stain-win/gaia/blob/main/scripts/check-proto-drift.sh) |
 | `protoc-gen-go` | 1.36.7 | the same | the same script |
 | `protoc-gen-go-grpc` | 1.5.1 | the same | the same script |
-| Rust | 1.88 or later | the Rust library, which uses tonic 0.14 | [libs/rust/Cargo.toml](https://github.com/stain-win/gaia/blob/main/libs/rust/Cargo.toml) |
+| Rust | 1.88 or later | the Rust library | the minimum of tonic 0.14, which [libs/rust/Cargo.toml](https://github.com/stain-win/gaia/blob/main/libs/rust/Cargo.toml) names |
 | Node.js | 24 | the JavaScript library | [.github/workflows/ci.yml](https://github.com/stain-win/gaia/blob/main/.github/workflows/ci.yml) |
 | `golangci-lint` | 2.11.1 | linting Go | [.github/workflows/ci.yml](https://github.com/stain-win/gaia/blob/main/.github/workflows/ci.yml) |
 
