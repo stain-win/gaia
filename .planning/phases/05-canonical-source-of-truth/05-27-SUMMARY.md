@@ -85,7 +85,7 @@ coverage:
     human_judgment: true
     rationale: "Only Chrome is driven, and it asserts the computed style, not what is painted. The plan leaves Safari and Firefox to a person; if Safari paints no outline, the UI-SPEC fallback rule replaces the one rule"
 
-duration: 8min
+duration: 6min
 completed: 2026-12-29
 status: complete
 ---
@@ -96,9 +96,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 8 min
+- **Duration:** about 6 min from the first commit ledger entry, after the plan and references were read
 - **Started:** 2026-12-29T02:11:15Z
-- **Completed:** 2026-12-29T02:19:00Z
+- **Completed:** 2026-12-29T02:17:35Z
 - **Tasks:** 2 of 2
 - **Files modified:** 5
 
