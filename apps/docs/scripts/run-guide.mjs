@@ -25,7 +25,9 @@
 // soon as the project is complete and before the next block; nothing else
 // differs from the run without it (D-02). After the last block it reads the
 // image's build stage and fails unless the client is the expected one, in both
-// kinds of run (lib/client-swap.mjs).
+// kinds of run (lib/client-swap.mjs). With `--local-libs` it also fails unless
+// the Compose service named after the client's folder ran an image that was
+// built after the swap (D-25).
 //
 // data/client-waiver.yaml lets an intentional break merge (D-24, D-29). It is
 // read on every run of a chain with a `client` key. An entry inverts the verdict
@@ -60,7 +62,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
-import { isComplete, proofProblem, RECIPES } from './lib/client-swap.mjs'
+import { imageProblem, isComplete, proofProblem, RECIPES, serviceImages } from './lib/client-swap.mjs'
 import { judgeRun, prerequisiteSwitches, validateWaivers } from './lib/client-waiver.mjs'
 import { exampleFiles } from './lib/example-files.mjs'
 import {
@@ -448,7 +450,7 @@ export async function runGuide(specName, options = {}) {
 async function runChain(
   specName,
   chain,
-  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, localLibs, clients, log, switched }
+  { binary, linuxBinary, platform = process.platform, keep = false, noSubstitute = false, localLibs, clients, images = serviceImages, log, switched }
 ) {
 
   // Read and check every page before anything runs.
@@ -530,10 +532,14 @@ async function runChain(
       dir: expandHome(spec.client.dir, sandbox),
       recipe: clients[spec.client.lang],
       due: (localLibs && name === specName) || switched.includes(name),
-      swapped: false
+      swapped: false,
+      // What Compose had built and run for the service at the swap (D-25).
+      atSwap: null
     }))
   // What the recipes run their tools with: the runner's deadline and clean-up.
   const run = (command, args, { cwd, env: toolEnv }) => runProcess(command, args, { cwd, env: toolEnv, groups, deadline })
+  // The Compose service of a client project is named after its folder.
+  const readImages = (project) => images(env.COMPOSE_PROJECT_NAME, path.basename(project.dir), { run })
   const needs = (p) => `client project ${p.shown} never became complete (needs ${p.recipe.files.join(', ')})`
 
   // The systemd container of this run, or null (a `dir` spec, or the CI host fallback).
@@ -608,6 +614,17 @@ async function runChain(
       const { block } = plan[i]
       for (const project of projects) {
         if (!project.due || project.swapped || !(await isComplete(project.dir, project.recipe))) continue
+        // Read before the swap: the last block may have built and started the project.
+        if (localLibs && project.name === specName) {
+          try {
+            project.atSwap = await readImages(project)
+            const known = new Set([...project.atSwap.built, ...project.atSwap.ran.map(({ image }) => image)])
+            log(`run-guide: images of ${project.shown} before the swap: ${[...known].map((id) => id.slice(0, 19)).join(', ') || 'none'}`)
+          } catch (err) {
+            // The run goes on, so its blocks are still tested, and fails at the end.
+            log(`run-guide: cannot read the images of ${project.shown} before the swap: ${err.message}`)
+          }
+        }
         try {
           const what = await project.recipe.swap(project.dir, REPO_ROOT, { run })
           log(`run-guide: client swapped in ${project.shown}: ${what}`)
@@ -731,7 +748,14 @@ async function runChain(
       try {
         const proof = await tested.recipe.proof(tested.dir, `gaia-guide-proof-${specName}-${suffix}`, { run })
         log(`run-guide: client proof for ${specName} (${proof.source}): ${proof.evidence}`)
-        const problem = proofProblem(proof, { local: localLibs, pin: await tested.recipe.pin(REPO_ROOT) })
+        let problem = proofProblem(proof, { local: localLibs, pin: await tested.recipe.pin(REPO_ROOT) })
+        // The proof built the folder again; this is about the image the page ran.
+        if (!problem && localLibs) {
+          const service = path.basename(tested.dir)
+          const atEnd = await readImages(tested)
+          problem = imageProblem({ project: env.COMPOSE_PROJECT_NAME, service, atSwap: tested.atSwap, atEnd })
+          if (!problem) log(`run-guide: the service ${service} ran ${atEnd.ran[0].image.slice(0, 19)}, built after the swap`)
+        }
         if (problem) return { ok: false, reason: `client proof failed for ${tested.shown}: ${problem}` }
       } catch (err) {
         return { ok: false, reason: `client proof failed for ${tested.shown}: ${err.message}` }
