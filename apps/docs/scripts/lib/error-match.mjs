@@ -2,8 +2,6 @@
 // cannot answer this: a paste carries paths, names and wrapper text that are on
 // no single page. Pure, so Node tests cover it and the search box uses it.
 
-export const ERRORS_PAGE = '/troubleshooting/errors'
-
 // A template is compared by its literal text. Below this many characters it
 // would match too much, so it matches nothing.
 const MIN_LITERAL = 8
@@ -38,23 +36,4 @@ export function matchErrors(query, entries) {
     .sort((a, b) => b.length - a.length)
     .slice(0, MAX_MATCHES)
     .map(({ entry }) => entry)
-}
-
-const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => HTML[c])
-
-// The matching errors as one result group of the theme's search box. The theme
-// renders a title as a text node and an excerpt as HTML, so the excerpt is
-// escaped here and the title must not be. Every address has a `#` part and is
-// used once.
-export function matchGroup(hits) {
-  return {
-    url: `${ERRORS_PAGE}#matching-errors`,
-    meta: { title: hits.length === 1 ? 'Matching error' : 'Matching errors' },
-    sub_results: hits.map((entry) => ({
-      url: `${ERRORS_PAGE}#${entry.id}`,
-      title: entry.message,
-      excerpt: escapeHtml(`Printed by ${entry.surfaces.join(', ')}. ${entry.cause}`),
-    })),
-  }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { matchErrors, matchGroup } from '../scripts/lib/error-match.mjs'
+import { matchErrors } from '../scripts/lib/error-match.mjs'
 
 const locked = {
   id: 'daemon-locked',
@@ -61,31 +61,4 @@ test('at most three rows, the longest literal match first', () => {
     entry('d', 'not found in namespace <name>'),
   ]
   assert.deepEqual(ids('secret not found in namespace prod', entries), ['c', 'd', 'b'])
-})
-
-test('the option group escapes the excerpt and links the row', () => {
-  const hostile = {
-    id: 'x',
-    surfaces: ['cli', 'daemon'],
-    message: 'cannot read <file>',
-    cause: '<img src=x onerror="alert(1)"> & \'more\'',
-  }
-  const group = matchGroup([hostile])
-  assert.equal(group.meta?.title, 'Matching error')
-  const [option] = group.sub_results
-  assert.equal(option.url, '/troubleshooting/errors#x')
-  // The theme renders the title as a text node and the excerpt as HTML, so
-  // only the excerpt is escaped; an escaped title would show the entities.
-  assert.equal(option.title, 'cannot read <file>')
-  assert.equal(
-    option.excerpt,
-    'Printed by cli, daemon. &lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;more&#39;'
-  )
-})
-
-test('two matches are "Matching errors", and the group has an address of its own', () => {
-  const group = matchGroup([locked, { ...locked, id: 'other' }])
-  assert.equal(group.meta?.title, 'Matching errors')
-  assert.ok(group.url.includes('#'), group.url)
-  assert.ok(!group.sub_results.some((option) => option.url === group.url))
 })
