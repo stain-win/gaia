@@ -15,4 +15,6 @@ Every guide ends the same way: the daemon is unlocked from a passphrase file, so
 
 - [Ansible](/deployment/ansible): choose this for several hosts, or hosts you already manage with Ansible. One play installs, initializes and unlocks Gaia on every host in the inventory, and running it again is safe.
 
+There is no guide for Kubernetes. An application that runs there connects as any other client does, with `ca.crt`, its certificate and its key, mounted from a Kubernetes secret, and it has to reach the daemon under a name in the server certificate. See [Identity and mTLS](/concepts#identity-and-mtls).
+
 Whichever you choose, keep two things safe: a backup of the database and the certificates, and, apart from it, the passphrase. A database cannot be opened without its passphrase, and there is no recovery. Each guide says how to back up its deployment.
