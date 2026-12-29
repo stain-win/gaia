@@ -7,6 +7,8 @@ description: "The agent skill that wires a service into a running Gaia deploymen
 
 This skill lets a coding agent wire one service into a Gaia deployment without a person walking it through the steps. It does not deploy Gaia: start from a running, unlocked daemon, which the [Docker Compose](/deployment/docker-compose) and [systemd](/deployment/systemd) guides produce.
 
+Version 1.0.0.
+
 ## Install
 
 Run this from the root of the project the agent works in. It writes exactly `.claude/skills/consuming-gaia-secrets/SKILL.md`.
@@ -24,7 +26,13 @@ The file served at that address is the skill exactly as shipped, header included
 - Add the secret: importing a value from a file only the current user can read, and removing the file straight after.
 - Mount the bundle: one command that writes a Compose file giving the service its own bundle read-only, running it as the user that registered it and setting the four environment variables that locate the daemon and the certificates. The deployment's `compose.yaml` is not edited.
 - Connect: the links to the language skills for [Go](/skills/consuming-gaia-secrets-go), [Rust and Actix](/skills/consuming-gaia-secrets-rust-actix) and [Next.js](/skills/consuming-gaia-secrets-nextjs), short snippets for other frameworks, and the exact fix for each failure: a refused read, a locked daemon, and a certificate or key that is missing or cannot be read.
-- Check it: `gaia doctor` for the new client, what to do for each failing check, which printed command not to run, and what the doctor does not cover, such as the mode of the service's own key.
+- Check it: `gaia doctor` for the new client, what to do for each failing check and which printed command not to run. That run does not look at the service's own files, so `gaia doctor --bundle <folder>` checks its certificate folder, including the mode of its key. Releases up to 0.0.2 do not have the option, and the skill says how to check the mode there.
 - Common mistakes: the shortcuts that make a failure go away and break security, such as a passphrase on a command line, development mode, wider key permissions or switching off certificate verification.
 
 The commands in the skill run unattended: none of them asks for a person or a passphrase.
+
+## Changelog
+
+### 1.0.0
+
+First versioned release. An installed copy without a version line is older: run the install command again.

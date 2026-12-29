@@ -1,14 +1,16 @@
 // The agent skills the docs ship (D-18, D-21), in the one order every surface
 // follows: the base skill first, then the language skills. The raw URLs, the
 // llms.txt lines, the checks of the served site and the files the docs image may
-// read are all derived from this list.
+// read are all derived from this list. A skill's version is not in the list: the
+// header of its file is the one place where it is written.
 //
 // A new skill is one entry here, its .claude/skills/<name>/SKILL.md, its page
 // content/skills/<name>.md, its key in content/skills/_meta.js, and one line each
 // in Dockerfile.docs and its ignore file. A forgotten one fails the build or the
 // docs tests.
-import { access, readdir } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { parse as parseYaml } from 'yaml'
 
 /**
  * `name` is the skill's folder and the last segment of its page URL, `title` the
@@ -56,8 +58,27 @@ export const pageUrlOf = (skill) => `/skills/${skill.name}`
 /** The URL of the raw file the install command fetches. */
 export const rawUrlOf = (skill) => `${pageUrlOf(skill)}/skill.md`
 
-/** Its line in llms.txt. */
-export const llmsLineOf = (skill, host) => `- [${skill.name} skill](${host}${rawUrlOf(skill)}): ${skill.description}`
+/**
+ * The versions in the header of the skill file under `root`: `metadata.version`,
+ * and for a language skill `metadata.requires-base`, the lowest base-skill
+ * version it works with. The version must stand as `  version: "x.y.z"`, because
+ * the compare command of the skills index reads that line.
+ *
+ * @returns {Promise<{version: string, requiresBase?: string}>}
+ */
+export async function versionsOf(root, skill) {
+  const file = path.join(root, sourceOf(skill))
+  const header = /^---\n([\s\S]*?)\n---\n/.exec(await readFile(file, 'utf8'))?.[1] ?? ''
+  const { version, 'requires-base': requiresBase } = parseYaml(header)?.metadata ?? {}
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !header.split('\n').includes(`  version: "${version}"`)) {
+    throw new Error(`${file}: the header needs metadata.version as a quoted x.y.z string`)
+  }
+  return { version, requiresBase }
+}
+
+/** Its line in llms.txt, from a skill with its version. */
+export const llmsLineOf = (skill, host) =>
+  `- [${skill.name} skill](${host}${rawUrlOf(skill)}): ${skill.description} (version ${skill.version})`
 
 /**
  * The arguments of the one curl command that installs every skill from `host`
@@ -76,6 +97,39 @@ export function installAllCommandOf(skills, host) {
   const lines = [`curl ${args.slice(0, 3).join(' ')}`]
   for (let i = 3; i < args.length; i += 3) lines.push(`  ${args.slice(i, i + 3).join(' ')}`)
   return lines.join(' \\\n')
+}
+
+/** The version sentences of a skill's page and of its item on the skills index. */
+export const versionSentencesOf = (skill) =>
+  `Version ${skill.version}.` +
+  (skill.requiresBase ? ` Needs ${SKILLS[0].name} ${skill.requiresBase} or later.` : '')
+
+/**
+ * The one command on the skills index that compares each installed skill with
+ * the copy published at `host`. It runs in sh, bash and zsh, so it uses no
+ * comment, no `!` and no variable that zsh reserves. It only reads: of a
+ * published copy it keeps the version line of the header, only when that is
+ * x.y.z, and it runs nothing of it. It runs in a subshell, so that its exit does
+ * not close the shell it was pasted into.
+ */
+export function compareCommandOf(skills, host) {
+  const each = { name: '$name' }
+  return [
+    '(failed=0',
+    'version() {',
+    String.raw`  awk '{ sub(/\r$/, "") }`,
+    '    NR == 1 && $0 != "---" || NR > 1 && $0 == "---" { exit }',
+    String.raw`    /^  version: "[0-9]+\.[0-9]+\.[0-9]+"$/ { gsub(/[^0-9.]/, ""); print; exit }'`,
+    '}',
+    `for name in ${skills.map((skill) => skill.name).join(' ')}; do`,
+    `  file=${sourceOf(each)} installed=missing published=`,
+    '  if [ -f "$file" ]; then installed=$(version < "$file"); fi',
+    `  if copy=$(curl -fsSL ${host}${rawUrlOf(each)}); then published=$(printf '%s\\n' "$copy" | version); fi`,
+    '  [ "$published" ] || failed=1',
+    '  echo "$name installed=${installed:-none} published=${published:-unknown}"',
+    'done',
+    'exit "$failed")'
+  ].join('\n')
 }
 
 /** The lines that put exactly these skills into the docs image (Dockerfile.docs and its ignore file). */

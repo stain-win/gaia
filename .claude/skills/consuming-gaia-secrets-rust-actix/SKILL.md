@@ -1,6 +1,9 @@
 ---
 name: consuming-gaia-secrets-rust-actix
 description: Use when a Rust or Actix service needs to read a secret from Gaia over mTLS, when wiring the gaia-client crate into a service, or when a Rust service fails to connect to Gaia or to read its secret, for example with "the Gaia daemon is locked", "cannot reach the Gaia daemon", "transport error" or a certificate or key error.
+metadata:
+  version: "1.0.0"
+  requires-base: "1.0.0"
 ---
 
 # Consuming Gaia Secrets from Rust and Actix
