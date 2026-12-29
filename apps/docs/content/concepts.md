@@ -29,18 +29,21 @@ The `common` namespace is the one exception. It is reserved and shared: it holds
 
 ### Policy paths
 
-A policy is a list of rules stored for one client. Each rule names a path and the capabilities it grants. A path has the form `client/namespace/id`, and `*` matches any value in its position. The capabilities are `read`, `list`, `write` and `delete`.
+A policy is a list of rules stored for one client. Each rule names a path and the capabilities it grants. A path has the form `client/namespace/id`. A `*` at the end of a path, after a `/`, covers everything below that point, so `my-app/*` is every secret of `my-app`. In a path that ends in `*`, that last `*` is the only wildcard, so `*/production/*` matches nothing. [How a path matches](/operations/secrets#how-a-path-matches) lists the other forms. The capabilities are `read`, `list`, `write` and `delete`; applications can only read, so `write` and `delete` grant nothing today.
 
-Registering a client creates the default policy for it: `read` and `list` on `common/*` and on its own `my-app/*`. That policy does not let the client write, or read another client's namespace. See [`gaia policy`](/reference/cli/policy) to change that.
+Registering a client creates the default policy for it: `read` and `list` on `common/*` and on its own `my-app/*`. Changing the policy does not open another client's secrets: a rule for another client's path grants nothing. The one exception is a namespace named like the client that owns it, the third step of the order under [When a fetch fails](#when-a-fetch-fails). See [Secrets](/operations/secrets#other-clients-secrets) for the details and [`gaia policy`](/reference/cli/policy) to change a policy.
 
 ## Locked and unlocked
 
-The daemon encrypts every secret at rest. The key that decrypts them exists only in the memory of a running, unlocked daemon.
+The daemon encrypts every secret at rest with AES-256-GCM. It derives the key from the master passphrase with scrypt, and the key exists only in the memory of a running, unlocked daemon.
 
 - The daemon starts locked. While it is locked, every secret call from every client returns `FAILED_PRECONDITION`.
 - It unlocks when `gaia start` is given a passphrase file with `--passphrase-file` or `GAIA_PASSPHRASE_FILE`, which unlocks it before it begins listening. Every guide on this site starts the daemon this way. An operator can instead run `gaia unlock` against a running, locked daemon.
 - A restart locks it again. After a restart the daemon is unlocked only if the passphrase file is read again, so a supervised deployment keeps the passphrase file mounted where the daemon starts.
 - The passphrase file must be readable by its owner only (mode `0600`). A wrong passphrase, a file that other users can read, or a missing file makes `gaia start` exit with code 3. That code is separate from a general startup failure so that a supervisor such as systemd or Docker can tell that the daemon will not unlock. The deployment guides, starting at [Deployment](/deployment), bound the restarts so that a daemon that cannot unlock does not loop forever.
+- [`gaia init`](/reference/cli/init) and [`gaia unlock`](/reference/cli/unlock) read the same two file settings, or ask for the passphrase at a prompt that does not show what you type. A file or a prompt keeps the passphrase out of the shell history and the process list. Outside unsafe mode, which is not for production, `gaia init`, `gaia unlock` and `gaia rotate-password` refuse a passphrase given inline in `GAIA_PASSPHRASE`.
+- A new passphrase, set by `gaia init` or by [`gaia rotate-password`](/reference/cli/rotate-password), has to reach at least 60 bits of estimated entropy, or Gaia refuses it.
+- `gaia lock` closes the database and overwrites the key the daemon holds with zeros. Stopping the daemon does the same.
 
 You can check the state at any time with [`gaia status`](/reference/cli/status). A locked daemon is reachable and healthy: connection checks succeed and only the secret calls fail.
 
@@ -50,6 +53,7 @@ Every connection to the daemon uses mutual TLS. The daemon proves who it is to t
 
 - **The certificate authority.** The daemon has a built-in certificate authority. [`gaia certs generate`](/reference/cli/certs-generate) creates the authority, the server certificate and an admin client certificate. [`gaia clients register`](/reference/cli/clients-register) issues a certificate for one application.
 - **The server certificate.** It is valid for the names `localhost` and `127.0.0.1`, plus one more name or address: the value of `--server-name`. A client checks the name it dials against that list. If your application reaches the daemon as `daemon` (a Compose service name, for example) or as `secrets.example.com`, generate the server certificate with `--server-name daemon` or `--server-name secrets.example.com`. A mismatch fails the TLS handshake before any status code exists, and most TLS libraries report the names the certificate is valid for. Fix the name; do not turn verification off. Certificate verification must stay on in every client, because it is what stops another host from impersonating the daemon and collecting your application's requests.
+- **Keys and lifetimes.** The certificate authority uses an RSA-4096 key, the server certificate an RSA-2048 key, and every client certificate, the admin ones included, an ECDSA P-256 key. By default the server and client certificates are valid for 365 days and the certificate authority for 3650 days. The [configuration reference](/reference/config) has the settings for the two lifetimes, `tls.cert_expiry_days` and `tls.ca_expiry_days`, and says where Gaia looks for its configuration file.
 - **A client's identity.** The daemon identifies a client by the common name of the certificate it presents, which is the name given to `gaia clients register`. Policy, namespaces and the audit log all key on that name.
 - **Admin certificates.** A certificate with the `gaia-admin` organizational unit is an admin identity. It can manage clients, secrets and policies through the admin API. Application clients never receive it, and the application-facing API cannot create, change or delete anything.
 - **The bundle.** `gaia clients register -o DIR` writes three files into a directory with mode `0700`: `ca.crt` (mode `0644`), `NAME.crt` (mode `0644`) and `NAME.key` (mode `0600`). The private key is the only file that must stay private. Whoever holds `NAME.key` is that client.

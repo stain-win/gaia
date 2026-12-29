@@ -1,13 +1,17 @@
 // The concepts page (DOCS-03) must hold the same status-code contract as the proto:
 // the codes its "When a fetch fails" section lists equal the codes the GetSecret
 // comment in proto/gaia-client.proto lists, so a contract change that forgets the
-// page fails here (D-24).
+// page fails here (D-24). The key types, certificate lifetimes and the passphrase
+// rule it states are compared with the Go sources the same way (DOCS-07).
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const PAGE = new URL('../content/concepts.md', import.meta.url)
 const PROTO = new URL('../../../proto/gaia-client.proto', import.meta.url)
+const CERT_GENERATION = new URL('../../gaia/certs/generate.go', import.meta.url)
+const CONFIG_DEFAULTS = new URL('../../gaia/config/config.go', import.meta.url)
+const PASSPHRASE_RULE = new URL('../../gaia/encrypt/utils.go', import.meta.url)
 
 const CODES = [
   'OK',
@@ -125,6 +129,54 @@ test('dev and unsafe mode appear only in a sentence that says "not for productio
       assert.match(sentence, /not for production/i, `"${needle}" outside a "not for production" sentence: ${sentence}`)
     }
   }
+})
+
+// The source of the Go function with the given name, up to its closing brace.
+export function goFunc(src, name) {
+  const start = src.indexOf(`\nfunc ${name}(`)
+  if (start === -1) return null
+  return src.slice(start, src.indexOf('\n}', start))
+}
+
+// The first captured group. A constant that is no longer where it was fails the
+// test by name instead of comparing the page with nothing.
+const constant = (text, re, what) => {
+  const match = text?.match(re)
+  assert.ok(match, `${what} not found in the Go sources`)
+  return match[1]
+}
+
+test('the key types on the page are the ones certs/generate.go creates', () => {
+  const src = readFileSync(CERT_GENERATION, 'utf8')
+  const rsaBits = (fn) => constant(goFunc(src, fn), /rsa\.GenerateKey\(rand\.Reader, (\d+)\)/, `${fn} RSA size`)
+  const curve = (fn) => constant(goFunc(src, fn), /ecdsa\.GenerateKey\(elliptic\.P(\d+)\(\)/, `${fn} curve`)
+  const ca = rsaBits('generateCA')
+  const server = rsaBits('generateCert')
+  const client = curve('generateClientCert')
+  assert.equal(curve('generateClientCertData'), client, 'both client certificate generators use one curve')
+
+  const identity = section(page(), 'Identity and mTLS') ?? ''
+  assert.match(identity, new RegExp(`certificate authority uses an RSA-${ca} key`))
+  assert.match(identity, new RegExp(`server certificate an RSA-${server} key`))
+  assert.match(identity, new RegExp(`client certificate[^.]* an ECDSA P-${client} key`))
+})
+
+test('the certificate lifetimes on the page are the defaults of config/config.go', () => {
+  const src = readFileSync(CONFIG_DEFAULTS, 'utf8')
+  const days = constant(src, /\bCertExpiryDays:\s+(\d+),/, 'default CertExpiryDays')
+  const caDays = constant(src, /\bCAExpiryDays:\s+(\d+),/, 'default CAExpiryDays')
+
+  const identity = section(page(), 'Identity and mTLS') ?? ''
+  assert.match(identity, new RegExp(`server and client certificates are valid for ${days} days`))
+  assert.match(identity, new RegExp(`certificate authority for ${caDays} days`))
+})
+
+test('the passphrase rule on the page is the one encrypt/utils.go enforces', () => {
+  const src = readFileSync(PASSPHRASE_RULE, 'utf8')
+  const bits = constant(src, /minEntropy := (\d+)(?:\.0)?\b/, 'minEntropy')
+
+  const locked = section(page(), 'Locked and unlocked') ?? ''
+  assert.match(locked, new RegExp(`at least ${bits} bits of estimated entropy`))
 })
 
 test('internal links are root-relative and carry no .md suffix', () => {

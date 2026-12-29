@@ -97,7 +97,7 @@ EOF
 
 ## 6. Initialize Gaia
 
-`gaia init` creates the encrypted database and the certificate authority, the server certificate and the admin client certificate. `--auto-certs` generates them without prompting, which a script needs because it has no terminal.
+`gaia init` creates the encrypted database and the certificate authority, the server certificate and the admin client certificate. `--auto-certs` generates them without prompting, which a script needs because it has no terminal. `gaia init` does not overwrite an existing database, and with `--auto-certs` it never replaces a certificate authority that is already there.
 
 ```sh
 cd ~/gaia-quickstart
