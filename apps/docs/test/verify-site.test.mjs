@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createServer as createTlsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -95,3 +96,66 @@ for (const [what, hostile] of [
     assert.match(lines[0], /^FAIL the skills index has one install command for every skill: /)
   })
 }
+
+/**
+ * An https server on 127.0.0.1 with a certificate that only signs itself, the
+ * path of that certificate, and the path of every request that got through.
+ */
+async function selfSigned(t) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'gaia-tls-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name))
+  await promisify(execFile)('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-keyout', key, '-out', cert, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'])
+  const requests = []
+  const server = createTlsServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
+    requests.push(req.url)
+    res.writeHead(404, { 'content-type': MARKDOWN })
+    res.end('no such page\n')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  return { base: `https://127.0.0.1:${server.address().port}`, cert, requests }
+}
+
+/** Run one of the check scripts and return its exit status and output. */
+function runScript(name, base, env) {
+  const args = [path.join(APP_DIR, 'scripts', name), base]
+  return promisify(execFile)(process.execPath, args, { env: { ...process.env, ...env }, timeout: 60_000 }).then(
+    ({ stdout, stderr }) => ({ status: 0, stdout, stderr }),
+    ({ code, stdout, stderr }) => ({ status: code, stdout, stderr })
+  )
+}
+
+// A path that only the check's raw client sends: the redirect checks have their
+// own client, because fetch() rewrites such paths before they reach the wire.
+const RAW_REQUEST = '/reference/cli/certs-create-ca/'
+
+test('verify-site refuses a certificate nobody vouches for, whatever the environment says', async (t) => {
+  const { base, requests } = await selfSigned(t)
+  const { status, stdout } = await runScript('verify-site.mjs', base, { NODE_TLS_REJECT_UNAUTHORIZED: '0' })
+  assert.equal(status, 1, stdout)
+  assert.match(stdout, /^FAIL llms\.txt served as non-empty text\/plain: request failed/m)
+  assert.deepEqual(requests, [], 'a request went over an unchecked connection')
+})
+
+test('verify-site checks an https origin whose certificate is trusted', async (t) => {
+  const { base, cert, requests } = await selfSigned(t)
+  const { stdout } = await runScript('verify-site.mjs', base, { NODE_EXTRA_CA_CERTS: cert })
+  assert.match(stdout, /^verify-site: \d+ checks, \d+ failed$/m, stdout)
+  assert.ok(requests.includes('/llms.txt'), 'the fetched requests did not arrive')
+  assert.ok(requests.includes(RAW_REQUEST), 'the raw requests did not arrive over https')
+})
+
+test('verify-search takes an https origin, and says clearly that there is no browser', async () => {
+  const { status, stderr } = await runScript('verify-search.mjs', 'https://docs.example.test', { CHROME_PATH: '/no/such/chrome' })
+  assert.equal(status, 1, stderr)
+  assert.match(stderr, /^no Chrome at "\/no\/such\/chrome": set CHROME_PATH/)
+})
+
+test('neither check script has a way to turn certificate checks off', async () => {
+  for (const name of ['verify-site.mjs', 'verify-search.mjs']) {
+    const source = await readFile(path.join(APP_DIR, 'scripts', name), 'utf8')
+    assert.doesNotMatch(source, /rejectUnauthorized|ignore-certificate-errors|ignoreHTTPSErrors|allow-insecure|setIgnoreCertificateErrors/, name)
+  }
+})

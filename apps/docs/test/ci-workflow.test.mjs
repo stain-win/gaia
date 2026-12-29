@@ -314,6 +314,72 @@ test('each example test rule finds the workflow that breaks it', async (t) => {
   }
 })
 
+// D-16: the search box of the built container is tried in a browser on every
+// push and pull request, by the step after the site itself is checked.
+const SERVED_CHECK = 'node apps/docs/scripts/verify-site.mjs http://127.0.0.1:8080'
+const SEARCH_CHECK = 'node apps/docs/scripts/verify-search.mjs http://127.0.0.1:8080'
+
+/** What in a parsed workflow could let the browser check be skipped or ignored. */
+function searchCheckProblems(workflow) {
+  const job = workflow.jobs?.['docs-site']
+  if (!job) return ['jobs.docs-site: missing']
+  const problems = triggerProblems(workflow)
+  for (const key of ['if', 'continue-on-error', 'needs']) {
+    if (job[key] !== undefined) problems.push(`jobs.docs-site: has ${key}`)
+  }
+  const steps = job.steps ?? []
+  for (const step of steps) {
+    if (step['continue-on-error'] !== undefined) problems.push(`jobs.docs-site step ${step.name ?? step.uses}: has continue-on-error`)
+  }
+  // The whole script of the step, so that `|| true` or another address is refused.
+  const at = steps.findIndex((s) => s.run?.trim() === SEARCH_CHECK)
+  if (at === -1) return [...problems, `jobs.docs-site: does not run ${SEARCH_CHECK}`]
+  if (steps[at].if !== undefined) problems.push('jobs.docs-site: the search check has a condition')
+  if (steps[at - 1]?.run?.trim() !== SERVED_CHECK) problems.push('jobs.docs-site: the search check does not follow the served site check')
+  if (steps[at - 1]?.if !== undefined) problems.push('jobs.docs-site: the served site check has a condition')
+  if (!steps[at].env?.CHROME_PATH?.startsWith('/')) problems.push('jobs.docs-site: the search check does not name its browser')
+  return problems
+}
+
+test('CI tries the search box of the built container and nothing can skip it', async () => {
+  assert.deepEqual(searchCheckProblems(await readWorkflow()), [])
+})
+
+const searchStep = (w) => w.jobs['docs-site'].steps.find((s) => s.run?.includes('verify-search.mjs'))
+const moveSearchStepToEnd = (w) => {
+  const steps = w.jobs['docs-site'].steps
+  steps.push(...steps.splice(steps.indexOf(searchStep(w)), 1))
+}
+
+const SEARCH_MUTATIONS = {
+  'no job': [(w) => delete w.jobs['docs-site'], /docs-site: missing/],
+  'no step': [(w) => w.jobs['docs-site'].steps.splice(w.jobs['docs-site'].steps.indexOf(searchStep(w)), 1), /does not run node apps\/docs\/scripts\/verify-search/],
+  'a condition on the step': [(w) => (searchStep(w).if = "github.event_name == 'push'"), /search check has a condition/],
+  'the step run after a failure only': [(w) => (searchStep(w).if = 'always()'), /search check has a condition/],
+  'the result ignored': [(w) => (searchStep(w)['continue-on-error'] = true), /has continue-on-error/],
+  'the failure swallowed by the shell': [(w) => (searchStep(w).run += ' || true'), /does not run node/],
+  'another site': [(w) => (searchStep(w).run = SEARCH_CHECK.replace('127.0.0.1:8080', 'docs.example.test')), /does not run node/],
+  'the step after the container is gone': [moveSearchStepToEnd, /does not follow the served site check/],
+  'no browser named': [(w) => delete searchStep(w).env, /does not name its browser/],
+  'a condition on the job': [(w) => (w.jobs['docs-site'].if = "github.event_name == 'push'"), /docs-site: has if/],
+  'continue-on-error on the job': [(w) => (w.jobs['docs-site']['continue-on-error'] = true), /docs-site: has continue-on-error/],
+  'a needs': [(w) => (w.jobs['docs-site'].needs = 'test'), /docs-site: has needs/],
+  'a paths filter on push': [(w) => (w.on.push.paths = ['apps/docs/**']), /on\.push: has paths$/],
+  'no pull_request trigger': [(w) => delete w.on.pull_request, /no pull_request trigger/]
+}
+
+test('each search check rule finds the workflow that breaks it', async (t) => {
+  for (const [name, [mutate, expected]] of Object.entries(SEARCH_MUTATIONS)) {
+    await t.test(name, async () => {
+      const workflow = await readWorkflow()
+      assert.ok(searchStep(workflow) !== undefined, 'the workflow has no search check to break')
+      mutate(workflow)
+      const problems = searchCheckProblems(workflow)
+      assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`)
+    })
+  }
+})
+
 function matrix(...extra) {
   const run = spawnSync(process.execPath, [RUN_GUIDE, '--matrix', '--json', ...extra], { encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
