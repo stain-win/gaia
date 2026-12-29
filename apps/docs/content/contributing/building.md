@@ -19,7 +19,7 @@ Install what the part you change needs. Each version is set in the linked file.
 | `protoc` | 29.3 | building the binary and regenerating code | [scripts/check-proto-drift.sh](https://github.com/stain-win/gaia/blob/main/scripts/check-proto-drift.sh) |
 | `protoc-gen-go` | 1.36.7 | the same | the same script |
 | `protoc-gen-go-grpc` | 1.5.1 | the same | the same script |
-| Rust | 1.88 or later | the Rust library, which uses tonic 0.14 | [libs/rust/Cargo.lock](https://github.com/stain-win/gaia/blob/main/libs/rust/Cargo.lock) |
+| Rust | 1.88 or later | the Rust library, which uses tonic 0.14 | [libs/rust/Cargo.toml](https://github.com/stain-win/gaia/blob/main/libs/rust/Cargo.toml) |
 | Node.js | 24 | the JavaScript library | [.github/workflows/ci.yml](https://github.com/stain-win/gaia/blob/main/.github/workflows/ci.yml) |
 | `golangci-lint` | 2.11.1 | linting Go | [.github/workflows/ci.yml](https://github.com/stain-win/gaia/blob/main/.github/workflows/ci.yml) |
 
@@ -114,7 +114,7 @@ The protocol is defined twice: `proto/gaia.proto` for the daemon, with the admin
 | `libs/go/proto` | `proto/gaia-client.proto`, by `protoc` |
 | `libs/js/proto` | a copy of `proto/gaia-client.proto`, which the library loads when it runs |
 | `libs/rust/proto/gaia-client.proto` | a copy of `proto/gaia-client.proto` |
-| `libs/rust/src/proto.rs` | that file, by the crate's build script |
+| `libs/rust/src/proto.rs` | `proto/gaia-client.proto`, by the crate's build script |
 
 Never edit them by hand. The next regeneration overwrites an edit, CI fails when a file differs from what the generators produce, and the guide runs build from these files without running `protoc`.
 
@@ -179,11 +179,11 @@ The application is in `apps/gaia`, the client libraries are in `libs` and the pr
 
 ## Record the demo
 
-The animation at the top of the README is recorded with [VHS](https://github.com/charmbracelet/vhs) from `demo/gaia-demo.tape`. Edit the tape to change what it shows, then record it again:
+The demo animation, `demo/gaia-demo.gif`, is recorded with [VHS](https://github.com/charmbracelet/vhs) from `demo/gaia-demo.tape`. Edit the tape to change what it shows, then record it again:
 
 ```bash
 make build
 vhs demo/gaia-demo.tape
 ```
 
-The recording starts an unsafe development daemon, works in `/tmp/gaia-demo`, which it deletes first, and writes `demo/gaia-demo.gif`.
+The recording starts an unsafe development daemon and works in `/tmp/gaia-demo`, which it deletes first.
