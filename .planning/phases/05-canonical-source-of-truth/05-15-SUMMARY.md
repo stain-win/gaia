@@ -14,12 +14,12 @@ provides:
 affects: [05-09, 05-14, 05-18, 05-23, 05-24, 05-26]
 
 actuals:
-  tokens: 93962
+  tokens: 94085
   basis: touched
   tasks: 2
-  commits: 4
+  commits: 6
 plan_head_before: b1576bd20e5732b70325524fa7cfcd1f4c7d57b8
-plan_head_after: 841f72fbe208adad4a1ad4618a5e83f1035d34b5
+plan_head_after: 9d15abf8f092fb2960fca10eccd78b25ae7ef6eb
 
 tech-stack:
   added: []
@@ -39,7 +39,7 @@ key-files:
 
 key-decisions:
   - "New command lists on guide pages use bash fences, so the guide runner does not execute them; the executed sh blocks are unchanged"
-  - "The README backup script is not carried: each deployment page stops the daemon and writes an owner-only archive"
+  - "The README backup script is not carried: the Compose and systemd pages stop the daemon and write an owner-only archive, and the Ansible page describes the job of the role"
   - "The README dev image is not carried: the image does not start at this commit"
 
 patterns-established:
@@ -75,11 +75,13 @@ coverage:
     description: "Local dev mode is on /quickstart and marked as unfit for production and real secrets"
     requirement: DOCS-08
     verification:
-      - kind: manual_procedural
-        ref: "gaia dev --seed run on a scratch directory with a binary built from this commit"
+      - kind: unit
+        ref: "apps/docs/test/ansible-rerun.test.mjs#the quickstart names dev mode only where it says it is unfit for real secrets"
         status: pass
-    human_judgment: true
-    rationale: "No test checks the marking sentence on the quickstart."
+      - kind: manual_procedural
+        ref: "gaia dev --seed, certs create-client, doctor and a safe start on scratch directories, built from this commit and from the v0.0.2 source"
+        status: pass
+    human_judgment: false
   - id: D4
     description: "/concepts states what is stored in clear and what Gaia does and does not protect against"
     requirement: DOCS-08
@@ -121,18 +123,23 @@ status: complete
 2. Task 1, pages: `d98f9f1` (feat)
 3. Task 2, concepts and quickstart: `23989a8` (docs)
 4. Task 2, Kubernetes answer from the FAQ: `841f72f` (docs)
+5. The summary: `373109e` (docs), updated after it
+6. Task 1, test of the dev mode warning: `9d15abf` (test)
 
 ## Checked by running
 
 - Scratch dev daemon (binary built from this commit): seed format, `certs create-client` for a seeded client, safe start refused on a dev database, lockout after five wrong passphrases, `status` output and exit code 0 both locked and unlocked.
 - Scratch copy of `deploy/docker`: `admin status`, `admin doctor`, stop, archive of `state/`, start; the archive held `gaia.db` and `ca.key` and the daemon was healthy again.
 - `ansible-playbook --list-tasks --tags install,service` on `site.yml` selects the install and service tasks. The upgrade was not run against a host.
+- A build of the `v0.0.2` source, the release the pages install: the seed with a `client` field, `certs create-client`, the refused safe start, `status`, and `doctor` failing `policy.access` for `gaia_client` with exit 1.
 - `alpine` container with `setfacl`: the recursive ACL turns an existing 0600 file into 0640.
+- Run notes: the runs on the scratch stack built the image tag `gaia-hero:local`, which `compose.yaml` fixes by name, and removed it afterwards, so an earlier build of that tag by anyone else was replaced. A hook denied one command that would have edited a scratch `.env`; the run passed the variables in the environment instead. One `up` failed after `state/` had been deleted and recreated under Docker Desktop, which was an effect of that scratch run and not of the product.
+- Two docs tests are skipped, as before.
 - Not run: the guide specs (the executed `sh` blocks of the four guide pages are byte-identical to the base), the systemd backup and unlock-by-hand commands, the Ansible backup job.
 
 ## TDD Gate Compliance
 
-`test(05-15)` `ea7ec22` precedes `feat(05-15)` `d98f9f1`. `check tdd-red-evidence` returned `RED_EVIDENCE_OK` for the troubleshooting test: the page had no Troubleshooting section. Two other new tests failed for the same kind of reason; the passphrase test passed from the start, because it guards a prohibition the pages already met. Task 2 has no TDD flag.
+`test(05-15)` `ea7ec22` precedes `feat(05-15)` `d98f9f1`. `check tdd-red-evidence` returned `RED_EVIDENCE_OK` for the troubleshooting test: the page had no Troubleshooting section. Two other new tests failed for the same kind of reason; the passphrase test passed from the start, because it guards a prohibition the pages already met. Task 2 has no TDD flag. `9d15abf` was added at the end: it passed from the start and failed when the warning was removed from the page.
 
 ## Deviations from Plan
 
@@ -151,7 +158,7 @@ status: complete
 
 ## Issues Encountered (open, none fixed here)
 
-1. **`gaiatest.Server.CertDir` is empty.** `gaiatest` starts `gaia start --unsafe --ephemeral`, which writes the certificates to `$TMPDIR/gaia-ephemeral-*/certs`, while `CertDir` points at `<tmp>/gaia-dev/certs`. Reproduced with the same command line: the directory held no files. Concerns 05-14, which documents this package.
+1. **`gaiatest.Server.CertDir` is empty.** `gaiatest` starts `gaia start --unsafe --ephemeral`, which writes the certificates to `$TMPDIR/gaia-ephemeral-*/certs`, while `CertDir` points at `<tmp>/gaia-dev/certs`. `server.go` sets the field once and copies nothing there. Reproduced with the same command line: the directory held no files. Concerns 05-14, which documents this package.
 2. **The dev image does not start.** `deploy/docker/Dockerfile.dev` built and run: the entrypoint's `gaia init --db-file ...` wrote the database to `/gaia-dev`, `gaia start` then looked in `/tmp/gaia-dev` and exited 1 with "initial setup not complete".
 3. **The repository Compose stack ends with a failing app.** `seed/secrets.json` is not in the repository and neither the README nor the header of `compose.yaml` mentions it. Without it the app reports `secret not found`. The new paragraph on the Compose page says to create it.
 4. **The Ansible README's variable setup loses variables.** A `group_vars/all/` directory makes Ansible ignore `group_vars/all.yml`.
@@ -160,6 +167,8 @@ status: complete
 7. **Open from the 2026 review, for the user:** `ListSecretsStream` removes null bytes from values (`apps/gaia/daemon/daemon_secrets.go:396`), so an export changes such a value without saying so. `findClientByName` still matches the error text `client found`.
 8. **Ansible role:** the firewall opens the port to every address while `gaia_firewall_allowed_ips` is empty; the backup job copies the database while the daemon writes it, into a directory with mode 0750 (the review asked for 0700).
 9. **No page can reach an ephemeral daemon:** `gaia start --unsafe --ephemeral` prints no path for its certificates.
+
+DOCS-08 is in `requirements-completed` because the plan lists it, but `requirements.ready-ids` returns it as blocked: later plans share it. REQUIREMENTS.md was not changed.
 
 ## Known Stubs
 
@@ -410,4 +419,4 @@ Outcomes: "already on" means the page held it before this plan, "moved now" mean
 
 ## Self-Check: PASSED
 
-The seven modified files are in the four commits, which are ancestors of HEAD. `uat.classify-coverage` read the coverage block. Last run: docs build exit 0, docs tests 714 with 712 passed, 0 failed, 2 skipped; `git diff` of README.md, documentation/ and deploy/ against the base is empty.
+The seven modified files are in the task commits, which are ancestors of HEAD. `uat.classify-coverage` read the coverage block. Last run: docs build exit 0, docs tests 715 with 713 passed, 0 failed, 2 skipped; `git diff` of README.md, documentation/ and deploy/ against the base is empty.
