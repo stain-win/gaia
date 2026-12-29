@@ -504,6 +504,20 @@ async function states(cdp, page, base) {
     })
   })
 
+  await check('a match picked before the index answers leaves the box empty', async () => {
+    await withHeld(cdp, page, INDEX, async (release) => {
+      await fresh(page, `${base}/`)
+      await paste(cdp, page, BOTH)
+      await listed(page, 'the matching error', (all) => all.length > 0)
+      await pressEnter(cdp, page)
+      await until(`the address ${PASTED_TARGET}`, async () =>
+        (await page.evaluate('location.pathname + location.hash')) === PASTED_TARGET)
+      await release()
+      await sleep(1_500)
+      expect('after the index answered', await panel(page), { value: '', shown: false, text: '', active: -1 })
+    })
+  })
+
   await check('troubleshooting pages are listed before other pages', async () => {
     await fresh(page, `${base}/`)
     await paste(cdp, page, 'daemon')
@@ -886,7 +900,7 @@ async function run(cdp, base) {
 
 async function main() {
   const arg = process.argv[2]
-  if (process.argv.length !== 3 || !arg || !/^http:\/\/[^/\s]+$/.test(arg.replace(/\/+$/, ''))) {
+  if (process.argv.length !== 3 || !arg || !/^https?:\/\/[^/\s]+$/.test(arg.replace(/\/+$/, ''))) {
     console.error('usage: node scripts/verify-search.mjs <http-or-https-origin>   (for example http://127.0.0.1:8080)')
     process.exit(2)
   }

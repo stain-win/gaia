@@ -310,6 +310,13 @@ jobs:
       - name: Verify the served site
         run: node apps/docs/scripts/verify-site.mjs http://127.0.0.1:8080
 
+      # Search only fails in a browser (D-16). The runner image ships Chrome; a
+      # missing one fails this step, which has no condition on purpose.
+      - name: Check search in a browser
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node apps/docs/scripts/verify-search.mjs http://127.0.0.1:8080
+
       - name: Docs container logs and shutdown
         if: always()
         run: |
