@@ -1,12 +1,15 @@
 // HTTP acceptance check against the running docs container (D-13).
 //
-// Usage: node scripts/verify-site.mjs <baseURL>
+// Usage: node scripts/verify-site.mjs <http-or-https-origin>
+// An https origin is checked with its certificate: an untrusted one fails every
+// request, and nothing turns that off.
 // Prints one `PASS <check>` or `FAIL <check>: <reason>` line per check and a
 // final `verify-site: <n> checks, <m> failed`. Exit 0 all passed, 1 any
 // failed, 2 bad usage.
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
-import { request } from 'node:http'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +19,10 @@ import { installAllArgsOf, installAllCommandOf, pageUrlOf, rawUrlOf, SKILLS, sou
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
+
+// Node reads this on every connection, so an environment that carries it would
+// let any certificate pass.
+delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI_PAGE = '/reference/cli/clients-register'
@@ -44,7 +51,8 @@ async function get(base, urlPath, accept) {
 // normalise `//host/`, `/\\host/` and dot segments before they reach the wire,
 // which hides the very inputs a redirect check has to try.
 function rawGet(base, rawPath) {
-  const { hostname, port } = new URL(base)
+  const { protocol, hostname, port } = new URL(base)
+  const request = protocol === 'https:' ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
     const req = request({ host: hostname, port, path: rawPath, method: 'GET', agent: false }, (res) => {
       res.resume()

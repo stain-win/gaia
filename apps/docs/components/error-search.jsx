@@ -4,52 +4,162 @@
 // the full-text results (D-15). The theme loads Pagefind itself only while
 // `window.pagefind` is unset, so this puts its own object there. That relies on
 // undocumented behaviour of nextra 4.6.1; scripts/verify-search.mjs is what
-// notices a change.
+// notices a change. What gets listed is built in scripts/lib/search-results.mjs;
+// this file only connects it to the index and to the theme.
 import { usePathname } from 'next/navigation'
 import { Search } from 'nextra/components'
 import { useEffect } from 'react'
 import errors from '../generated/errors.json'
-import { ERRORS_PAGE, matchErrors, matchGroup } from '../scripts/lib/error-match.mjs'
+import { matchErrors } from '../scripts/lib/error-match.mjs'
+import { resultLists } from '../scripts/lib/search-results.mjs'
 
-// One index and one query counter for both boxes the theme mounts.
+const LABEL = 'Search documentation'
+
+// Pagefind does not report a file of its index that fails to load: the search
+// just finds less, or nothing. So its requests are watched. That only works on
+// the page's own thread, which is why its worker is turned off.
+let failedRequests = 0
+let watching = false
+
+function watchIndexRequests() {
+  if (watching) return
+  watching = true
+  const fetchAsBefore = window.fetch
+  window.fetch = async (input, init) => {
+    const request = fetchAsBefore.call(window, input, init)
+    if (!String(input?.url ?? input).includes('/_pagefind/')) return request
+    try {
+      const response = await request
+      if (!response.ok) failedRequests++
+      return response
+    } catch (error) {
+      failedRequests++
+      throw error
+    }
+  }
+}
+
+// One index, one query counter and one second delivery for both boxes the theme
+// mounts.
+const PAGEFIND = { baseUrl: '/', noWorker: true }
 let loading
+let reload = false
 let latest = 0
 
+// A failed load is forgotten, so that the next query tries again.
+const forget = (error) => {
+  loading = undefined
+  throw error
+}
+
 function loadPagefind() {
+  // Pagefind keeps a failed start for good, so after a failure the next query
+  // reads the index again. Not before: the failed query still uses this one.
+  if (reload) {
+    reload = false
+    loading = loading?.then(async (pagefind) => {
+      await pagefind.destroy()
+      await pagefind.options(PAGEFIND)
+      return pagefind
+    }).catch(forget)
+  }
   loading ??= import(/* webpackIgnore: true */ '/_pagefind/pagefind.js')
     .then(async (pagefind) => {
-      await pagefind.options({ baseUrl: '/' })
+      watchIndexRequests()
+      await pagefind.options(PAGEFIND)
       return pagefind
     })
-    .catch((error) => {
-      loading = undefined // try again on the next query
-      throw error
-    })
+    .catch(forget)
   return loading
 }
 
-const pageOf = (url) => url.split('#')[0].replace(/\.html$/, '')
-
-// Pagefind's debouncedSearch, as the theme calls it: null for a superseded
-// query, otherwise results whose data() gives a page and its matching places.
-async function debouncedSearch(query, options) {
-  const turn = ++latest
-  const hits = matchErrors(query, errors)
-  let pages = []
+// The index's pages for a query, or null when a newer query replaced it.
+async function fullText(query, options) {
+  const failedBefore = failedRequests
   try {
     const pagefind = await loadPagefind()
     const response = await pagefind.debouncedSearch(query, options)
     if (!response) return null
-    pages = await Promise.all(response.results.map((result) => result.data()))
+    const pages = await Promise.all(response.results.map((result) => result.data()))
+    if (failedRequests !== failedBefore) throw new Error('a file of the search index did not load')
+    return pages
   } catch (error) {
-    // The matching errors need no index, so they are still shown.
-    console.error('full-text search failed', error)
+    reload = true
+    throw error
   }
-  if (turn !== latest) return null
-  if (hits.length > 0) {
-    pages = [matchGroup(hits), ...pages.filter((page) => pageOf(page.url) !== ERRORS_PAGE)]
+}
+
+// What the theme expects from Pagefind.
+const respond = (list) => ({ results: list.map((page) => ({ data: async () => page })) })
+
+// The theme asks once for each query. To give it the full-text results after the
+// matching errors, the box is made to ask again: the same text with a word
+// joiner, which takes no room, and then the text as the reader had it.
+const AGAIN = '\u2060'
+let again // { box, query, list }, while the theme is being asked a second time
+let waiting // watches a closed panel until it opens
+
+const boxes = () => [...document.querySelectorAll(`input[aria-label="${LABEL}"]`)]
+const isOpen = (box) => box.getAttribute('aria-expanded') === 'true'
+
+// Put `text` in a box the way the theme hears typing, keeping the caret.
+function type(box, text) {
+  const { selectionStart, selectionEnd, selectionDirection } = box
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, text)
+  box.dispatchEvent(new Event('input', { bubbles: true }))
+  box.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
+}
+
+function stopWaiting() {
+  waiting?.disconnect()
+  waiting = undefined
+}
+
+function deliverAgain(query, turn, list) {
+  stopWaiting()
+  const box = boxes().find((el) => el.value === query)
+  if (!box || turn !== latest) return
+  // Typing opens the panel, and the reader may have closed it.
+  if (!isOpen(box)) {
+    waiting = new MutationObserver(() => {
+      if (isOpen(box)) deliverAgain(query, turn, list)
+    })
+    waiting.observe(box, { attributeFilter: ['aria-expanded'] })
+    return
   }
-  return { results: pages.map((page) => ({ data: async () => page })) }
+  again = { box, query, list }
+  type(box, query + AGAIN)
+}
+
+// Pagefind's debouncedSearch, as the theme calls it: null for a superseded
+// query, otherwise results whose data() gives a page and its matching places.
+async function debouncedSearch(value, options) {
+  if (again) {
+    const { box, query, list } = again
+    if (value === query + AGAIN) {
+      setTimeout(() => {
+        if (box.value === value) type(box, query)
+      })
+      return respond(list)
+    }
+    again = undefined
+    if (value === query) return respond(list)
+  }
+
+  const turn = ++latest
+  stopWaiting()
+  const query = value.replaceAll(AGAIN, '')
+  const { now, later } = resultLists(query, matchErrors(query, errors), () => fullText(query, options))
+  if (now) {
+    later.then((list) => {
+      if (list && list.length > now.length) deliverAgain(value, turn, list)
+    })
+    return respond(now)
+  }
+  const list = await later
+  if (!list || turn !== latest) return null
+  // A box emptied while the index was busy gets nothing, not the old results.
+  return respond(boxes().every((box) => box.value === '') ? [] : list)
 }
 
 // The linked row is outlined by `tr:target` (app/target-row.css), and `:target`
@@ -103,5 +213,14 @@ export default function ErrorSearch() {
     return () => observer.disconnect()
   }, [pathname])
 
-  return <Search placeholder="Search or paste an error…" aria-label="Search documentation" />
+  // Every empty state is a group of our own, so the theme's `emptyResult` is left
+  // only for a blank query, which shows nothing.
+  return (
+    <Search
+      placeholder="Search or paste an error…"
+      aria-label={LABEL}
+      errorText="Search is unavailable."
+      emptyResult={null}
+    />
+  )
 }
