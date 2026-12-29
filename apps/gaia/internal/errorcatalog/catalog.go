@@ -46,6 +46,16 @@ var (
 // entry the site cannot be built from.
 func Load() ([]Entry, error) { return parse(source) }
 
+// HintsFrom is Hints over the given rows.
+func HintsFrom(entries []Entry, id string, values map[string]string) ([]string, error) {
+	return nil, nil
+}
+
+// Hints returns the fix of row id as CLI hints.
+func Hints(id string, values map[string]string) ([]string, error) {
+	return nil, nil
+}
+
 func parse(data []byte) ([]Entry, error) {
 	var entries []Entry
 	dec := yaml.NewDecoder(bytes.NewReader(data))

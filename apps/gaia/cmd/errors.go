@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/stain-win/gaia/apps/gaia/internal/errorcatalog"
 )
 
 // Error codes for categorized error handling
@@ -168,6 +169,9 @@ func wrapSetupError(step string, err error) error {
 		WithHint("You can retry the setup with: gaia setup").
 		WithHint("For manual setup, see: gaia init --help")
 }
+
+// rowHints reads the fix of a row of the error table. A test replaces it.
+var rowHints = errorcatalog.Hints
 
 // Common error constructors for use throughout the codebase
 
