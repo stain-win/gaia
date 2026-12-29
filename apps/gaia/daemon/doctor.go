@@ -2,12 +2,17 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
@@ -113,6 +118,10 @@ type DoctorOptions struct {
 	Config     *config.Config
 	ClientName string
 	Ctx        context.Context
+	// BundleDir, when set, is a service's certificate folder, as
+	// `gaia clients register -o` writes it. The two certificate checks then
+	// read that folder, and the checks that ask the daemon are skipped.
+	BundleDir string
 
 	// runCtx carries the shared daemon dial and GetStatus result for the
 	// three daemon-dependent checks (daemon.reachable, database.unlocked,
@@ -162,9 +171,11 @@ type ProcedureStep struct {
 	Command string
 }
 
-// Procedure is a fix that takes several steps. It is documentation only: doctor
-// never prints it, so its commands are not remediation templates. In Title, When
-// and a step's Text, a `backtick span` is rendered as code.
+// Procedure is a titled part of a check's troubleshooting page: a fix that takes
+// several steps, or, with no steps, a case that needs text only. It is
+// documentation only: doctor never prints it, so its commands are not
+// remediation templates. In Title, When and a step's Text, a `backtick span` is
+// rendered as code.
 type Procedure struct {
 	Title string
 	// When is the sentence or sentences saying when the procedure applies.
@@ -226,10 +237,18 @@ var checks = []documentedChecker{
 	certPermissionsChecker{},
 }
 
+// reasonNotCheckedWithBundle is the skip reason of every check that does not
+// concern the folder given as DoctorOptions.BundleDir.
+const reasonNotCheckedWithBundle = "not checked with --bundle"
+
 // RunChecks runs every registered check in registry order and returns one
-// CheckResult per check. It never skips a check and never returns a shorter
-// slice than len(checks), even against a bare machine with no config,
+// CheckResult per check. It never leaves a check out and never returns a
+// shorter slice than len(checks), even against a bare machine with no config,
 // database, or certificates at all (D-22).
+//
+// With opts.BundleDir set, only the two certificate checks run. The others are
+// reported as skipped and no connection is opened, so a host with no admin
+// identity gets a verdict on the folder alone.
 //
 // It also establishes the single, shared daemon dial + GetStatus round trip
 // that daemon.reachable, database.unlocked, and policy.access all need, so a
@@ -237,14 +256,21 @@ var checks = []documentedChecker{
 // see runContext in doctor_daemon_checks.go. The connection is closed before
 // RunChecks returns; no check may retain it past its own Run call.
 func RunChecks(ctx context.Context, opts DoctorOptions) []CheckResult {
-	rc := newRunContext(ctx, opts)
-	if rc.conn != nil {
-		defer func() { _ = rc.conn.Close() }()
+	bundle := opts.BundleDir != ""
+	if !bundle {
+		rc := newRunContext(ctx, opts)
+		if rc.conn != nil {
+			defer func() { _ = rc.conn.Close() }()
+		}
+		opts.runCtx = rc
 	}
-	opts.runCtx = rc
 
 	results := make([]CheckResult, 0, len(checks))
 	for _, c := range checks {
+		if bundle && c.ID() != CheckIDCertValid && c.ID() != CheckIDCertPermissions {
+			results = append(results, CheckResult{ID: c.ID(), Status: CheckSkipped, Message: reasonNotCheckedWithBundle})
+			continue
+		}
 		results = append(results, c.Run(ctx, opts))
 	}
 	return results
@@ -347,11 +373,14 @@ func (certValidChecker) RemediationTemplates() []string {
 // Procedures documents the fix the templates cannot carry: `clients register`
 // refuses a registered name, so a certificate or key that is lost for good
 // needs a new name (D-26). It never offers the offline certificate command,
-// which would leave the lost key valid.
+// which would leave the lost key valid. Revoking cannot be undone, so the
+// reader asks the operator first, also about a client that is already revoked
+// (D-22). That case points at steps of the first procedure by number.
 func (certValidChecker) Procedures() []Procedure {
 	return []Procedure{{
 		Title: "The client is registered and its certificate or key is lost",
-		When: "`gaia clients register` refuses a registered name, with or without `--force`, and a revoked name " +
+		When: "Ask the operator before you start: revoking cannot be undone, and a revoked name cannot be registered again. " +
+			"`gaia clients register` refuses a registered name, with or without `--force`, and a revoked name " +
 			"still counts as registered, so the commands above work only for a name that was never used. " +
 			"Follow these steps when the certificate or key of a registered client is lost for good. " +
 			"They need a working admin certificate; if the lost one is the administrator's own, " +
@@ -378,10 +407,29 @@ func (certValidChecker) Procedures() []Procedure {
 					"then restart the service.",
 			},
 		},
-	}}
+	}, {
+		Title: "The client has been revoked",
+		When: "The daemon answers `client has been revoked`. The revocation may be deliberate, " +
+			"so ask the operator before you do anything else. If the operator wants the service back, " +
+			"follow steps 2 to 4 above with a new name.",
+	}, bundleNote(CheckIDCertPermissions)}
+}
+
+// bundleNote says on a certificate check's page how to run it, and the other
+// certificate check, on a service's folder (D-21).
+func bundleNote(otherCheckID string) Procedure {
+	return Procedure{
+		Title: "Check a service's certificate folder",
+		When: "`gaia doctor --bundle <certs-dir>` runs this check and `" + otherCheckID + "` on the folder that " +
+			"`gaia clients register -o` wrote for a service, without contacting the daemon. " +
+			"Releases up to 0.0.2 do not have the `--bundle` option.",
+	}
 }
 
 func (certValidChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
+	if opts.BundleDir != "" {
+		return checkBundleCert(opts.BundleDir)
+	}
 	certPath, _ := certPaths(opts.Config)
 	return checkCertValid(certPath)
 }
@@ -474,7 +522,14 @@ func (certPermissionsChecker) RemediationTemplates() []string {
 	}
 }
 
+func (certPermissionsChecker) Procedures() []Procedure {
+	return []Procedure{bundleNote(CheckIDCertValid)}
+}
+
 func (certPermissionsChecker) Run(_ context.Context, opts DoctorOptions) CheckResult {
+	if opts.BundleDir != "" {
+		return checkBundleKey(opts.BundleDir, runtime.GOOS)
+	}
 	_, keyPath := certPaths(opts.Config)
 	return checkCertPermissions(keyPath, runtime.GOOS)
 }
@@ -541,4 +596,158 @@ func checkCertPermissions(keyPath, goos string) CheckResult {
 		Status:  CheckPass,
 		Message: fmt.Sprintf("key file %s has mode %#o", keyPath, info.Mode),
 	}
+}
+
+// bundleReissueCommand registers into a folder other than the service's own.
+// Its folder holds a certificate, so `clients register` refuses it, and --force
+// with a new name would leave two client certificates there.
+const bundleReissueCommand = "gaia clients register <name> -o <new-certs-dir>"
+
+// bundleListLimit caps the file names a message lists.
+const bundleListLimit = 10
+
+// bundleProblem says why a folder does not name one client certificate.
+type bundleProblem struct {
+	message string
+	// command registers a service into the folder. It is empty where
+	// registering cannot help.
+	command string
+}
+
+func (p *bundleProblem) result(checkID string) CheckResult {
+	result := CheckResult{ID: checkID, Status: CheckFail, Message: p.message}
+	if p.command != "" {
+		result.Message = fmt.Sprintf("%s; a name that is already registered cannot be registered again, so ask the operator first: see %s",
+			p.message, docsURL(CheckIDCertValid))
+		result.Remediation = &Remediation{Command: p.command, DocsURL: docsURL(checkID)}
+	}
+	return result
+}
+
+// printable reports whether s can go into a report as it is: valid UTF-8 with
+// no control or other non-printable character. quotePath makes a path safe for
+// a shell, not for the terminal that shows the command.
+func printable(s string) bool {
+	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) < 0
+}
+
+// resolveBundle finds the certificate and key of a service's folder, as `gaia
+// clients register -o` writes it: the one <name>.crt that is not ca.crt, and
+// <name>.key beside it. It reads the folder's listing only. The key path is
+// returned whether or not the file is there.
+//
+// Both paths, and the folder in every message, are printed as they are, so a
+// folder or certificate name that is not printable is refused and shown quoted.
+// The errors of the os calls repeat the same paths.
+func resolveBundle(bundleDir string) (certPath, keyPath string, problem *bundleProblem) {
+	dir := absPath(bundleDir)
+	if !printable(dir) {
+		return "", "", &bundleProblem{message: fmt.Sprintf("the folder path %s holds a control or non-printable character; rename the folder", strconv.Quote(dir))}
+	}
+	register := "gaia clients register <name> -o " + quotePath(dir)
+
+	info, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", "", &bundleProblem{message: "no folder at " + dir, command: register}
+	case err != nil:
+		return "", "", &bundleProblem{message: fmt.Sprintf("could not inspect %s: %v", dir, err)}
+	case !info.IsDir():
+		return "", "", &bundleProblem{message: dir + " is not a folder; --bundle takes the folder that holds the certificate and the key"}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", "", &bundleProblem{message: fmt.Sprintf("could not read the folder %s: %v", dir, err)}
+	}
+
+	var all, clientCerts []string
+	for _, entry := range entries {
+		name := entry.Name()
+		all = append(all, name)
+		if !entry.IsDir() && name != "ca.crt" && strings.HasSuffix(name, ".crt") {
+			clientCerts = append(clientCerts, name)
+		}
+	}
+	switch len(clientCerts) {
+	case 1:
+		if !printable(clientCerts[0]) {
+			return "", "", &bundleProblem{message: fmt.Sprintf("the certificate %s in %s has a control or non-printable character in its name; rename it and its key",
+				strconv.Quote(clientCerts[0]), dir)}
+		}
+		certPath = filepath.Join(dir, clientCerts[0])
+		return certPath, strings.TrimSuffix(certPath, ".crt") + ".key", nil
+	case 0:
+		holds := "the folder is empty"
+		if len(all) > 0 {
+			holds = "it holds " + listNames(all)
+		}
+		return "", "", &bundleProblem{message: fmt.Sprintf("no client certificate in %s: %s", dir, holds), command: register}
+	default:
+		return "", "", &bundleProblem{message: fmt.Sprintf("%d client certificates in %s (%s); --bundle checks one service, so give it that service's own folder",
+			len(clientCerts), dir, listNames(clientCerts))}
+	}
+}
+
+// listNames quotes file names for a message. They come from the folder, so a
+// name with a line break must not add a line to the report.
+func listNames(names []string) string {
+	quoted := make([]string, 0, bundleListLimit)
+	for _, name := range names[:min(len(names), bundleListLimit)] {
+		quoted = append(quoted, strconv.Quote(name))
+	}
+	list := strings.Join(quoted, ", ")
+	if more := len(names) - len(quoted); more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	return list
+}
+
+// checkBundleCert is cert.valid on a service's folder.
+func checkBundleCert(bundleDir string) CheckResult {
+	certPath, _, problem := resolveBundle(bundleDir)
+	if problem != nil {
+		return problem.result(CheckIDCertValid)
+	}
+	// A certificate of another user is not a bad certificate: no new one
+	// would help.
+	if f, err := os.Open(certPath); errors.Is(err, fs.ErrPermission) {
+		return CheckResult{ID: CheckIDCertValid, Status: CheckFail, Message: fmt.Sprintf("could not read the certificate: %v", err)}
+	} else if err == nil {
+		_ = f.Close()
+	}
+
+	result := checkCertValid(certPath)
+	// A failure carries the note written for the caller's own certificate.
+	// The folder holds a certificate, so its name is in use.
+	if message, failed := strings.CutSuffix(result.Message, withRegisteredNote("")); failed {
+		result.Message = fmt.Sprintf("%s; this name cannot be registered again, so ask the operator, then register a new name into a new folder: see %s",
+			message, docsURL(CheckIDCertValid))
+		result.Remediation.Command = bundleReissueCommand
+	}
+	return result
+}
+
+// checkBundleKey is cert.permissions on a service's folder. Like
+// checkCertPermissions it looks at the key's metadata only (T-04-01).
+func checkBundleKey(bundleDir, goos string) CheckResult {
+	_, keyPath, problem := resolveBundle(bundleDir)
+	if problem != nil {
+		return problem.result(CheckIDCertPermissions)
+	}
+	// A missing key is known on every platform, so it is reported before the
+	// Windows skip.
+	info, err := certs.InspectFileMetadata(keyPath)
+	if err != nil {
+		return CheckResult{ID: CheckIDCertPermissions, Status: CheckFail, Message: fmt.Sprintf("could not inspect key file %s: %v", keyPath, err)}
+	}
+	if !info.Exists {
+		return CheckResult{
+			ID:     CheckIDCertPermissions,
+			Status: CheckFail,
+			Message: fmt.Sprintf("no key file at %s; the key is handed out once, at registration, so copy it from where the bundle was written, "+
+				"or ask the operator and register a new name: see %s", keyPath, docsURL(CheckIDCertValid)),
+			Remediation: &Remediation{Command: bundleReissueCommand, DocsURL: docsURL(CheckIDCertPermissions)},
+		}
+	}
+	return checkCertPermissions(keyPath, goos)
 }

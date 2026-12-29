@@ -11,3 +11,11 @@
 - From 05-07: audit entries leave out which client some calls changed
   status: open
   **What:** `extractRequestData` in `apps/gaia/audit/interceptor.go` records no name for `SetPolicy` (the request holds the name inside `policy`), for `ImportSecrets` or for `ListSecretsStream`. The stream interceptor also writes `stream_type: server_streaming` for the client stream `ImportSecrets`.
+
+- From 05-03: the skill page still says the doctor does not cover the service's key mode
+  status: open
+  **What:** `apps/docs/content/skills/consuming-gaia-secrets.md` lists under "Check it" "what the doctor does not cover, such as the mode of the service's own key". The skill now gives `gaia doctor --bundle` for the release after 0.0.2. The page is not in the files of 05-03.
+
+- From 05-03: names from certificates and configuration are printed unescaped outside `--bundle`
+  status: open
+  **What:** `gaia doctor` without `--bundle` prints the configured certificate paths, and `policy.access` the Common Name of the caller's certificate, without a check for control characters. 05-03 added that check for `--bundle` only (`printable` in `apps/gaia/daemon/doctor.go`).

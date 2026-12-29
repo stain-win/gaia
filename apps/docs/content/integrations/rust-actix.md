@@ -262,7 +262,7 @@ secret loaded (34 characters)
 
 ### Two things no message tells you
 
-- A key that other users can read loads without any message. Neither the client nor `gaia doctor` reports it for a service, so keep it at mode `0600`.
+- A key that other users can read loads without any message from the client, so keep it at mode `0600`. From the release after 0.0.2 on, `gaia doctor` can check a service's certificate folder and reports such a key; the [`gaia doctor` reference](/reference/cli/doctor) has the option.
 - `gaia clients register` refuses a name that is already registered, so it cannot write a lost certificate again. See [cert.valid](/troubleshooting/cert.valid).
 
 ## Use it in your own project

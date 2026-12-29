@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -201,7 +202,7 @@ func TestDoctorCmd_HasJSONAndClientFlags(t *testing.T) {
 // Message content, which is the mechanism doctor uses to surface which
 // identity (the caller's own, or a named --client) was diagnosed.
 func TestDoctorCmd_ClientFlagTargetsNamedClient(t *testing.T) {
-	opts, err := buildDoctorOptions(context.Background(), nil, "svc-a")
+	opts, err := buildDoctorOptions(context.Background(), nil, "svc-a", "", false)
 	if err != nil {
 		t.Fatalf("buildDoctorOptions: unexpected error for a legitimate name: %v", err)
 	}
@@ -223,7 +224,7 @@ func TestDoctorCmd_ClientFlagTargetsNamedClient(t *testing.T) {
 
 	// The default (no --client) case must not silently target the empty
 	// string as if it were a client name.
-	defaultOpts, err := buildDoctorOptions(context.Background(), nil, "")
+	defaultOpts, err := buildDoctorOptions(context.Background(), nil, "", "", false)
 	if err != nil {
 		t.Fatalf("buildDoctorOptions: unexpected error for the default (no --client) case: %v", err)
 	}
@@ -255,7 +256,7 @@ func TestDoctorCmd_ClientFlagRejectsInvalidName(t *testing.T) {
 
 	for _, row := range hostileRows {
 		t.Run(row.name, func(t *testing.T) {
-			opts, err := buildDoctorOptions(context.Background(), nil, row.clientFlag)
+			opts, err := buildDoctorOptions(context.Background(), nil, row.clientFlag, "", false)
 			if err == nil {
 				t.Fatalf("expected an error for hostile --client %q, got nil (opts: %+v)", row.clientFlag, opts)
 			}
@@ -266,7 +267,7 @@ func TestDoctorCmd_ClientFlagRejectsInvalidName(t *testing.T) {
 	}
 
 	t.Run("empty string (no --client given) is valid and unvalidated", func(t *testing.T) {
-		opts, err := buildDoctorOptions(context.Background(), nil, "")
+		opts, err := buildDoctorOptions(context.Background(), nil, "", "", false)
 		if err != nil {
 			t.Fatalf("expected no error for the default (no --client) case, got %v", err)
 		}
@@ -276,7 +277,7 @@ func TestDoctorCmd_ClientFlagRejectsInvalidName(t *testing.T) {
 	})
 
 	t.Run("legitimate name is valid", func(t *testing.T) {
-		opts, err := buildDoctorOptions(context.Background(), nil, "svc-a")
+		opts, err := buildDoctorOptions(context.Background(), nil, "svc-a", "", false)
 		if err != nil {
 			t.Fatalf("expected no error for a legitimate name, got %v", err)
 		}
@@ -284,4 +285,89 @@ func TestDoctorCmd_ClientFlagRejectsInvalidName(t *testing.T) {
 			t.Errorf("expected ClientName %q, got %q", "svc-a", opts.ClientName)
 		}
 	})
+}
+
+// TestDoctorCmd_BundleFlag covers --bundle at the CLI boundary: the flag's
+// value reaches DoctorOptions, and a run that could not mean what was typed is
+// refused before any check runs.
+func TestDoctorCmd_BundleFlag(t *testing.T) {
+	flag := doctorCmd.Flags().Lookup("bundle")
+	if flag == nil {
+		t.Fatal("expected a --bundle flag")
+	}
+	if !strings.Contains(flag.Usage, "gaia clients register -o") {
+		t.Errorf("help does not name the folder that register wrote: %q", flag.Usage)
+	}
+
+	t.Run("the folder reaches the options", func(t *testing.T) {
+		opts, err := buildDoctorOptions(context.Background(), nil, "", "some/dir", true)
+		if err != nil {
+			t.Fatalf("buildDoctorOptions: %v", err)
+		}
+		if opts.BundleDir != "some/dir" {
+			t.Errorf("BundleDir = %q, want %q", opts.BundleDir, "some/dir")
+		}
+	})
+
+	refused := []struct {
+		name, client, bundle, want string
+	}{
+		{"together with --client", "svc-a", "some/dir", "--client"},
+		// An unset shell variable must not turn into a check of this
+		// machine's own certificate, which can pass.
+		{"empty value", "", "", "folder"},
+	}
+	for _, row := range refused {
+		t.Run(row.name, func(t *testing.T) {
+			opts, err := buildDoctorOptions(context.Background(), nil, row.client, row.bundle, true)
+			if err == nil {
+				t.Fatalf("expected an error, got options %+v", opts)
+			}
+			if !strings.Contains(err.Error(), "invalid --bundle flag") || !strings.Contains(err.Error(), row.want) {
+				t.Errorf("error = %q, want it to name --bundle and %q", err, row.want)
+			}
+			if opts.BundleDir != "" || opts.ClientName != "" {
+				t.Errorf("expected zero options, got %+v", opts)
+			}
+		})
+	}
+}
+
+// doctorUse matches a `gaia doctor` command in the check data, with the options
+// and placeholders written after it.
+var doctorUse = regexp.MustCompile(`gaia doctor((?:[ =]+(?:--[A-Za-z0-9-]+|<[^<>\s]*>))*)`)
+
+// TestDoctorCheckData_OptionsAreReal: the troubleshooting pages are generated
+// from the check data, so an option named there must be one the command has.
+func TestDoctorCheckData_OptionsAreReal(t *testing.T) {
+	var texts []string
+	for _, check := range daemon.CheckCatalog() {
+		texts = append(texts, check.Summary)
+		texts = append(texts, check.RemediationTemplates...)
+		for _, p := range check.Procedures {
+			texts = append(texts, p.Title, p.When)
+			for _, step := range p.Steps {
+				texts = append(texts, step.Text, step.Command)
+			}
+		}
+	}
+
+	options := 0
+	for _, text := range texts {
+		for _, use := range doctorUse.FindAllStringSubmatch(text, -1) {
+			for _, word := range strings.FieldsFunc(use[1], func(r rune) bool { return r == ' ' || r == '=' }) {
+				name, isOption := strings.CutPrefix(word, "--")
+				if !isOption {
+					continue
+				}
+				options++
+				if doctorCmd.Flags().Lookup(name) == nil {
+					t.Errorf("the check data gives %q to gaia doctor, which has no such flag: %s", word, text)
+				}
+			}
+		}
+	}
+	if options == 0 {
+		t.Fatal("no option of gaia doctor was found in the check data")
+	}
 }

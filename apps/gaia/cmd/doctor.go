@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 var (
 	doctorJSON   bool
 	doctorClient string
+	doctorBundle string
 )
 
 // doctorCmd represents the `doctor` command.
@@ -35,6 +37,11 @@ all, it still reports every check id with an honest verdict.
 Use --client <name> to diagnose a named client's policy access instead of
 the caller's own configured identity.
 
+Use --bundle <dir> to check the certificate folder of a service, the one
+'gaia clients register -o' wrote. cert.valid and cert.permissions read that
+folder and the other three checks are skipped, so the run needs no daemon and
+no admin certificate. Releases up to 0.0.2 do not have --bundle.
+
 Use this when: diagnosing why something is not working, or confirming a
 fresh install is healthy. Safe to run at any time, including before 'gaia
 init' — it never modifies state.
@@ -45,7 +52,8 @@ needed, with no live checks against a running daemon.`,
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		opts, err := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient)
+		opts, err := buildDoctorOptions(ctx, gaiaDaemon.GetConfig(), doctorClient,
+			doctorBundle, cmd.Flags().Changed("bundle"))
 		if err != nil {
 			return err
 		}
@@ -84,15 +92,32 @@ needed, with no live checks against a running daemon.`,
 // whole run (D-19, D-22). An empty clientFlag (the default, no-flag case)
 // stays valid and unvalidated — it means "diagnose the caller's own
 // identity" (D-18), not "a client named empty string".
-func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag string) (daemon.DoctorOptions, error) {
+//
+// bundleSet says that --bundle was given, so that an empty value, as from an
+// unset shell variable, is refused and does not turn into a check of this
+// machine's own certificate.
+func buildDoctorOptions(ctx context.Context, cfg *config.Config, clientFlag, bundleFlag string, bundleSet bool) (daemon.DoctorOptions, error) {
 	if clientFlag != "" {
 		if err := validation.ValidateClient(clientFlag); err != nil {
 			return daemon.DoctorOptions{}, fmt.Errorf("invalid --client flag %q: %w", clientFlag, err)
 		}
 	}
+	if bundleSet {
+		var refusal error
+		switch {
+		case bundleFlag == "":
+			refusal = errors.New("name the folder to check")
+		case clientFlag != "":
+			refusal = errors.New("cannot be used with --client, which asks the daemon about a client")
+		}
+		if refusal != nil {
+			return daemon.DoctorOptions{}, fmt.Errorf("invalid --bundle flag %q: %w", bundleFlag, refusal)
+		}
+	}
 	return daemon.DoctorOptions{
 		Config:     cfg,
 		ClientName: clientFlag,
+		BundleDir:  bundleFlag,
 		Ctx:        ctx,
 	}, nil
 }
@@ -163,4 +188,5 @@ func init() {
 	rootCmd.AddCommand(doctorCmd)
 	doctorCmd.Flags().BoolVar(&doctorJSON, "json", false, "Emit machine-readable JSON output: {results: [{id, status, message, remediation: {command, docs_url}}]}")
 	doctorCmd.Flags().StringVar(&doctorClient, "client", "", "Diagnose this client's policy access instead of the caller's own configured identity")
+	doctorCmd.Flags().StringVar(&doctorBundle, "bundle", "", "Check a service's certificate folder, the one 'gaia clients register -o' wrote, instead of this machine's own certificate; the daemon is not contacted")
 }

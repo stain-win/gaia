@@ -17,6 +17,7 @@ Available since: v0.0.1-rc.17
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--bundle` |  | Check a service's certificate folder, the one 'gaia clients register -o' wrote, instead of this machine's own certificate; the daemon is not contacted |
 | `--client` |  | Diagnose this client's policy access instead of the caller's own configured identity |
 | `--json` | `false` | Emit machine-readable JSON output: \{results: \[\{id, status, message, remediation: \{command, docs\_url\}\}\]\} |
 
@@ -40,6 +41,11 @@ all, it still reports every check id with an honest verdict.
 
 Use --client <name> to diagnose a named client's policy access instead of
 the caller's own configured identity.
+
+Use --bundle <dir> to check the certificate folder of a service, the one
+'gaia clients register -o' wrote. cert.valid and cert.permissions read that
+folder and the other three checks are skipped, so the run needs no daemon and
+no admin certificate. Releases up to 0.0.2 do not have --bundle.
 
 Use this when: diagnosing why something is not working, or confirming a
 fresh install is healthy. Safe to run at any time, including before 'gaia
