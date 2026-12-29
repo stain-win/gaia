@@ -40,7 +40,7 @@ cargo info gaia-client
 
 `cargo info` shows the newest version of the crate. Its [version list](https://crates.io/crates/gaia-client/versions) has all of them.
 
-On 2026-12-29 npm held `0.1.0`, an older build of the JavaScript client, while `latest` pointed at `0.0.2`. A `v0.1.0` tag would release the binaries and then fail in `publish-npm`. A number below `0.1.0` publishes, but the older build stays the highest version on npm, so use a higher one.
+On 2026-12-29 npm held `0.1.0`, an older build of the JavaScript client, while `latest` pointed at `0.0.2`. A `v0.1.0` tag would release the binaries and then fail in `publish-npm`. A free number below `0.1.0` would leave that older build as the highest version on npm, so use a higher one.
 
 ## Before the tag
 
