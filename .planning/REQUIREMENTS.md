@@ -48,7 +48,7 @@ Code changes in `apps/gaia/`, not documentation. These are the four places an un
 - [x] **AGENT-04**: The `consuming-gaia-secrets` skill is updated to teach the post-fix onboarding path, not the current friction-laden one
 - [x] **AGENT-05**: A skill exists for each shipped reference integration
 - [ ] **AGENT-06**: An MCP usage skill exists covering server registration, the permission model, and confirmation-gate behavior
-- [ ] **AGENT-07**: Skills carry an explicit version, and breaking changes require a version bump
+- [x] **AGENT-07**: Skills carry an explicit version, and breaking changes require a version bump
 
 ### Reference Integrations (INTEG)
 
@@ -145,7 +145,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | AGENT-04 | Phase 3 | Complete |
 | AGENT-05 | Phase 4 | Complete |
 | AGENT-06 | Phase 8 | Pending |
-| AGENT-07 | Phase 5 | Pending |
+| AGENT-07 | Phase 5 | Complete |
 | INTEG-01 | Phase 3 | Complete |
 | INTEG-02 | Phase 3 | Complete |
 | INTEG-03 | Phase 4 | Complete |
