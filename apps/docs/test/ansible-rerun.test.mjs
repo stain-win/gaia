@@ -285,6 +285,13 @@ test('no deployment page shows a passphrase as a plain environment value', async
   }
 })
 
+test('the quickstart names dev mode only where it says it is unfit for real secrets', async () => {
+  const quickstart = await page('content/quickstart.md')
+  const section = headed(quickstart, 'Local dev mode, not for production')
+  assert.match(section, /not for production, and not for real secrets/, 'the dev mode section says what the mode is unfit for')
+  assert.doesNotMatch(quickstart.replace(section, ''), /gaia dev\b|--unsafe/, 'dev mode commands stay inside that section')
+})
+
 test('ansible-rerun: the re-run page replays the guide step-3 block verbatim', async () => {
   const guide = (await blocksOf(GUIDE)).filter(writesVarsFile)
   const rerun = (await blocksOf(RERUN)).filter(writesVarsFile)
