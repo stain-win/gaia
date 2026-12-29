@@ -132,7 +132,7 @@ The daemon log records a read that succeeded, as `secret accessed`, but has no l
 
 ## Import and export
 
-`gaia secrets import` puts the secrets of a JSON file into the daemon, and [`gaia secrets export`](/reference/cli/secrets-export) writes stored secrets back out. Both need the admin certificate and an unlocked daemon. The CLI has no command for a single secret: to add one from the command line, import a file with one entry. In the [Docker Compose setup](/deployment/docker-compose) these commands run in the `admin` container, so a file to import must be in a folder that the container mounts.
+[`gaia secrets import`](/reference/cli/secrets-import) puts the secrets of a JSON file into the daemon, and [`gaia secrets export`](/reference/cli/secrets-export) writes stored secrets back out. Both need the admin certificate and an unlocked daemon. The CLI has no command for a single secret: to add one from the command line, import a file with one entry. In the [Docker Compose setup](/deployment/docker-compose) these commands run in the `admin` container, so a file to import must be in a folder that the container mounts.
 
 ### The file
 
