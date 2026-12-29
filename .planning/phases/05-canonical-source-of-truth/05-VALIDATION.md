@@ -76,8 +76,9 @@ The planner adds one row per task in the table below this one.
 | 05-08-T1 | 08 | 4 | AGENT-07 | - | Each skill states its version in one place | unit | `npm --prefix apps/docs ci --ignore-scripts && npm --prefix apps/docs run build && npm --prefix apps/docs test && node -e (check in the plan)` | ✅ | ⬜ pending |
 | 05-08-T2 | 08 | 4 | AGENT-07 | T-05-48 | The compare command only reads | unit | `npm --prefix apps/docs run build && npm --prefix apps/docs test && node -e (check in the plan)` | ✅ | ⬜ pending |
 | 05-09-T1 | 09 | 8 | DOCS-05, DOCS-06 | T-05-23 | An unknown source form is an error, not a skipped message | unit, drift | `npm --prefix apps/docs ci --ignore-scripts && go -C apps/gaia test ./internal/errorcatalog/... ./internal/docgen/... && DOCS_DRIFT_PATH=apps/docs/content/troubleshooting make docs-check-drift && DOCS_DRIFT_PATH=apps/docs/generated make docs-check-drift && npm --prefix apps/docs run build && npm --prefix apps/docs test` | ❌ W0 | ⬜ pending |
-| 05-09-T2 | 09 | 8 | DOCS-05, DOCS-06 | T-05-52, T-05-53 | Only the user revokes, and only a client of the scratch daemon | manual gate | none: the user runs one command (blocking) | - | ⬜ pending |
-| 05-09-T3 | 09 | 8 | DOCS-05, DOCS-06 | T-05-15, T-05-22, T-05-52 | Fixtures hold no private path, name or secret, stay text in the browser, and include the revoked client from three clients | unit, drift, e2e | `node --test apps/docs/test/error-match.test.mjs && node -e (check in the plan) && DOCS_DRIFT_PATH=apps/docs/content/troubleshooting make docs-check-drift && DOCS_DRIFT_PATH=apps/docs/generated make docs-check-drift && npm --prefix apps/docs run build && make docs-up && make docs-verify && node apps/docs/scripts/verify-search.mjs http://127.0.0.1:8080` | ❌ W0 | ⬜ pending |
+| 05-09-T2 | 09 | 8 | DOCS-05, DOCS-06 | T-05-22, T-05-53 | Fixtures hold no private path, name or secret; the scratch daemon is on loopback with made-up data | unit, drift | `node --test apps/docs/test/error-match.test.mjs && node -e (check in the plan) && DOCS_DRIFT_PATH=apps/docs/content/troubleshooting make docs-check-drift && DOCS_DRIFT_PATH=apps/docs/generated make docs-check-drift` | ❌ W0 | ⬜ pending |
+| 05-09-T3 | 09 | 8 | DOCS-05, DOCS-06 | T-05-52, T-05-53 | Only the user revokes, and only a client of the scratch daemon | manual gate | none: the user runs one command (blocking) | - | ⬜ pending |
+| 05-09-T4 | 09 | 8 | DOCS-05, DOCS-06 | T-05-15, T-05-52 | Fixtures stay text in the browser, and the check needs the revoked message of three clients | unit, drift, e2e | `node --test apps/docs/test/error-match.test.mjs && node -e (check in the plan) && DOCS_DRIFT_PATH=apps/docs/content/troubleshooting make docs-check-drift && DOCS_DRIFT_PATH=apps/docs/generated make docs-check-drift && npm --prefix apps/docs run build && make docs-up && make docs-verify && node apps/docs/scripts/verify-search.mjs http://127.0.0.1:8080` | ❌ W0 | ⬜ pending |
 | 05-10-T1 | 10 | 3 | DOCS-07, DOCS-08 | T-05-24 | Ledger reasons quote nothing from the journal | ledger check | `node -e (check in the plan)` | ✅ | ⬜ pending |
 | 05-10-T2 | 10 | 3 | DOCS-07, DOCS-08 | T-05-24 | The example policy grants one namespace | content gate | `npm --prefix apps/docs ci --ignore-scripts && npm --prefix apps/docs run build && npm --prefix apps/docs test && node -e (check in the plan)` | ✅ | ⬜ pending |
 | 05-11-T1 | 11 | 4 | DOCS-07, DOCS-08 | T-05-25, T-05-26 | Ledger reasons quote nothing from the journal | ledger check | `node -e (check in the plan)` | ✅ | ⬜ pending |
@@ -149,7 +150,7 @@ A plan's own check must not fail because of another plan in the same wave. Two t
 - [ ] `apps/docs/scripts/check-skill-versions.mjs` and its test — AGENT-07
 - [ ] `apps/gaia/internal/errorcatalog` tests — DOCS-05
 - [ ] README-pointer test — DOCS-08, DOCS-09
-- [ ] Fixtures of what a revoked client sees, from Go, Rust and JavaScript — DOCS-05 (D-16, D-22); needs the user's command in 05-09 Task 2
+- [ ] Fixtures of what a revoked client sees, from Go, Rust and JavaScript — DOCS-05 (D-16, D-22); needs the user's command in 05-09 Task 3
 - [ ] CI steps for `libs/js` tests and `cargo test --locked` in `libs/rust` — DOCS-09, D-26
 
 ---
@@ -164,7 +165,7 @@ A plan's own check must not fail because of another plan in the same wave. Two t
 | Search in Firefox and Safari | DOCS-06 | Only Chrome was tested in research | Paste an error message; the right entry comes first |
 | Addresses of the new pages confirmed | DOCS-08, DOCS-09 (D-02, D-03, D-10) | They are permanent once published | Read the list in 05-01 Task 1, then confirm or change it |
 | New Rust crates confirmed before they are installed | DOCS-09 (D-26) | A name can look right and be the wrong package | Open the three crates.io pages listed in 05-02 Task 1 |
-| One client of a scratch daemon revoked | DOCS-05 (D-16, D-22) | The permission rules refuse `gaia clients revoke` to agents unless the user asks for it | Run the one command that 05-09 Task 2 prints, type `yes`, then reply "revoked" |
+| One client of a scratch daemon revoked | DOCS-05 (D-16, D-22) | The permission rules refuse `gaia clients revoke` to agents unless the user asks for it | Run the one command that 05-09 Task 3 shows, type `yes`, then reply "revoked" |
 | Linked row outline in three browsers, light and dark | DOCS-05 | Outlines on table rows are drawn differently by each browser | Open three rows by link; each is outlined all the way round |
 | Sidebar in the phone menu | DOCS-08 | Touch scrolling is not covered by a test | Expand every section and open the last entry |
 
