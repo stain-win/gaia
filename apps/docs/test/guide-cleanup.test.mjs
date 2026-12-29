@@ -45,6 +45,10 @@ async function interrupted({ page, teardown = COUNT_TEARDOWN, args = [] }, act) 
   const root = await mkdtemp(path.join(os.tmpdir(), 'gaia-cleanup-test-'))
   const tmp = path.join(root, 'tmp')
   await mkdir(tmp)
+  // Neighbours the run did not create: a sandbox of another run, and a process.
+  const neighbour = path.join(tmp, 'gaia-guide-neighbour')
+  await mkdir(neighbour)
+  const bystander = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' })
   await writeFile(path.join(root, 'page.md'), page)
   await writeFile(path.join(root, 'waivers.txt'), '{"waivers": []}')
   await writeFile(
@@ -69,13 +73,16 @@ async function interrupted({ page, teardown = COUNT_TEARDOWN, args = [] }, act) 
       code,
       signal,
       sandboxKept: sandbox !== '' && existsSync(sandbox),
-      left: (await readdir(tmp)).filter((n) => n.startsWith('gaia-guide-')),
+      left: (await readdir(tmp)).filter((n) => n.startsWith('gaia-guide-') && n !== path.basename(neighbour)),
+      neighbourKept: existsSync(neighbour),
+      bystanderAlive: bystander.exitCode === null && bystander.signalCode === null,
       teardowns: (await read('teardown.log')).split('\n').filter(Boolean).length,
       nextBlockRan: existsSync(path.join(root, 'next')),
       output: chunks.join('')
     }
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    bystander.kill('SIGKILL')
     // A block the runner did not stop is this test's to stop: its group only.
     const pid = existsSync(path.join(root, 'block.pid')) ? Number(await readFile(path.join(root, 'block.pid'), 'utf8')) : 0
     if (pid > 1) {
@@ -95,6 +102,8 @@ const removed = (result) => {
   assert.equal(result.sandboxKept, false, `the sandbox is still there\n${result.output}`)
   assert.deepEqual(result.left, [], result.output)
   assert.equal(result.teardowns, 1, result.output)
+  assert.equal(result.neighbourKept, true, 'another sandbox was removed')
+  assert.equal(result.bystanderAlive, true, 'a process the run did not start was stopped')
 }
 
 for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
