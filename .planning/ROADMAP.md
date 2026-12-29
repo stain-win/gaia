@@ -272,26 +272,26 @@ Plans:
   4. The root README and the three client-library READMEs are short pointers to the docs site — in particular the Rust README no longer documents `get_status`, `is_unlocked`, or `get_namespaces`
   5. Every shipped skill declares an explicit version, and changing a skill's documented interface without bumping that version is caught rather than merged
 
-**Plans:** 26 plans in 13 waves
+**Plans:** 29 plans in 13 waves
 
 Plans:
 **Wave 1**
-- [ ] 05-01-PLAN.md — User confirms the page addresses; tracer: one real error from its data row through the table, the index and the policy to the highlighted row
-- [ ] 05-02-PLAN.md — Crate confirmation; Rust client on tonic 0.14, its API snapshot and its tests in CI (D-26)
-- [ ] 05-03-PLAN.md — `gaia doctor --bundle` and the revoked-client case (D-21, D-22)
+- [ ] 05-01-PLAN.md — User confirms the page addresses; tracer: one real error from its data row through the table, the index, the policy and the search box to its row
 - [ ] 05-04-PLAN.md — Guide runner: clean-up after an interrupt, client proof on the image that ran, `cargo fmt` (D-23 to D-25)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-05-PLAN.md — Error rows for the daemon and the CLI, checked both ways; CLI hints read from the same rows
-- [ ] 05-06-PLAN.md — Full search contract with its failure state, checked in a browser in CI
+- [ ] 05-02-PLAN.md — Crate confirmation; Rust client on tonic 0.14, its API snapshot and its tests in CI (D-26)
 - [ ] 05-07-PLAN.md — Operations section: Install and verify, Audit logging
+- [ ] 05-27-PLAN.md — The outline on the linked error row, also after a client-side page change
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 05-08-PLAN.md — Skill versions, the compare command, the base-branch check and release bumps
-- [ ] 05-09-PLAN.md — Error rows for the doctor and the three libraries; captured messages pasted into search
+- [ ] 05-03-PLAN.md — `gaia doctor --bundle` and the revoked-client case (D-21, D-22)
+- [ ] 05-06-PLAN.md — Full search contract with its failure state, checked in a browser in CI
 - [ ] 05-10-PLAN.md — Working with secrets: Policies; journal batch 1
 
 **Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05-05-PLAN.md — Error rows for the daemon and the CLI, checked both ways; dead hint code removed
+- [ ] 05-08-PLAN.md — Skill versions on every surface, the compare command and the changelogs
 - [ ] 05-11-PLAN.md — Working with secrets: Import and export, `gaia exec`; journal batch 2
 - [ ] 05-12-PLAN.md — Using the TUI; journal batch 3
 - [ ] 05-13-PLAN.md — Certificates, configuration and passphrases into Concepts and Quickstart; journal batch 4
@@ -299,26 +299,29 @@ Plans:
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 05-14-PLAN.md — Client libraries section, generated, with the Go page
 - [ ] 05-15-PLAN.md — What is left in the READMEs and `documentation/` moves to the existing pages
+- [ ] 05-28-PLAN.md — The skill version check against the base branch, and release bumps
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 05-16-PLAN.md — Rust and JavaScript client pages; `libs/js` tests in CI
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 05-17-PLAN.md — Client library notes; journal batch 5
 - [ ] 05-18-PLAN.md — Contributing section with Building from source; journal batch 6
+- [ ] 05-29-PLAN.md — The CLI prints its hints from the rows of the error table
 
 **Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 05-09-PLAN.md — Error rows for the doctor and the three libraries; the user revokes one scratch client; captured messages pasted into search
 - [ ] 05-19-PLAN.md — Releasing and publishing; journal batch 7
 
 **Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 05-17-PLAN.md — Client library notes; journal batch 5
 - [ ] 05-20-PLAN.md — Docs site, examples and harness pages; site description
-- [ ] 05-21-PLAN.md — The complete ledger, and a test against links to the journal
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 05-22-PLAN.md — User names the archive folder and approves the ledger; archive, compare, delete `docs/`
+- [ ] 05-21-PLAN.md — The complete ledger, and a test against links to the journal
 - [ ] 05-23-PLAN.md — User puts the docs host online; default host and root README
 
 **Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 05-22-PLAN.md — User names the archive folder and approves the ledger; archive, compare, delete `docs/`
 - [ ] 05-24-PLAN.md — Client library READMEs, the JavaScript quick start and `apps/gaia/README.md`
 
 **Wave 12** *(blocked on Wave 11 completion)*
@@ -414,7 +417,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
 | 4. Language Reference Integrations | 13/13 | Complete    | 2026-12-28 |
-| 5. Canonical Source of Truth | 0/26 | Not started | - |
+| 5. Canonical Source of Truth | 0/29 | Not started | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
 | 8. MCP Destructive-Op Guardrails | 0/TBD | Not started | - |
