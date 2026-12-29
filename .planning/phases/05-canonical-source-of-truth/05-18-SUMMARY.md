@@ -16,13 +16,12 @@ affects: [05-19, 05-20, 05-23, 05-25]
 
 actuals:
   tokens: 40763
-  basis: touched
   tasks: 2
-  commits: 4
+  commits: 6
 
-commits: 4
+commits: 6
 plan_head_before: 6c23dd3e9788342536d23ab0f7c7ab87797903c4
-plan_head_after: c0abda58f20316eb8552a51aed9bf8fbc73b1f30
+plan_head_after: 5f2d5ff01b0f580999d52f6a4b6c488e61637f39
 
 tech-stack:
   added: []
@@ -85,7 +84,7 @@ coverage:
         status: pass
     human_judgment: false
 
-duration: about 15min
+duration: about 16min
 completed: 2026-12-29
 status: complete
 ---
@@ -96,14 +95,14 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 15 min counted from 04:41Z, after the first reading
+- **Duration:** about 16 min from 04:41Z to 04:57Z; the reading before 04:41Z is not counted
 - **Completed:** 2026-12-29
 - **Tasks:** 2 of 2
 
 ## Task Commits
 
 1. **Task 1: nine Rust build files of the journal** - `b89bbdc` (docs)
-2. **Task 2: Contributing and Building from source** - `c68ee17` (test, RED), `743e52d` (feat, GREEN), `c0abda5` (fix: two statements on the page's sources)
+2. **Task 2: Contributing and Building from source** - `c68ee17` (test, RED), `743e52d` (feat, GREEN), `c0abda5` and `5f2d5ff` (fix: where the Rust bindings and the minimum Rust version come from)
 
 ## TDD Gate Compliance
 
@@ -114,7 +113,7 @@ status: complete
 
 ## Commands on a clean clone
 
-A clone of `6c23dd3` in the session scratchpad, with no `go.work`, on macOS arm64 with Go 1.26.12, cargo 1.97.0, protoc 29.3 and Node 26.7.0.
+All rows but the `git clone` one ran in a local clone of `6c23dd3` in the session scratchpad, where `go env GOWORK` was empty, on macOS arm64 with Go 1.26.12, cargo 1.97.0, protoc 29.3, golangci-lint 2.11.1 and Node 26.7.0. The `git clone` row was a separate clone of public `main` (`92d404a`), in which nothing else ran.
 
 | Command | Exit |
 |---|---|
@@ -197,7 +196,7 @@ Not fixed and not added to `deferred-items.md`.
 
 - **High:** `make clean` runs `rm -rf libs/rust` and `rm -rf libs/js`, which deletes hand-written sources and any uncommitted work there. `make help`, `CLAUDE.md` and `apps/gaia/README.md` call it a removal of build artifacts.
 - **Medium:** `make cross-build` fails in a fresh clone: it builds `apps/gaia/main.go` from the root, which is another module. A local `go.work` hides this.
-- `make protoc-client-rust` fails, and `make debug_build` fails because `build/` does not exist.
+- `make protoc-client-rust` fails, and `make debug_build` fails with `cd: build: No such file or directory`.
 - `bin/` is not in `.gitignore`.
 - `libs/rust/proto/README.md` says the Rust code is generated at build time. Plan 05-25 lists the file.
 - CI's `test`, `build` and `lint` jobs and the release job install the Go plugins with `@latest`, against the pins of the drift job.
