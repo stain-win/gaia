@@ -367,8 +367,10 @@ const EMPTY_HINT = 'Try only the error message, or browse the table.'
 const ALL_ERRORS = `${ERRORS_PATH}#all-errors`
 // A query that is an error message and also words that pages hold.
 const BOTH = 'daemon is locked'
-// Nothing on the site and no error message matches this.
-const NOTHING = 'qzxvkjw'
+// Nothing on the site and no error message matches this. Pagefind shortens a word
+// it does not know until a prefix matches, so a Latin word finds any page that
+// names its first letter as a key. No page uses this script.
+const NOTHING = 'ჟღჭ'
 const INDEX = '*/_pagefind/*'
 
 // A page load that cannot be satisfied by the page being left.
