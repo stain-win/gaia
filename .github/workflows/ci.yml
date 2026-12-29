@@ -77,10 +77,10 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           cd apps/gaia && govulncheck ./...
 
-  # The reference services' own tests; the Go one's are in `test`. The `guides`
-  # jobs build and start the services but run none of these. No path filter, job
-  # condition, needs or continue-on-error; ci-workflow.test.mjs fails if one is
-  # added.
+  # The reference services' own tests and the Rust client's; the Go ones are in
+  # `test`. The `guides` jobs build and start the services but run none of these.
+  # No path filter, job condition, needs or continue-on-error;
+  # ci-workflow.test.mjs fails if one is added.
   example-tests:
     name: Example tests
     runs-on: ubuntu-latest
@@ -105,6 +105,10 @@ jobs:
 
       - name: Test the Rust reference service
         working-directory: examples/rust-actix
+        run: cargo test --locked
+
+      - name: Test the Rust client
+        working-directory: libs/rust
         run: cargo test --locked
 
       - name: Install the Next.js reference app's dependencies
