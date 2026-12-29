@@ -272,12 +272,12 @@ Plans:
   4. The root README and the three client-library READMEs are short pointers to the docs site — in particular the Rust README no longer documents `get_status`, `is_unlocked`, or `get_namespaces`
   5. Every shipped skill declares an explicit version, and changing a skill's documented interface without bumping that version is caught rather than merged
 
-**Plans:** 29 plans in 13 waves
+**Plans:** 2/29 plans executed in 13 waves
 
 Plans:
 **Wave 1**
-- [ ] 05-01-PLAN.md — User confirms the page addresses; tracer: one real error from its data row through the table, the index, the policy and the search box to its row
-- [ ] 05-04-PLAN.md — Guide runner: clean-up after an interrupt, client proof on the image that ran, `cargo fmt` (D-23 to D-25)
+- [x] 05-01-PLAN.md — User confirms the page addresses; tracer: one real error from its data row through the table, the index, the policy and the search box to its row
+- [x] 05-04-PLAN.md — Guide runner: clean-up after an interrupt, client proof on the image that ran, `cargo fmt` (D-23 to D-25)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 05-02-PLAN.md — Crate confirmation; Rust client on tonic 0.14, its API snapshot and its tests in CI (D-26)
@@ -417,7 +417,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
 | 4. Language Reference Integrations | 13/13 | Complete    | 2026-12-28 |
-| 5. Canonical Source of Truth | 0/29 | Not started | - |
+| 5. Canonical Source of Truth | 2/29 | In Progress | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
 | 8. MCP Destructive-Op Guardrails | 0/TBD | Not started | - |
