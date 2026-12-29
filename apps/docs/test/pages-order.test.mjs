@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { listPages } from '../scripts/lib/pages.mjs'
 
 const page = (title) => `---\ntitle: ${title}\ndescription: ${title} page.\n---\n\n# ${title}\n`
@@ -73,6 +74,14 @@ test('a _meta.js whose default export is not an object is rejected', async (t) =
     '_meta.js': 'export default 42\n'
   })
   await assert.rejects(listPages(dir), /default export must be an object/)
+})
+
+test('the site lists Operations after Skills and before Reference', async () => {
+  const site = await listPages(fileURLToPath(new URL('..', import.meta.url)))
+  const sections = [...new Set(site.map((p) => p.url.split('/')[1]))]
+  const operations = sections.indexOf('operations')
+  assert.ok(operations > 0, 'the site has an Operations section')
+  assert.deepEqual(sections.slice(operations - 1, operations + 2), ['skills', 'operations', 'reference'])
 })
 
 test('docsHost accepts only a bare origin', async () => {
