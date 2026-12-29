@@ -1,11 +1,14 @@
 // The agent skill is part of the docs site (D-21): a raw file at a stable URL
 // held by the manifest, listed in llms.txt, with a page that installs it.
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFile, execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { parse as parseYaml } from 'yaml'
 // Namespace imports: a symbol that does not exist yet fails inside the test
 // that uses it, never as a load error for the whole file.
@@ -403,9 +406,8 @@ test('D-21: each skill page installs its skill to exactly the path Claude Code r
 // exit at the first URL that fails; scripts/verify-site.mjs runs the command.
 test('D-20: the index page installs every listed skill with one command, in the list order', async () => {
   const host = await defaultHost()
-  const index = await readFile(path.join(appDir, 'content', 'skills', 'index.md'), 'utf8')
-  const commands = [...index.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
-  assert.equal(commands.length, 1, 'one install command')
+  const commands = await indexCommands()
+  assert.equal(commands.length, 2, 'the install command and the compare command')
   const wanted = ['curl -fsSL --fail-early --create-dirs', ...list.SKILLS.map((skill) => `  -o ${list.sourceOf(skill)} ${host}${list.rawUrlOf(skill)}`)].join(' \\\n')
   assert.equal(commands[0], wanted)
   // scripts/verify-site.mjs never runs the served block: it compares it with this
@@ -650,5 +652,249 @@ test('no fenced block of a skill or a guide holds --bundle', async () => {
     const { blocks } = codeOf(await readFile(path.join(REPO, file), 'utf8'))
     assert.ok(blocks.length > 0, `${file}: no block was read`)
     assert.ok(!blocks.some((block) => block.includes('--bundle')), `${file} has --bundle in a fenced block`)
+  }
+})
+
+// --- versions on the skill pages (D-19, D-20) ---
+
+const indexPage = () => readFile(path.join(appDir, 'content', 'skills', 'index.md'), 'utf8')
+const skillPage = (skill) => readFile(path.join(appDir, 'content', 'skills', `${skill.name}.md`), 'utf8')
+const indexCommands = async () => [...(await indexPage()).matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+const versionOf = async (skill) => (await headerOf(skill)).metadata.version
+
+// The sentences every surface but llms.txt shows, from the header of the file.
+async function sentencesOf(skill) {
+  const { version, 'requires-base': base } = (await headerOf(skill)).metadata
+  return base ? `Version ${version}. Needs ${BASE} ${base} or later.` : `Version ${version}.`
+}
+
+test('D-19: each skill page states the version of its skill file under the title and summary', async () => {
+  for (const skill of list.SKILLS) {
+    const page = await skillPage(skill)
+    const paragraphs = page.slice(page.indexOf(`\n# ${skill.title}\n`) + 1).split('\n\n')
+    assert.equal(paragraphs[2], await sentencesOf(skill), skill.name)
+    assert.equal(page.match(/\bVersion \d+\.\d+\.\d+\./g).length, 1, `${skill.name}: one version sentence`)
+    const { metadata } = await headerOf(skill)
+    assert.equal(list.versionSentencesOf({ ...skill, version: metadata.version, requiresBase: metadata['requires-base'] }), paragraphs[2])
+  }
+})
+
+test('D-19: each item of the skills index ends with the version of its skill file', async () => {
+  const items = (await indexPage()).split('\n').filter((line) => line.startsWith('- [consuming-'))
+  assert.equal(items.length, list.SKILLS.length)
+  for (const [i, skill] of list.SKILLS.entries()) {
+    assert.ok(items[i].endsWith(`. ${await sentencesOf(skill)}`), items[i])
+  }
+})
+
+test('D-19, D-20: the index has the compare command of the list, after the install command', async () => {
+  const index = await indexPage()
+  assert.deepEqual([...index.matchAll(/^## (.+)$/gm)].map((m) => m[1]), ['Install all four', 'Check installed versions', 'The skills'])
+  const command = (await indexCommands())[1]
+  assert.equal(command, list.compareCommandOf(list.SKILLS, await defaultHost()))
+  assert.ok(index.includes('Each address serves the latest version of its skill only.'))
+  assert.ok(index.includes(`\`\`\`\n\n\`none\` means the copy predates versions. Run the install command again for each line where the two values differ.\n`))
+})
+
+// --- the compare command, as the page states it ---
+
+const HEADER = (version) => `---\nname: x\nmetadata:\n  version: "${version}"\n---\n\nBody.\n`
+
+// Every file under `dir` with its text, mode and time of change.
+async function snapshot(dir) {
+  const files = {}
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    const file = path.join(entry.parentPath, entry.name)
+    const { mode, mtimeMs } = await stat(file)
+    files[path.relative(dir, file)] = { mode, mtimeMs, text: entry.isFile() ? await readFile(file, 'utf8') : null }
+  }
+  return files
+}
+
+const hasShell = (shell) => {
+  try {
+    execFileSync('sh', ['-c', `command -v ${shell}`], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+test('D-19: the compare command reports each installed copy, fails on a lost download and changes no file', async (t) => {
+  const command = (await indexCommands())[1]
+  assert.ok(command, 'the skills index has no compare command')
+  const host = await defaultHost()
+  const [base, go, rust, next] = list.SKILLS
+  const current = await Promise.all(list.SKILLS.map(versionOf))
+
+  const root = await mkdtemp(path.join(tmpdir(), 'gaia-compare-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const project = path.join(root, 'project')
+  const home = path.join(root, 'home')
+  await mkdir(home, { recursive: true })
+  const install = async (skill, text) => {
+    const file = path.join(project, list.sourceOf(skill))
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, text, 'utf8')
+  }
+  await install(base, await committed(base))
+  // No version in the header: one that is not x.y.z, and one in the body.
+  await install(go, `---\nname: x\nmetadata:\n  version: "$(touch marker)"\n---\n\n  version: "9.9.9"\n`)
+  // Rust is not installed. The last copy is older and has Windows line ends.
+  await install(next, HEADER('0.9.0').replaceAll('\n', '\r\n'))
+
+  let served
+  const server = createServer((req, res) => {
+    const body = served.get(req.url)
+    res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'text/markdown' })
+    res.end(body ?? 'no such page\n')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const local = command.replaceAll(host, `http://127.0.0.1:${server.address().port}`)
+  assert.ok(!local.includes(host))
+
+  const whole = new Map()
+  for (const skill of list.SKILLS) whole.set(list.rawUrlOf(skill), await committed(skill))
+  // One download fails, one copy holds text to run and one is no skill at all.
+  const broken = new Map(whole)
+  broken.delete(list.rawUrlOf(go))
+  broken.set(list.rawUrlOf(rust), HEADER('$(touch marker)'))
+  broken.set(list.rawUrlOf(next), '<!doctype html>\n<p>version: "1.0.0"</p>\n')
+
+  const installed = ['1.0.0', 'none', 'missing', '0.9.0']
+  installed[0] = current[0]
+  const lines = (published) => list.SKILLS.map((skill, i) => `${skill.name} installed=${installed[i]} published=${published[i]}\n`).join('')
+
+  for (const [shell, flags] of [['sh', []], ['bash', ['--norc']], ['zsh', ['-f']]]) {
+    await t.test(shell, { skip: hasShell(shell) ? false : `${shell} is not installed` }, async () => {
+      const run = () =>
+        promisify(execFile)(shell, [...flags, '-c', local], { cwd: project, env: { PATH: process.env.PATH, HOME: home }, timeout: 30_000 }).then(
+          ({ stdout }) => ({ code: 0, stdout }),
+          (err) => ({ code: err.code, stdout: err.stdout })
+        )
+      const before = await snapshot(project)
+
+      served = whole
+      assert.deepEqual(await run(), { code: 0, stdout: lines(current) })
+
+      served = broken
+      const { code, stdout } = await run()
+      assert.equal(stdout, lines([current[0], 'unknown', 'unknown', 'unknown']))
+      assert.equal(code, 1)
+
+      assert.deepEqual(await snapshot(project), before)
+    })
+  }
+})
+
+// --- a skill does not look after its own updates (D-19) ---
+
+// Whether a skill downloads a published skill or compares versions.
+function checksItself(text) {
+  const joined = text.replace(/\\\n\s*/g, ' ')
+  return /\b(?:curl|wget)\b[^\n]*\/skills\/\S*skill\.md/.test(joined) || /\b(?:installed|published)=/.test(joined)
+}
+
+test('D-19: no skill fetches a published skill or compares versions in its own steps', async () => {
+  for (const bad of [
+    'curl -fsSL https://docs.example.test/skills/consuming-gaia-secrets/skill.md -o SKILL.md',
+    'curl -fsSL \\\n  -o .claude/x https://docs.example.test/skills/$name/skill.md',
+    'wget https://docs.example.test/skills/consuming-gaia-secrets-go/skill.md',
+    'echo "$name installed=$installed"',
+    'published=$(version < copy)'
+  ]) {
+    assert.ok(checksItself(bad), bad)
+  }
+  assert.ok(!checksItself('See https://docs.gaia.dev/skills/consuming-gaia-secrets and the installed version of the client.'))
+  for (const skill of list.SKILLS) assert.ok(!checksItself(await committed(skill)), skill.name)
+})
+
+// --- the changelog of each skill page (D-20) ---
+
+const FIRST_ENTRY = 'First versioned release. An installed copy without a version line is older: run the install command again.'
+
+// What is wrong with the changelog of a page of the skill at `version`.
+function changelogProblems(page, version) {
+  const sections = page.split('\n').filter((line) => line.startsWith('## '))
+  if (sections.at(-1) !== '## Changelog') return ['the last section is not ## Changelog']
+  const [lead, ...entries] = page.split('\n## Changelog\n')[1].split(/^### /m)
+  const problems = lead.trim() === '' ? [] : ['text before the first version heading']
+  if (entries.length === 0) return [...problems, 'no entry']
+  const parsed = entries.map((entry) => {
+    const [heading, ...body] = entry.split('\n')
+    return { heading, body: body.join('\n').trim() }
+  })
+  if (parsed[0].heading !== version) problems.push(`the newest entry is ${parsed[0].heading}, the skill is ${version}`)
+  for (const [i, { heading, body }] of parsed.entries()) {
+    if (!/^\d+\.\d+\.\d+$/.test(heading)) problems.push(`${heading} is not a version`)
+    if (i > 0 && !newer(parsed[i - 1].heading, heading)) problems.push(`${heading} is not older than the entry above it`)
+    if (body === '') problems.push(`${heading} is empty`)
+    // The first release is 1.0.0 and broke nothing; every later x.0.0 did.
+    if (i < parsed.length - 1 && /^\d+\.0\.0$/.test(heading)) {
+      for (const start of ['What broke:', 'What to do:']) {
+        if (!body.split('\n').some((line) => line.startsWith(start))) problems.push(`${heading} has no ${start} line`)
+      }
+    }
+  }
+  const oldest = parsed.at(-1)
+  if (oldest.heading !== '1.0.0' || oldest.body !== FIRST_ENTRY) problems.push('the oldest entry is not the first release')
+  return problems
+}
+
+test('D-20: the changelog rules accept one entry or many and name each fault', () => {
+  const page = (...entries) => `# x\n\n## Install\n\n## Changelog\n\n${entries.join('\n\n')}\n`
+  const first = `### 1.0.0\n\n${FIRST_ENTRY}`
+  const major = '### 2.0.0\n\nWhat broke: the flag.\n\nWhat to do: rename it.'
+  assert.deepEqual(changelogProblems(page(first), '1.0.0'), [])
+  assert.deepEqual(changelogProblems(page('### 2.10.0\n\nb', '### 2.9.0\n\na', major, first), '2.10.0'), [])
+  for (const [bad, version] of [
+    [page(), '1.0.0'],
+    [page(first), '1.0.1'],
+    [page(first, '### 1.0.1\n\nlater'), '1.0.0'],
+    [page('### 1.1.0', first), '1.1.0'],
+    [page(first, first), '1.0.0'],
+    [page('### 2.0.0\n\nWhat broke: the flag.', first), '2.0.0'],
+    [page('### 2.0.0\n\nWhat to do: rename it.', first), '2.0.0'],
+    [page('### 1.0.1\n\nonly a patch'), '1.0.1'],
+    [`${page(first)}\n## Later\n`, '1.0.0']
+  ]) {
+    assert.notDeepEqual(changelogProblems(bad, version), [], bad)
+  }
+})
+
+test('D-20: every skill page ends with its changelog, newest first', async () => {
+  for (const skill of list.SKILLS) {
+    assert.deepEqual(changelogProblems(await skillPage(skill), await versionOf(skill)), [], skill.name)
+  }
+})
+
+// --- what scripts/verify-site.mjs holds the served index to ---
+
+test('verify-site passes the served compare command only when it is the one the list yields', async (t) => {
+  const host = 'https://docs.example.test'
+  const install = list.installAllCommandOf(list.SKILLS, host)
+  const compare = (await indexCommands())[1]?.replaceAll(await defaultHost(), host)
+  assert.ok(compare, 'the skills index has no compare command')
+  const fence = (...blocks) => `# Agent skills\n\n${blocks.map((block) => `\`\`\`sh\n${block}\n\`\`\``).join('\n\n')}\n`
+  let index
+  const server = createServer((req, res) => {
+    res.writeHead(req.url === '/skills.md' ? 200 : 404, { 'content-type': 'text/markdown; charset=utf-8' })
+    res.end(req.url === '/skills.md' ? index : 'no such page\n')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const verdict = async (text) => {
+    index = text
+    const out = await promisify(execFile)(
+      process.execPath,
+      [path.join(appDir, 'scripts', 'verify-site.mjs'), `http://127.0.0.1:${server.address().port}`],
+      { env: { ...process.env, DOCS_HOST: host }, timeout: 60_000 }
+    ).then((run) => run.stdout, (err) => err.stdout)
+    return out.split('\n').find((line) => line.includes('compares installed versions'))
+  }
+  assert.match((await verdict(fence(install, compare))) ?? 'no such check', /^PASS /)
+  for (const bad of [fence(install), fence(install, `${compare} && true`), fence(install, compare, 'true')]) {
+    assert.match((await verdict(bad)) ?? 'no such check', /^FAIL /, bad)
   }
 })
