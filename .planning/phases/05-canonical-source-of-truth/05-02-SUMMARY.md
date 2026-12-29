@@ -80,7 +80,8 @@ coverage:
       - kind: unit
         ref: "libs/rust/tests/api_snapshot.rs"
         status: pass
-    human_judgment: false
+    human_judgment: true
+    rationale: "The plan says the snapshot includes gaiatest. lib.rs does not declare that module, so it is left out. The user must rule, before 05-16, whether the stub becomes part of the crate"
   - id: D4
     description: "CI runs the Rust client's own tests on every push and pull request"
     requirement: DOCS-09
@@ -147,8 +148,8 @@ Update the file in libs/rust with:
 
 ## Deviations from Plan
 
-**1. `gaiatest` is not in the snapshot**
-- **Found during:** Task 3
+**1. [Rule 4 - decision left to the user] `gaiatest` is not in the snapshot**
+- **Found during:** Task 3 (`dac8b73`)
 - **Issue:** The plan says the snapshot includes `gaiatest`. `lib.rs` has no `mod gaiatest`, so `gaiatest.rs` is not compiled and `gaia_client::gaiatest` cannot be imported.
 - **Choice:** Not listed, and the public API of the crate was not changed. A test fixture shows that a `pub mod gaiatest;` is picked up, so declaring the module and rerunning the update command adds it.
 - **Needs a decision:** whether the stub should be declared at all. Plan 05-16 expects a test server marked "not implemented" on the Rust page.
@@ -183,7 +184,11 @@ None added. `libs/rust/src/gaiatest.rs` is an older stub that the crate does not
 - **`libs/rust/README.md` is now out of date** (plan 05-24 edits it, and 05-16 reads it in full): it says to add `tonic = "0.11"` to name `tonic::Code`, requires "Rust 1.70 or later" (tonic 0.14 declares 1.88), and names `tonic-build`.
 - **Breaking release.** `GaiaError` exposes tonic 0.14 types and the minimum Rust version rises to 1.88. The crate version was not changed; `release.yml` sets it.
 - **Status text changed.** `tonic::Status` displayed `status: …, message: "…", details: […], metadata: …` in 0.11. In 0.14 it displays `code: '…'`, then `message: "…"` and `source: …` when present. Error rows and pasted-message fixtures for the Rust client must be captured from the new build. The published 0.0.2, which `examples/rust-actix` pins, still shows the old form.
-- **For 05-16:** signatures of the generated client's methods are written as in `proto.rs`, so they contain `super::`, and `list_secrets` names two types that are only reachable as `gaia_client::proto::…`.
+- **For 05-16**, about the page made from `api.json`:
+  - Signatures of the generated client's methods are written as in `proto.rs`, so they contain `super::`, and `list_secrets` names two types that are only reachable as `gaia_client::proto::…`.
+  - `GaiaClientClient`'s `new`, `with_origin` and `with_interceptor` have an empty `doc`.
+  - `GaiaClientClient.connect` exists only for `GaiaClientClient<Channel>`. Signatures do not carry the bounds of their `impl` block.
+  - `connect`, `get_secret`, `list_secrets` and `new` occur under more than one parent, so one heading per symbol needs the parent in it.
 - The removed todo `rust-client-tonic-upgrade.md` pointed at the TLS error cause item in `04-language-reference-integrations/deferred-items.md`. That item stays open: `tls.rs` was not touched.
 - `.planning/STATE.md` still lists the removed todo.
 
@@ -193,7 +198,7 @@ None.
 
 ## Next Phase Readiness
 
-`api.json` is ready for plan 05-14 to copy its format and for 05-16 to render. The guide run left its tagged `gaia-guide-*` image on this machine, as the runner does; no containers or sandboxes of it remain.
+`api.json` is ready for plan 05-14 to copy its format and for 05-16 to render. The guide runs leave tagged `gaia-guide-*` images on this machine, as the runner does. No guide container, network or sandbox folder remains.
 
 ---
 *Phase: 05-canonical-source-of-truth*
