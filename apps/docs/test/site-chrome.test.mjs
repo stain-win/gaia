@@ -60,10 +60,33 @@ test('R5: the layout builds its footer from footerText and the placeholder text 
   assert.doesNotMatch(layout, /Gaia documentation/)
 })
 
-test('the layout still imports only the theme stylesheet', async () => {
+test('the layout imports the theme stylesheet and then target-row.css, and no other', async () => {
   const layout = await read('../app/layout.jsx')
-  assert.equal((layout.match(/\.css/g) ?? []).length, 1)
-  assert.match(layout, /nextra-theme-docs\/style\.css/)
+  const sheets = [...layout.matchAll(/['"]([^'"]*\.css)['"]/g)].map((m) => m[1])
+  assert.deepEqual(sheets, ['nextra-theme-docs/style.css', './target-row.css'])
+})
+
+// The selectors of a stylesheet that nests nothing: the text before each `{`.
+// An at-rule shows up as a selector of its own, so it fails the comparison too.
+const selectors = (css) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{/g)].map((m) => m[1].trim())
+
+test('target-row.css holds exactly one rule, for tr:target', async () => {
+  // A missing file reads as no rules, so the failure names what is wanted.
+  const css = await read('../app/target-row.css').catch((error) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
+  assert.deepEqual(selectors(css), ['tr:target'])
+  assert.doesNotMatch(css, /@import/)
+})
+
+// The highlight is that one rule (D-15): no script paints a row. A text check,
+// so it covers the two files that run in the browser for it.
+test('the layout and the search wrapper set no style and no class', async () => {
+  for (const file of ['../app/layout.jsx', '../components/error-search.jsx']) {
+    assert.doesNotMatch(await read(file), /style=|\.style\b|className|classList|setAttribute|<style/, file)
+  }
 })
 
 test('R4: not-found.jsx is the theme NotFoundPage with the contract copy and no styling', async () => {
