@@ -502,7 +502,36 @@ async function fixtureGuide(page, { client } = {}) {
 
 const NO_WAIVERS = 'waivers.txt'
 const runFixture = (dir, options) =>
-  runner.runGuide('fixture', { guidesDir: dir, waiverFile: path.join(dir, NO_WAIVERS), ...options })
+  runner.runGuide('fixture', { guidesDir: dir, waiverFile: path.join(dir, NO_WAIVERS), images: rebuilt(), ...options })
+
+// --- the image the service ran ---
+
+const OLD = `sha256:${'a'.repeat(64)}`
+const NEW = `sha256:${'b'.repeat(64)}`
+
+/** What one read of a Compose service finds: the images built for it, and those its containers run. */
+const reading = (built, ran, project = 'mine') => ({ built, ran: ran.map((image) => ({ image, project })) })
+
+/**
+ * An image reader that answers the read at the swap with `atSwap` and the one at
+ * the end with `atEnd`; each gets the run's Compose project, which labels what it
+ * built. An Error is thrown instead.
+ */
+function fakeImages(atSwap, atEnd, asked = []) {
+  const answers = [atSwap, atEnd]
+  return async (project, service) => {
+    asked.push({ project, service })
+    const answer = answers.shift()
+    assert.notEqual(answer, undefined, 'the images are read at the swap and at the end, no more')
+    if (answer instanceof Error) throw answer
+    return { built: answer.built, ran: answer.ran.map((r) => ({ ...r, project: r.project === 'mine' ? project : r.project })) }
+  }
+}
+
+/** A page that builds the service only after the swap. */
+function rebuilt(asked) {
+  return fakeImages(reading([], []), reading([NEW], [NEW]), asked)
+}
 
 /** A recipe that records what the runner asked of it and reports `source`. */
 function fakeClients(events, source) {
@@ -600,6 +629,102 @@ test('a project completed only by the last block fails under --local-libs: nothi
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+// Writes the whole project and starts it, so the image exists before the swap.
+const WRITE_AND_START = block(WRITE_MANIFEST, WRITE_DOCKERFILE) + block('echo done') + done
+
+async function judgeImages(images, { localLibs = true } = {}) {
+  const dir = await fixtureGuide(WRITE_AND_START, { client: CLIENT })
+  const lines = []
+  try {
+    const result = await runFixture(dir, {
+      localLibs,
+      clients: fakeClients([], localLibs ? 'local' : 'published'),
+      images,
+      log: (line) => lines.push(line)
+    })
+    return { result, log: lines.join('\n') }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+test('a page that writes and starts its project in one block is refused: the image predates the swap', async () => {
+  const asked = []
+  const { result } = await judgeImages(fakeImages(reading([OLD], [OLD]), reading([OLD], [OLD]), asked))
+  assert.equal(result.ok, false, 'the service ran the published client')
+  assert.match(result.reason, /client proof failed for ~\/app.*started the service app from an image built before the swap/)
+  assert.equal(asked.length, 2)
+  for (const { project, service } of asked) {
+    assert.equal(service, 'app')
+    assert.match(project, /^gaia-guide-fixture-[0-9a-f]{8}$/)
+  }
+})
+
+test('an image built before the swap is refused also when nothing had started it', async () => {
+  const { result } = await judgeImages(fakeImages(reading([OLD], []), reading([OLD], [OLD])))
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /before the swap/)
+})
+
+test('a service that ran an image built after the swap passes, and the image is logged', async () => {
+  const { result, log } = await judgeImages(fakeImages(reading([OLD], [OLD]), reading([NEW], [NEW])))
+  assert.deepEqual(result, { ok: true, reason: '' })
+  assert.match(log, new RegExp(`app ran ${NEW.slice(0, 19)}`))
+})
+
+test('no container of the service, an image of unknown origin or a failed read refuses the run', async () => {
+  const none = reading([], [])
+  const refused = [
+    [fakeImages(none, reading([NEW], [])), /no container of the service app/],
+    [fakeImages(none, reading([NEW], [NEW, OLD])), /different images/],
+    [fakeImages(none, reading([], [NEW], 'another')), /not built by this run/],
+    [fakeImages(new Error('docker: daemon gone'), reading([NEW], [NEW])), /before the swap could not be read/],
+    [fakeImages(none, new Error('docker: daemon gone')), /daemon gone/]
+  ]
+  for (const [images, reason] of refused) {
+    const { result } = await judgeImages(images)
+    assert.equal(result.ok, false, String(reason))
+    assert.match(result.reason, reason)
+  }
+})
+
+test('a run with the published client is judged as before: no image is read', async () => {
+  const asked = []
+  const { result } = await judgeImages(fakeImages(new Error('not read'), new Error('not read'), asked), { localLibs: false })
+  assert.deepEqual(result, { ok: true, reason: '' })
+  assert.deepEqual(asked, [])
+})
+
+test('the images of a service are read by its Compose labels; one-off containers do not count', async () => {
+  const { serviceImages } = await swapModule()
+  const container = 'c'.repeat(64)
+  const calls = []
+  const run = async (command, args) => {
+    calls.push([command, ...args].join(' '))
+    const what = args[0] === 'image' ? args[1] : args[0]
+    const output = {
+      ls: `${OLD}\n${NEW}\n`,
+      ps: `WARNING: a warning on stderr\n${container}\n`,
+      inspect: args[0] === 'image' ? 'gaia-guide-x-1\n' : `${NEW}\n`
+    }[what]
+    return { code: 0, output }
+  }
+  const found = await serviceImages('gaia-guide-x-1', 'go-service', { run })
+  assert.deepEqual(found, { built: [OLD, NEW], ran: [{ image: NEW, project: 'gaia-guide-x-1' }] })
+  const labels = '--filter label=com.docker.compose.project=gaia-guide-x-1 --filter label=com.docker.compose.service=go-service'
+  assert.deepEqual(calls, [
+    `docker image ls --no-trunc -q ${labels}`,
+    `docker ps -a -q --no-trunc ${labels} --filter label=com.docker.compose.oneoff=False`,
+    `docker inspect --type container --format {{.Image}} ${container}`,
+    `docker image inspect --format {{index .Config.Labels "com.docker.compose.project"}} ${NEW}`
+  ])
+
+  const failing = async () => ({ code: 1, output: 'Cannot connect to the Docker daemon\n' })
+  await assert.rejects(serviceImages('p', 's', { run: failing }), /exited 1.*Cannot connect/)
+  const unreadable = async (command, args) => ({ code: 0, output: args[0] === 'ps' ? `${container}\n` : '' })
+  await assert.rejects(serviceImages('p', 's', { run: unreadable }), /image of container/)
 })
 
 test('--local-libs with a spec that has no client key is a usage error', async () => {
