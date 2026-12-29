@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
+import { matchErrors } from '../scripts/lib/error-match.mjs'
 import { matchGroup, resultLists } from '../scripts/lib/search-results.mjs'
 
 const hit = (id, message = 'daemon is locked') => ({
@@ -198,5 +199,16 @@ test('every synthetic option has its own address with a # part', async () => {
     assert.equal(new Set(options).size, options.length, options.join(' '))
     assert.equal(new Set(urls(list)).size, list.length, urls(list).join(' '))
     assert.ok(urls(list).every((url) => url.includes('#') && !options.includes(url)))
+  }
+})
+
+test('a query with markup, quotes, emoji and combining characters is compared as text and listed nowhere', async () => {
+  const query = '<img src=x onerror=alert(1)> "it\'s" & \u{1F512} cafe\u0301: daemon is locked'
+  const hits = matchErrors(query, [locked])
+  assert.deepEqual(hits, [locked])
+  const { later } = await full(query, hits, found([]))
+  assert.deepEqual(later, [matchGroup([locked])])
+  for (const piece of ['<img', 'alert', '\u{1F512}', 'cafe']) {
+    assert.ok(!JSON.stringify(later).includes(piece), piece)
   }
 })
