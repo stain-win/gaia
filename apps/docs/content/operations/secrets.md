@@ -1,11 +1,11 @@
 ---
 title: "Working with secrets"
-description: "Write a client policy that lets one service read exactly the secrets it needs, set it, and see why a read is refused."
+description: "Decide with a policy what each service can read, move secrets in and out with a JSON file, and run a program with secrets in its environment."
 ---
 
 # Working with secrets
 
-This page is for the person who decides what each service can read.
+This page is for the person who decides what each service can read, puts the secrets in, and starts programs that need them.
 
 ## Policies
 
@@ -129,3 +129,182 @@ Compare that path with the rules in `gaia policy get my-app`. The daemon refuses
 A listing does not fail for a secret that the policy does not allow: it leaves the secret out, and the daemon log says how many were left out. For a client that has no policy at all, the listing itself is refused with `client my-app has no policy`, and the Go client library reports this as soon as it connects.
 
 The daemon log records a read that succeeded, as `secret accessed`, but has no line for a refused `GetSecret`. With [audit logging](/operations/audit-logging) on, refused calls are recorded. For the other status codes, see [When a fetch fails](/concepts#when-a-fetch-fails) and the [policy.access](/troubleshooting/policy.access) check.
+
+## Import and export
+
+[`gaia secrets import`](/reference/cli/secrets-import) puts the secrets of a JSON file into the daemon, and [`gaia secrets export`](/reference/cli/secrets-export) writes stored secrets back out. Both need the admin certificate and an unlocked daemon. The CLI has no command for a single secret: to add one from the command line, import a file with one entry. In the [Docker Compose setup](/deployment/docker-compose) these commands run in the `admin` container, so a file to import must be in a folder that the container mounts.
+
+### The file
+
+A file has three levels: the client that owns the secrets, the namespace, and the secret ids with their values. This one holds two secrets of `my-app` and one shared secret.
+
+> [!WARNING]
+>
+> A file to import holds its secrets in the clear. Make it readable by you only, keep it out of version control, and delete it after the import.
+
+Save this as `secrets.json`:
+
+```json
+{
+  "my-app": {
+    "production": {
+      "database_url": "postgres://my-app:made-up@db.example.com/my_app",
+      "api_key": "made-up-api-key"
+    }
+  },
+  "common": {
+    "common": {
+      "log_level": "info"
+    }
+  }
+}
+```
+
+- Every client in the file must already be [registered](/reference/cli/clients-register). `common`, for [shared secrets](#shared-secrets-in-common), always exists.
+- Client names, namespaces and ids are 1-63 lowercase letters, digits, hyphens or underscores, and start and end with a letter or a digit.
+- Every value is a string. Write `"5432"`, not `5432`.
+
+### Import a file
+
+```sh
+chmod 600 secrets.json
+gaia secrets import secrets.json
+```
+
+An import is all or nothing. If one name breaks the rule, one client is not registered or one secret already exists, the command fails and writes nothing.
+
+To change secrets that exist, add `--overwrite`. It replaces the secrets that are in the file and leaves all others as they are. An import never removes a secret.
+
+```sh
+gaia secrets import --overwrite secrets.json
+```
+
+Once the import has succeeded, delete the file:
+
+```sh
+rm secrets.json
+```
+
+### Export secrets
+
+| Flags | What is exported |
+| --- | --- |
+| none | Every secret of every client, `common` included. |
+| `--client my-app` | The secrets that `my-app` owns. Shared secrets are not added. |
+| `--client my-app --namespace production` | One namespace of that client. `--namespace` needs `--client`. |
+
+The result has the same shape as the file above. It holds secrets only: no clients, certificates or policies.
+
+> [!WARNING]
+>
+> An export is every selected secret in the clear. Write it to a new file that only you can read, and delete it as soon as you have used it.
+
+`mktemp` creates such a file. A `umask` is not enough for a file that already exists, because the file keeps its old permissions.
+
+```sh
+export_file=$(mktemp)
+gaia secrets export --client my-app > "$export_file"
+```
+
+Check that the export succeeded. When it fails, for a client that does not exist or a daemon that is locked, the file is not empty: it holds a partial result and the error message. A namespace that does not exist is not an error: the result holds no secrets.
+
+`--format yaml` writes YAML for reading only. `gaia secrets import` reads JSON, and the YAML output does not quote every value that needs it, so a YAML parser can change a value such as `true` or `0123`.
+
+### Change secrets through a file
+
+A round trip changes many values at once:
+
+1. Export to a new file, as above.
+2. Edit the values in `"$export_file"`.
+3. Import it over the stored secrets:
+
+   ```sh
+   gaia secrets import --overwrite "$export_file"
+   ```
+
+4. Delete the file:
+
+   ```sh
+   rm "$export_file"
+   ```
+
+To copy secrets into another Gaia daemon, register the same client names there first. The import does not create clients.
+
+## Run a command with secrets
+
+[`gaia exec`](/reference/cli/exec) reads secrets from the daemon, adds them to the environment as variables, and runs your command as a child process. It suits a program that takes its configuration from environment variables.
+
+### Which secrets it gets
+
+`gaia exec` asks with the certificate that its configuration names:
+
+| Certificate | Secrets |
+| --- | --- |
+| The admin certificate, which the configuration on your admin machine names | The shared secrets of `common` only. No client's own secrets. |
+| A client's bundle | That client's own secrets and the shared ones, where its policy grants both `read` and `list`. |
+
+To run a program as `my-app`, give `gaia exec` a configuration that names the bundle of that client. For a bundle in `./certs/my-app` and a daemon on the same machine, save this as `my-app-client.yaml`:
+
+```yaml
+daemon:
+  listen_addr: 127.0.0.1:50051
+tls:
+  certs_directory: ./certs/my-app
+gaia_client_cert_file: my-app.crt
+gaia_client_key_file: my-app.key
+```
+
+Then list what the program would get. `--dry-run` prints the names of the variables, never the values, and runs nothing:
+
+```sh
+gaia -c my-app-client.yaml exec --dry-run
+```
+
+`-n production` keeps one namespace. It narrows the shared secrets too: they come only with `-n common`, and then only those in the shared namespace `common`. So with the admin certificate, any other `-n` gives nothing.
+
+### Variable names
+
+A variable is named `GAIA_`, the namespace, `_` and the id, in upper case. Any character that is not a letter, a digit or `_` becomes `_`. For the secret `production/database_url`:
+
+| Flags | Variable |
+| --- | --- |
+| none | `GAIA_PRODUCTION_DATABASE_URL` |
+| `--strip-prefix` | `PRODUCTION_DATABASE_URL` |
+| `--no-namespace` | `GAIA_DATABASE_URL` |
+| `--strip-prefix --no-namespace` | `DATABASE_URL` |
+
+A secret replaces an inherited variable of the same name.
+
+Two secrets can end up with one name, such as `api-key` and `api_key` in one namespace. With `--no-namespace` the command then does not run, and the error names both secrets. Without it, one of the two wins, and not always the same one.
+
+### Run the command
+
+Put `--` before the command. Without it, `gaia` reads the command's flags as its own.
+
+```sh
+gaia -c my-app-client.yaml exec -n production --strip-prefix --no-namespace -- sh -c 'echo "DATABASE_URL has ${#DATABASE_URL} characters"'
+```
+
+Replace the `sh -c` part with your program, for example `node server.js`. To use a variable on the command line itself, keep the single quotes: in double quotes your own shell fills the variable in before `gaia` runs.
+
+- When the daemon is locked or cannot be reached, the command is not started and `gaia exec` exits with 1.
+- When the command runs, `gaia exec` exits with its exit status. A command that is ended by a signal gives 255, and a command that cannot be started gives 1.
+- Finding no secrets is not an error. The command starts anyway, so read the `Injected` line that `gaia exec` prints to standard error.
+- The values are read once, before the command starts. After you change a secret, restart the command.
+
+### Stop the command
+
+`gaia exec` does not pass signals on to the command.
+
+- Ctrl+C in a terminal reaches both. `gaia` ends at once, while your program may still be shutting down.
+- A signal sent only to the `gaia` process ends `gaia` and leaves your program running. To stop the program, signal it, or signal the whole process group.
+
+This matters for a service manager or a container that has to stop your program cleanly. There, let the program read its secrets itself, with a [client library](/integrations).
+
+### Who can see the values
+
+> [!WARNING]
+>
+> Environment variables are not private. Other processes of the same user, and the root user, can read the environment of your command, and every program that the command starts inherits it.
+
+Where that matters, do not use `gaia exec`. The services in the [integration guides](/integrations) read their secret over the API and keep it in memory.
