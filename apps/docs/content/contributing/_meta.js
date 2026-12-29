@@ -1,4 +1,5 @@
 export default {
   index: 'Overview',
-  building: 'Building from source'
+  building: 'Building from source',
+  releasing: 'Releasing and publishing'
 }

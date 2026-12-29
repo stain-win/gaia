@@ -6,6 +6,7 @@
 /concepts
 /contributing
 /contributing/building
+/contributing/releasing
 /deployment
 /deployment/ansible
 /deployment/docker-compose
