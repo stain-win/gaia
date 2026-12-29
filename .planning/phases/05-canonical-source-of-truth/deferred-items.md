@@ -71,3 +71,43 @@
 - From 05-13: the audit logger drops entries when its buffer is full
   status: open
   **What:** It counts them (`apps/gaia/audit/logger.go`).
+
+- From 05-14: HIGH: Go `gaiatest.NewServer` cannot be used
+  status: open
+  **What:** `Server.CertDir` in `libs/go/gaiatest/server.go` points at `gaia-dev/certs`, but `gaia start --ephemeral` writes the certificates to its own temporary folder (`configureEphemeralMode` in `apps/gaia/cmd/daemon.go`). The Go page warns about it.
+
+- From 05-14: each `gaiatest.NewServer` run leaves private keys behind
+  status: open
+  **What:** `Cleanup` kills the daemon, so its `gaia-ephemeral-*` folder with `ca.key` and `gaia_client.key` stays in the system temp folder.
+
+- From 05-14: the tests of `libs/go` fail outside this repository
+  status: open
+  **What:** `prose_test.go` reads a file of `apps/docs`, which the published module does not hold.
+
+- From 05-14: the comment on `client.Config.Insecure` misleads
+  status: open
+  **What:** It says "For development only", but the daemon accepts only mutual TLS, so such a client never connects.
+
+- From 05-15: the dev Docker image does not start
+  status: open
+  **What:** It exits 1 with "initial setup not complete": the database is written to `/gaia-dev` and read from `/tmp/gaia-dev`.
+
+- From 05-15: the sample app of the repository Compose stack needs a file nobody mentions
+  status: open
+  **What:** It fails unless `seed/secrets.json` exists. The file is not in the repository and the README does not name it.
+
+- From 05-15: the Ansible role
+  status: open
+  **What:** The README's `group_vars/all/` step makes Ansible ignore `group_vars/all.yml`. The Docker ACL covers only `/etc/gaia/certs`, and a key it covers gets mode 0640, which `cert.permissions` refuses. The firewall opens the port to every address while the allowed list is empty. The backup copies the live database into a 0750 directory.
+
+- From 05-15: `gaia doctor` exits 1 on a new deployment
+  status: open
+  **What:** `gaia_client` has no policy there.
+
+- From 05-15: `ListSecretsStream` strips null bytes from values
+  status: open
+  **What:** `apps/gaia/daemon/daemon_secrets.go`. Open since the 2026 security review.
+
+- From 05-28: the major-version rule of D-18 fires often
+  status: open
+  **What:** Over past edits it asks for a major bump in 7 of 11 edits of the base skill, 3 of 8 Next.js, 1 of 8 Rust and 0 of 6 Go. It also counts flags of other tools and paths in sample output. Keep or narrow is the user's decision.
