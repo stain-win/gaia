@@ -15,6 +15,7 @@
 /operations
 /operations/audit-logging
 /operations/install
+/operations/secrets
 /quickstart
 /reference
 /reference/cli
