@@ -333,6 +333,34 @@ test('each example test rule finds the workflow that breaks it', async (t) => {
   }
 })
 
+// The docs generator's tests read libs/ and apps/docs, which are outside its Go
+// module, so the Go test cache does not see them change and can repeat a pass.
+const DOCGEN_TESTS = 'cd apps/gaia && go test -count=1 ./internal/docgen/...'
+
+function docgenTestProblems(workflow) {
+  const job = workflow.jobs?.test
+  const step = job?.steps?.find((s) => s.run?.trim() === DOCGEN_TESTS)
+  if (!step) return ['jobs.test: does not run the docs generator tests without the cache']
+  const skips = ['if', 'continue-on-error'].filter((key) => job[key] !== undefined || step[key] !== undefined)
+  return skips.map((key) => `jobs.test: the docs generator tests have ${key}`)
+}
+
+test('CI runs the docs generator tests without the test cache', async (t) => {
+  assert.deepEqual(docgenTestProblems(await readWorkflow()), [])
+  const docgenStep = (w) => w.jobs.test.steps.find((s) => s.run?.trim() === DOCGEN_TESTS)
+  for (const [name, mutate] of Object.entries({
+    'the cache allowed': (w) => (docgenStep(w).run = DOCGEN_TESTS.replace(' -count=1', '')),
+    'a condition on the step': (w) => (docgenStep(w).if = 'false'),
+    'the result ignored': (w) => (docgenStep(w).run += ' || true')
+  })) {
+    await t.test(name, async () => {
+      const workflow = await readWorkflow()
+      mutate(workflow)
+      assert.notDeepEqual(docgenTestProblems(workflow), [])
+    })
+  }
+})
+
 // D-18: the skill versions are compared with the pull request base, and on a
 // push with the commit before it, because an administrator can bypass the pull
 // request.

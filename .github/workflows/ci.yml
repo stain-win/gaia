@@ -63,6 +63,11 @@ jobs:
       - name: Run tests
         run: make test
 
+      # These tests read libs/ and apps/docs, outside the Go module, so a cached
+      # result could repeat a pass after a client page or api.json changed.
+      - name: Run the docs generator tests without the test cache
+        run: cd apps/gaia && go test -count=1 ./internal/docgen/...
+
       - name: Run Go client library tests
         run: cd libs/go && GOWORK=off go test -count=1 ./...
 
