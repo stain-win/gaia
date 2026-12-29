@@ -324,10 +324,12 @@ The run above does not check your service's certificate files: `cert.valid` and
 bundle that other users can read still passes.
 `gaia doctor --bundle <dir>` runs those two checks on a service's certificate
 folder instead. Here it runs in the admin container, like the command above, and
-`<dir>` is `/creds/my-service`. Releases up to 0.0.2 do not have it. On those
-releases, check the mode with `ls -l ~/gaia-compose/state/creds/my-service/`:
-`my-service.key` must show `-rw-------`, and if it does not, run `chmod 600` on
-it.
+`<dir>` is `/creds/my-service`. A `chmod` printed by that run names the path
+inside the container, so run `chmod 600` on the host instead, on
+`~/gaia-compose/state/creds/my-service/my-service.key`. Releases up to 0.0.2 do
+not have the option. On those releases, check the mode with
+`ls -l ~/gaia-compose/state/creds/my-service/`: `my-service.key` must show
+`-rw-------`, and if it does not, run `chmod 600` on it.
 
 When every check passes, the service can read its secret. Done.
 
