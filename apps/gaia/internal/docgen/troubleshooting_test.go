@@ -50,22 +50,25 @@ func TestTroubleshootingSection_Owns(t *testing.T) {
 	if s.Name() != "troubleshooting" {
 		t.Errorf("Name = %q, want troubleshooting", s.Name())
 	}
-	if got := strings.Join(s.Owns(), ","); got != "content/troubleshooting" {
-		t.Errorf("Owns = %q, want content/troubleshooting", got)
+	if got := strings.Join(s.Owns(), ","); got != "content/troubleshooting,generated/errors.json" {
+		t.Errorf("Owns = %q, want content/troubleshooting,generated/errors.json", got)
 	}
 }
 
 // TestTroubleshootingPages_FollowTheCatalog proves one page per catalog entry
-// plus the index: an extra check yields an extra page, a removed one removes it.
+// plus the index and the error table's three files: an extra check yields an extra page, a removed one removes it.
 func TestTroubleshootingPages_FollowTheCatalog(t *testing.T) {
 	cat := troubleshootingCatalog()
 
 	got := sortedKeys(renderTroubleshootingFiles(t, cat))
 	want := []string{
+		"content/troubleshooting/_meta.js",
 		"content/troubleshooting/alpha.ready.md",
 		"content/troubleshooting/beta.valid.md",
+		"content/troubleshooting/errors.md",
 		"content/troubleshooting/gamma.open.md",
 		"content/troubleshooting/index.md",
+		"generated/errors.json",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("pages =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -194,18 +197,22 @@ func TestTroubleshootingLiveCatalog(t *testing.T) {
 	pages := renderTroubleshootingFiles(t, daemon.CheckCatalog())
 	got := sortedKeys(pages)
 	want := []string{
+		"content/troubleshooting/_meta.js",
 		"content/troubleshooting/cert.permissions.md",
 		"content/troubleshooting/cert.valid.md",
 		"content/troubleshooting/daemon.reachable.md",
 		"content/troubleshooting/database.unlocked.md",
+		"content/troubleshooting/errors.md",
 		"content/troubleshooting/index.md",
 		"content/troubleshooting/policy.access.md",
+		"generated/errors.json",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("pages =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for p, page := range pages {
-		if strings.HasSuffix(p, "/index.md") {
+		// Only the check pages name their own address.
+		if strings.HasSuffix(p, "/index.md") || strings.HasSuffix(p, "/errors.md") || !strings.HasSuffix(p, ".md") {
 			continue
 		}
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "content/troubleshooting/"), ".md")

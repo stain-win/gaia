@@ -66,4 +66,5 @@
 /troubleshooting/cert.valid
 /troubleshooting/daemon.reachable
 /troubleshooting/database.unlocked
+/troubleshooting/errors
 /troubleshooting/policy.access

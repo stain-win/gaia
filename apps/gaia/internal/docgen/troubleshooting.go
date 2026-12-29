@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/daemon"
+	"github.com/stain-win/gaia/apps/gaia/internal/errorcatalog"
 )
 
 // troubleshootingDir is the directory the troubleshooting section owns,
@@ -21,14 +22,17 @@ var checkIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$
 func init() { Register(troubleshootingSection{catalog: daemon.CheckCatalog}) }
 
 // troubleshootingSection renders the pages `remediation.docs_url` points at,
-// from the doctor check registry (D-07). catalog is daemon.CheckCatalog; it is
-// a field so a test can render a synthetic registry.
+// from the doctor check registry (D-07), and the error table from the error
+// catalog. catalog is daemon.CheckCatalog; it is a field so a test can render a
+// synthetic registry.
 type troubleshootingSection struct {
 	catalog func() []daemon.CheckInfo
 }
 
-func (troubleshootingSection) Name() string   { return "troubleshooting" }
-func (troubleshootingSection) Owns() []string { return []string{troubleshootingDir} }
+func (troubleshootingSection) Name() string { return "troubleshooting" }
+func (troubleshootingSection) Owns() []string {
+	return []string{troubleshootingDir, errorsJSONFile}
+}
 
 func (s troubleshootingSection) Render(Inputs) ([]File, error) {
 	catalog := s.catalog
@@ -52,7 +56,36 @@ func (s troubleshootingSection) Render(Inputs) ([]File, error) {
 		}
 		files = append(files, File{Path: troubleshootingDir + "/" + c.ID + ".md", Content: []byte(page)})
 	}
-	return files, nil
+
+	entries, err := errorcatalog.Load()
+	if err != nil {
+		return nil, err
+	}
+	table, err := renderErrorsPage(entries)
+	if err != nil {
+		return nil, err
+	}
+	data, err := renderErrorsJSON(entries)
+	if err != nil {
+		return nil, err
+	}
+	return append(files,
+		File{Path: errorsPageFile, Content: []byte(table)},
+		File{Path: errorsJSONFile, Content: data},
+		File{Path: troubleshootingDir + "/_meta.js", Content: []byte(renderTroubleshootingMeta(checks))},
+	), nil
+}
+
+// renderTroubleshootingMeta renders the folder's sidebar order: the overview,
+// the error table, then the checks in registry order. Without it the site
+// orders by address and the table is lost among the checks. A check id holds no
+// quote (checkIDPattern), so it needs no escaping.
+func renderTroubleshootingMeta(checks []daemon.CheckInfo) string {
+	entries := []string{"  index: 'Overview'", "  errors: '" + errorsTitle + "'"}
+	for _, c := range checks {
+		entries = append(entries, "  '"+c.ID+"': '"+c.ID+"'")
+	}
+	return "export default {\n" + strings.Join(entries, ",\n") + "\n}\n"
 }
 
 // validateCatalog rejects a registry the pages cannot be built from: no
@@ -64,7 +97,8 @@ func validateCatalog(checks []daemon.CheckInfo) error {
 	}
 	seen := map[string]bool{}
 	for _, c := range checks {
-		if !checkIDPattern.MatchString(c.ID) || c.ID == "index" {
+		// "index" and "errors" are pages of this folder already.
+		if !checkIDPattern.MatchString(c.ID) || c.ID == "index" || c.ID == "errors" {
 			return fmt.Errorf("check id %q is not a dotted lowercase id usable as a page name", c.ID)
 		}
 		if seen[c.ID] {
@@ -183,6 +217,8 @@ func renderTroubleshootingIndex(checks []daemon.CheckInfo) (string, error) {
 	b.WriteString("`gaia doctor` runs a fixed set of checks against this machine and reports each one as `pass`, `fail` or `skipped`. " +
 		"A failing check carries a fix command and a link to its page below. " +
 		"The pages are generated from the same list the binary runs, so each lists exactly the fixes `gaia doctor` can print.\n\n")
+	b.WriteString("## Find an error message\n\n")
+	b.WriteString("Paste the message into search, or look it up in [Error messages](/troubleshooting/errors).\n\n")
 	b.WriteString("## Run the checks\n\n")
 	b.WriteString("Print a readable report:\n\n")
 	b.WriteString(FencedBlock("sh", "gaia doctor"))

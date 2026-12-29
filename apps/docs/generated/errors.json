@@ -1,0 +1,10 @@
+[
+  {
+    "id": "daemon-locked",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "daemon is locked",
+    "cause": "The daemon is running but has not been unlocked, so it cannot decrypt anything."
+  }
+]

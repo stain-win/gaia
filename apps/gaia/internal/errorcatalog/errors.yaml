@@ -1,0 +1,18 @@
+# The one hand-written table of the error messages a user can meet (D-12, D-13).
+# `make docs-generate` renders /troubleshooting/errors and the data the site's
+# search box matches against from this file.
+#
+#   id        the row's address, /troubleshooting/errors#<id>: lower case,
+#             digits and hyphens; never renamed once published
+#   surfaces  where the message is printed: cli, doctor, daemon, go, rust, js
+#   message   the message as printed, with <name> for each part that varies
+#   cause     one sentence, present tense; markdown
+#   fix       one or two sentences that start with a verb; markdown
+#   docs      optional site path of a longer procedure
+- id: daemon-locked
+  surfaces: [daemon]
+  message: daemon is locked
+  cause: The daemon is running but has not been unlocked, so it cannot decrypt anything.
+  fix:
+    - Unlock it with `gaia unlock`.
+  docs: /troubleshooting/database.unlocked

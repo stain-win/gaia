@@ -7,6 +7,10 @@ description: "What each gaia doctor check verifies, and the command that fixes i
 
 `gaia doctor` runs a fixed set of checks against this machine and reports each one as `pass`, `fail` or `skipped`. A failing check carries a fix command and a link to its page below. The pages are generated from the same list the binary runs, so each lists exactly the fixes `gaia doctor` can print.
 
+## Find an error message
+
+Paste the message into search, or look it up in [Error messages](/troubleshooting/errors).
+
 ## Run the checks
 
 Print a readable report:
