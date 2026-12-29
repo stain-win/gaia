@@ -210,6 +210,27 @@ test('a gRPC code and other capital words are not environment variables', () => 
   assert.deepEqual(names, [])
 })
 
+test('a gRPC code that a skill gains needs a patch version only', async (t) => {
+  const tree = await repo(t)
+  const body = [
+    BODY,
+    'A `NOT_FOUND` answer means no such secret.',
+    '',
+    '```text',
+    'the daemon answered with one of',
+    '  PERMISSION_DENIED: the policy does not allow it',
+    '```',
+    '',
+    '```sh',
+    '# the client prints',
+    '#   UNAUTHENTICATED: the certificate was revoked',
+    '  UNAVAILABLE: the daemon is not there',
+    '```'
+  ].join('\n')
+  await tree.set(GO, { version: '1.0.1', body })
+  assert.deepEqual(await tree.check(), [])
+})
+
 test('a variable counts where it is assigned or used with a dollar sign', () => {
   const body = [
     '```sh',
