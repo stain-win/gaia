@@ -48,7 +48,7 @@ The text below is copied verbatim from `05-CONTEXT.md`.
 
 #### Folded code work
 
-- **D-21:** `gaia doctor` gains a way to be **pointed at a service's certificate folder** and run `cert.valid` and `cert.permissions` on it. The set stays at exactly five checks (Phase 1 D-24), the client libraries do not change, and the affected troubleshooting pages and skills are updated with it.
+- **D-21:** `gaia doctor` gains a way to be **pointed at a service's certificate folder** and run `cert.valid` and `cert.permissions` on it. The set stays at exactly five checks (Phase 1 D-24), the client libraries do not change, and the affected troubleshooting pages and skills are updated with it. **Ruling (User 2026-12-29):** the base skill gives the command with the option once, tied to the generated flag table by a test; the integration guides link the reference page instead.
 - **D-22:** The `cert.valid` troubleshooting page gains a **revoked-client case**, and its lost-certificate steps say to **ask the operator first**.
 - **D-23:** An **interrupted guide run no longer leaves its sandbox behind** with keys and a passphrase file in it.
 - **D-24:** `cargo fmt --check` passes in `examples/rust-actix`.

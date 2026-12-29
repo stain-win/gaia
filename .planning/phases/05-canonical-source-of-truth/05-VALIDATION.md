@@ -126,6 +126,8 @@ The planner adds one row per task in the table below this one.
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
+The user's ruling on D-21 (2026-12-29: the base skill gives the `--bundle` option once, the guides link the reference) is what 05-03-T3 checks; no row changed.
+
 ### Which plan may write shared output, per wave
 
 A plan's own check must not fail because of another plan in the same wave. Two things are shared, so each wave has at most one plan that uses them.
