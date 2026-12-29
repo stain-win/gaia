@@ -10,3 +10,5 @@ Each library reads secrets from the Gaia daemon over mTLS with a client certific
 | Library | Install | Guide |
 | --- | --- | --- |
 | [Go](/reference/clients/go) | `go get github.com/stain-win/gaia/libs/go` | [Go guide](/integrations/go) |
+| [Rust](/reference/clients/rust) | `cargo add gaia-client` | [Rust guide](/integrations/rust-actix) |
+| [JavaScript](/reference/clients/javascript) | `npm install @stain-win/gaia-client` | [JavaScript guide](/integrations/nextjs) |
