@@ -22,7 +22,9 @@ const (
 	configDir = "apps/gaia/config"
 	daemonDir = "apps/gaia/daemon"
 	cmdDir    = "apps/gaia/cmd"
-	goLibDir  = "libs/go"
+	// The client the commands dial with: its errors are printed by the CLI.
+	dialDir  = "apps/gaia/internal/grpcclient"
+	goLibDir = "libs/go"
 )
 
 var (
@@ -34,7 +36,7 @@ var (
 	// Rust and JavaScript sources are not Go, so a row of theirs has nowhere to
 	// be found yet and is reported dead.
 	surfaceDirs = map[string][]string{
-		"cli":    {cmdDir, errorsDir, configDir, daemonDir},
+		"cli":    {cmdDir, dialDir, errorsDir, configDir, daemonDir},
 		"daemon": sentinelDirs,
 		"doctor": {daemonDir},
 		"go":     {goLibDir},

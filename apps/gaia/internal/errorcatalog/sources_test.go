@@ -19,10 +19,11 @@ const (
 func syntheticTree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	tree := map[string]string{
-		"apps/gaia/internal/errors/doc.go": "package errors\n",
-		"apps/gaia/config/doc.go":          "package config\n",
-		"apps/gaia/daemon/doc.go":          "package daemon\n",
-		"apps/gaia/cmd/doc.go":             "package cmd\n",
+		"apps/gaia/internal/errors/doc.go":     "package errors\n",
+		"apps/gaia/config/doc.go":              "package config\n",
+		"apps/gaia/daemon/doc.go":              "package daemon\n",
+		"apps/gaia/cmd/doc.go":                 "package cmd\n",
+		"apps/gaia/internal/grpcclient/doc.go": "package grpcclient\n",
 	}
 	for name, content := range files {
 		tree[name] = content
