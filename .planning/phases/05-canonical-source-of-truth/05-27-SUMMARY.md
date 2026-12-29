@@ -84,6 +84,12 @@ coverage:
     verification: []
     human_judgment: true
     rationale: "Only Chrome is driven, and it asserts the computed style, not what is painted. The plan leaves Safari and Firefox to a person; if Safari paints no outline, the UI-SPEC fallback rule replaces the one rule"
+  - id: D5
+    description: "In Safari and Firefox, a result picked from another page outlines its row, and Back and Forward then change the page"
+    requirement: "DOCS-06"
+    verification: []
+    human_judgment: true
+    rationale: "The re-trigger and the kept state were run in Chrome only. The plan's Safari and Firefox check opens a direct link, which does not run them"
 
 duration: 6min
 completed: 2026-12-29
@@ -139,7 +145,7 @@ The plan's Task 2 command exited 0: site-chrome 10/10, build, `make docs-up`, `v
 
 A hand-run probe, not committed, also passed: Back and Forward between the error page with and without the fragment, clicking the row's own `#daemon-locked` link once and twice, leaving and going Back, and a reload. No console error or warning.
 
-Not run: the human check in Safari and Firefox (D4).
+Not run: the human checks in Safari and Firefox (D4, D5). For D5: on `/`, paste `daemon is locked` into search, press Enter, look for the outline, then go Back and Forward.
 
 ## Decisions Made
 
@@ -192,4 +198,4 @@ None.
 
 ## Self-Check: PASSED
 
-The created file exists, the four task commits are ancestors of HEAD, and the coverage block classifies without errors (4 entries).
+The created file exists, the four task commits are ancestors of HEAD, and the coverage block classifies without errors (5 entries).
