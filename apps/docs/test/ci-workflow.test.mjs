@@ -225,13 +225,16 @@ test('each proto drift rule finds the workflow that breaks it', async (t) => {
   }
 })
 
-// The reference services' own tests and the Rust client's. The guide runs build
-// and start the services but run none of these; the Go ones run in the `test` job.
+// The reference services' own tests and the Rust and JavaScript clients'. The
+// guide runs build and start the services but run none of these; the Go ones run
+// in the `test` job.
 const EXAMPLE_TESTS = [
   ['examples/rust-actix', 'cargo test --locked'],
   ['examples/nextjs', 'npm ci --ignore-scripts'],
   ['examples/nextjs', 'npm test'],
-  ['libs/rust', 'cargo test --locked']
+  ['libs/rust', 'cargo test --locked'],
+  ['libs/js', 'npm ci --ignore-scripts'],
+  ['libs/js', 'npm test']
 ]
 
 /** What in a parsed workflow could let an example's tests be skipped or ignored. */
@@ -261,10 +264,11 @@ function exampleTestProblems(workflow) {
     if (at[i] === -1) problems.push(`jobs.example-tests: does not run ${command} in ${directory}`)
   }
   if (at[1] > at[2]) problems.push('jobs.example-tests: tests the Next.js app before installing its dependencies')
+  if (at[4] > at[5]) problems.push('jobs.example-tests: tests the JavaScript client before installing its dependencies')
   return problems
 }
 
-test('CI runs the Rust client’s and the reference apps’ own tests and nothing can skip them', async () => {
+test('CI runs the client libraries’ and the reference apps’ own tests and nothing can skip them', async () => {
   assert.deepEqual(exampleTestProblems(await readWorkflow()), [])
 })
 
@@ -297,7 +301,22 @@ const EXAMPLE_MUTATIONS = {
   'an unlocked cargo test': [(w) => (exampleStep(w, 'cargo test --locked').run = 'cargo test'), /does not run cargo test --locked/],
   'the Rust result ignored': [(w) => (exampleStep(w, 'cargo test --locked').run += ' || true'), /does not run cargo test/],
   'install scripts enabled': [(w) => (exampleStep(w, 'npm ci --ignore-scripts').run = 'npm ci'), /does not run npm ci/],
-  'the wrong folder': [(w) => (exampleStep(w, 'npm test')['working-directory'] = 'libs/js'), /does not run npm test/],
+  'the wrong folder': [(w) => (exampleStep(w, 'npm test')['working-directory'] = 'proto'), /does not run npm test in examples\/nextjs$/],
+  'no JavaScript client tests': [
+    (w) => (w.jobs['example-tests'].steps = w.jobs['example-tests'].steps.filter((s) => s['working-directory'] !== 'libs/js')),
+    /does not run npm test in libs\/js$/
+  ],
+  'the JavaScript client tests moved to another folder': [
+    (w) => inFolder(w, 'libs/js').forEach((s) => (s['working-directory'] = 'libs/go')),
+    /does not run npm test in libs\/js$/
+  ],
+  'a condition on the JavaScript client tests': [(w) => (inFolder(w, 'libs/js').at(-1).if = 'false'), /has if$/],
+  'the JavaScript result ignored': [(w) => (inFolder(w, 'libs/js').at(-1).run += ' || true'), /does not run npm test in libs\/js$/],
+  'JavaScript install scripts enabled': [
+    (w) => (inFolder(w, 'libs/js')[0].run = 'npm ci'),
+    /does not run npm ci --ignore-scripts in libs\/js$/
+  ],
+  'the JavaScript tests before the install': [(w) => w.jobs['example-tests'].steps.reverse(), /tests the JavaScript client before/],
   'the tests before the install': [(w) => w.jobs['example-tests'].steps.reverse(), /before installing/],
   'no stable Rust': [(w) => without(w, /rust-toolchain/), /no stable Rust/],
   'another Node': [(w) => (w.jobs['example-tests'].steps.find((s) => s.uses?.includes('setup-node')).with['node-version'] = '20'), /no Node 24/]
