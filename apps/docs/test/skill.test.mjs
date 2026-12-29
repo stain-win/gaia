@@ -572,3 +572,68 @@ test('D-19: no skill suggests a wider key mode or a root user', async () => {
     for (const pattern of WEAKENING) assert.doesNotMatch(text, pattern, skill.name)
   }
 })
+
+// --- the doctor options the skills give (D-21) ---
+// shipped-surfaces.test.mjs compares command words only and stops at the first
+// option, so this is what ties an option in a skill to the generated reference.
+
+const REPO = fileURLToPath(new URL('../../../', import.meta.url))
+
+// The fenced blocks and the inline spans of a markdown file. A span may be
+// wrapped over two lines, and a shell line may go on after a backslash.
+function codeOf(markdown) {
+  const blocks = []
+  const prose = markdown.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm, (_, _fence, body) => {
+    blocks.push(body.replace(/\\\n/g, ' '))
+    return '\n'
+  })
+  const spans = [...prose.matchAll(/`([^`]+)`/g)].map((match) => match[1].replace(/\s+/g, ' '))
+  return { blocks, spans }
+}
+
+// Every option written after the doctor command, run as `gaia doctor` or
+// through the admin container, whose entry point is gaia.
+function doctorOptions({ blocks, spans }) {
+  return [...blocks, ...spans].flatMap((code) =>
+    [...code.matchAll(/\b(?:gaia|admin) doctor\b([^\n|;&#]*)/g)].flatMap((use) =>
+      use[1].split(/\s+/).filter((word) => /^--?[A-Za-z]/.test(word)).map((word) => word.split('=')[0])
+    )
+  )
+}
+
+const flagsOf = (reference) =>
+  new Set([...reference.matchAll(/^\| `--?[^|]*/gm)].flatMap((row) => row[0].match(/--?[A-Za-z][A-Za-z0-9-]*/g)))
+
+test('every option a skill gives to the doctor is a flag of the generated reference', async () => {
+  // The helpers find a misspelt option in a block, a continued line and a wrapped span.
+  const fixture = '```sh\ndocker compose run --rm admin doctor \\\n  --jsn | jq\n```\nRun `gaia doctor\n--bundel <dir>`, not `--other`.\n'
+  assert.deepEqual(doctorOptions(codeOf(fixture)), ['--jsn', '--bundel'])
+
+  const flags = flagsOf(await readFile(path.join(REPO, 'apps/docs/content/reference/cli/doctor.md'), 'utf8'))
+  for (const flag of ['--bundle', '--client', '--json']) assert.ok(flags.has(flag), `the flag table has no ${flag}`)
+
+  const given = []
+  for (const skill of list.SKILLS) {
+    const source = list.sourceOf(skill)
+    const code = codeOf(await readFile(path.join(REPO, source), 'utf8'))
+    for (const option of doctorOptions(code)) {
+      assert.ok(flags.has(option), `${source} gives ${option} to the doctor, which has no such flag`)
+      given.push(option)
+    }
+  }
+  assert.ok(given.includes('--bundle'), 'no skill names the bundle check, so the test above may read nothing')
+})
+
+// The releases that the blocks of a skill or a guide download do not have the
+// option, so no block that a reader runs may hold it.
+test('no fenced block of a skill or a guide holds --bundle', async () => {
+  const files = [
+    ...list.SKILLS.map(list.sourceOf),
+    ...['go', 'nextjs', 'rust-actix'].map((name) => `apps/docs/content/integrations/${name}.md`)
+  ]
+  for (const file of files) {
+    const { blocks } = codeOf(await readFile(path.join(REPO, file), 'utf8'))
+    assert.ok(blocks.length > 0, `${file}: no block was read`)
+    assert.ok(!blocks.some((block) => block.includes('--bundle')), `${file} has --bundle in a fenced block`)
+  }
+})

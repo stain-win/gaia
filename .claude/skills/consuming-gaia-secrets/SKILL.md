@@ -319,11 +319,15 @@ printed `chmod` is run as before.
 | `cert.permissions` | that certificate's private key is owner-only | run a printed `chmod`; do not run a printed `gaia clients register`, follow https://docs.gaia.dev/troubleshooting/cert.valid instead; this check: https://docs.gaia.dev/troubleshooting/cert.permissions |
 | `policy.access` | the client's policy grants it access | run its `remediation.command` (replace only `<policy-file>`); https://docs.gaia.dev/troubleshooting/policy.access |
 
-The doctor does not check your service's certificate files: `cert.valid` and
+The run above does not check your service's certificate files: `cert.valid` and
 `cert.permissions` look at the certificate the command itself uses, so a service
-bundle that other users can read still passes. Check its mode with
-`ls -l ~/gaia-compose/state/creds/my-service/`: `my-service.key` must show
-`-rw-------`, and if it does not, run `chmod 600` on it.
+bundle that other users can read still passes.
+`gaia doctor --bundle <dir>` runs those two checks on a service's certificate
+folder instead. Here it runs in the admin container, like the command above, and
+`<dir>` is `/creds/my-service`. Releases up to 0.0.2 do not have it. On those
+releases, check the mode with `ls -l ~/gaia-compose/state/creds/my-service/`:
+`my-service.key` must show `-rw-------`, and if it does not, run `chmod 600` on
+it.
 
 When every check passes, the service can read its secret. Done.
 
