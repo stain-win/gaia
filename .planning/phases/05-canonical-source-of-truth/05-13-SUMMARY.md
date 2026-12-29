@@ -151,9 +151,11 @@ The same paragraph also implied that a changed policy lets a client write. The p
 4. Still missing, as the journal reviews said: a gRPC health service, retry or keepalive in the Go client, secret versioning, tests for `internal/errors`.
 5. `libs/js/src/client.ts:256-270` keeps the doc comment of `getCommonSecrets`, a method that no longer exists.
 
-Review items found fixed: scrypt cost (2^17), unlock rate limit, shutdown signal handling, certificate expiry checks, TUI TODOs and fixed timeouts, `gaia exec` variable names, package comments, the namespace listing scan.
+Review items found fixed or not applying: scrypt cost (2^17), unlock rate limit, shutdown signal handling, certificate expiry checks, TUI TODOs and fixed timeouts, `gaia exec` variable names, package comments, the namespace listing scan, export buffering (it now streams), writes without fsync (`NoSync` is set nowhere). Secret values in error messages: a search of the error-format calls in `daemon/` and `cmd/` found none that passes a value; they name client, namespace and id.
 
-Review items not checked: metrics, context propagation in daemon methods, TUI connection reuse, buffering in export, global state in `cmd/root.go`, client README text, secret values in error messages beyond `GetSecret`, retry in the Rust and JavaScript clients.
+Also still as the journal said: `ListSecrets` reads every secret of the client it is asked for, with no index or pagination.
+
+Review items not checked: metrics, context propagation in daemon methods, TUI connection reuse, global state in `cmd/root.go`, client README text, retry in the Rust and JavaScript clients.
 
 Contributor material that the deletion removes: `ERROR_HANDLING_GUIDE.md` describes the Go error types (its import path is wrong; the package is `internal/errors`). No page replaces it.
 
