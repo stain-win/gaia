@@ -4,10 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/internal/errorcatalog"
 	"github.com/stain-win/gaia/apps/gaia/internal/grpcclient"
 )
 
@@ -96,5 +98,82 @@ func TestAdminConnectionHintsResolve(t *testing.T) {
 			}
 			assertHintCommandsResolve(t, text)
 		})
+	}
+}
+
+// The two daemon errors print the fix of their rows (D-13).
+func TestDaemonErrorsPrintTheirRows(t *testing.T) {
+	for _, row := range []struct {
+		id    string
+		err   *GaiaError
+		first string
+	}{
+		{"cli-daemon-offline", ErrDaemonOffline(), "Start the daemon with gaia start."},
+		{"cli-daemon-locked", ErrDaemonLocked(), "Unlock it with gaia unlock."},
+	} {
+		t.Run(row.id, func(t *testing.T) {
+			want, err := errorcatalog.Hints(row.id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(row.err.Hints, want) {
+				t.Errorf("hints = %q, the row says %q", row.err.Hints, want)
+			}
+			if got := FormatError(row.err); !strings.Contains(got, "1. "+row.first) {
+				t.Errorf("output lacks %q:\n%s", row.first, got)
+			}
+		})
+	}
+}
+
+// changeRow makes the hints of this test come from a table whose row id has fix.
+func changeRow(t *testing.T, id string, fix ...string) {
+	t.Helper()
+	entries, err := errorcatalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(entries, func(e errorcatalog.Entry) bool { return e.ID == id })
+	if i < 0 {
+		t.Fatalf("no row %s", id)
+	}
+	entries[i].Fix = fix
+	saved := rowHints
+	t.Cleanup(func() { rowHints = saved })
+	rowHints = func(id string, values map[string]string) ([]string, error) {
+		return errorcatalog.HintsFrom(entries, id, values)
+	}
+}
+
+func TestChangedRowChangesThePrintedBox(t *testing.T) {
+	changeRow(t, "cli-daemon-locked", "Say `open sesame`.")
+	got := FormatError(ErrDaemonLocked())
+	if !strings.Contains(got, "1. Say open sesame.") {
+		t.Errorf("output does not follow the changed row:\n%s", got)
+	}
+}
+
+// A row that cannot be read never costs the user the message.
+func TestUnreadableRowKeepsTheMessage(t *testing.T) {
+	saved := rowHints
+	t.Cleanup(func() { rowHints = saved })
+	rowHints = func(string, map[string]string) ([]string, error) { return nil, errors.New("no such row") }
+	got := FormatError(ErrDaemonLocked())
+	if !strings.Contains(got, "Gaia daemon is locked - secrets are not accessible") || strings.Contains(got, "To fix this") {
+		t.Errorf("want the message and no hints:\n%s", got)
+	}
+}
+
+// Text from a file or the network cannot drive the terminal.
+func TestErrorTextShowsControlCharacters(t *testing.T) {
+	e := NewGaiaError(ErrCodeNetwork, "tag v1\x1b]0;x\a", errors.New("first line\nsecond\u009b31m\r\x1b[2J")).
+		WithHint("run \x1b[8m this")
+	for _, got := range []string{FormatError(e), e.Error(), FormatError(errors.New("plain \x1b[2J"))} {
+		if strings.ContainsAny(got, "\x1b\a\r\u009b") {
+			t.Errorf("a control character reaches the terminal: %q", got)
+		}
+	}
+	if got := FormatError(e); !strings.Contains(got, "first line") || !strings.Contains(got, `second\u009b31m`) {
+		t.Errorf("the cause lost its text:\n%s", got)
 	}
 }

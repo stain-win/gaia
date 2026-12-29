@@ -10,6 +10,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -45,6 +46,55 @@ var (
 // Load returns the entries of the embedded table, or an error that names the
 // entry the site cannot be built from.
 func Load() ([]Entry, error) { return parse(source) }
+
+// Hints returns the fix of row id as the CLI prints it (D-13): one hint for each
+// sentence, without the code marks, and with each <name> slot filled from
+// values["name"]. An unknown id and a slot with no value are errors.
+func Hints(id string, values map[string]string) ([]string, error) {
+	entries, err := Load()
+	if err != nil {
+		return nil, err
+	}
+	return HintsFrom(entries, id, values)
+}
+
+// HintsFrom is Hints over the given rows.
+func HintsFrom(entries []Entry, id string, values map[string]string) ([]string, error) {
+	i := slices.IndexFunc(entries, func(e Entry) bool { return e.ID == id })
+	if i < 0 {
+		return nil, fmt.Errorf("errors.yaml has no row %q", id)
+	}
+	var hints, missing []string
+	for _, fix := range entries[i].Fix {
+		// The marks go before the values come in, so a value keeps its own.
+		hints = append(hints, slotPattern.ReplaceAllStringFunc(strings.ReplaceAll(fix, "`", ""), func(slot string) string {
+			value, ok := values[slot[1:len(slot)-1]]
+			if !ok {
+				missing = append(missing, slot)
+			}
+			return Printable(value)
+		}))
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("row %q: no value for %s", id, strings.Join(missing, ", "))
+	}
+	return hints, nil
+}
+
+// Printable shows each character of s that a terminal would not print, such as
+// an escape or a line break, as its Go escape.
+func Printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strconv.IsPrint(r) {
+			b.WriteRune(r)
+			continue
+		}
+		quoted := strconv.QuoteRune(r)
+		b.WriteString(quoted[1 : len(quoted)-1])
+	}
+	return b.String()
+}
 
 func parse(data []byte) ([]Entry, error) {
 	var entries []Entry

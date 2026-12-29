@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/stain-win/gaia/apps/gaia/internal/errorcatalog"
 )
 
 // Error codes for categorized error handling
@@ -64,14 +67,40 @@ func (e *GaiaError) WithDocs(url string) *GaiaError {
 	return e
 }
 
+// withRowHints adds the fix of a row of the error table as hints (D-13). A row
+// that cannot be read adds none, so the message still prints.
+func (e *GaiaError) withRowHints(id string, values map[string]string) *GaiaError {
+	hints, err := rowHints(id, values)
+	if err != nil {
+		return e
+	}
+	e.Hints = append(e.Hints, hints...)
+	return e
+}
+
 // Error implements the error interface
 func (e *GaiaError) Error() string {
-	return e.Message
+	return terminalText(e.Message)
 }
 
 // Unwrap returns the underlying error
 func (e *GaiaError) Unwrap() error {
 	return e.Cause
+}
+
+// terminalText shows each character of s that a terminal would act on as its
+// escape. The text of an error comes from files and the network too. Line breaks
+// and tabs stay.
+func terminalText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ReplaceAll(s, "\r\n", "\n") {
+		if r == '\n' || r == '\t' {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteString(errorcatalog.Printable(string(r)))
+	}
+	return b.String()
 }
 
 // Styles for error display
@@ -124,13 +153,13 @@ func FormatError(err error) string {
 	sb.WriteString("\n\n")
 
 	// Main message
-	sb.WriteString(errMessageStyle.Render(gaiaErr.Message))
+	sb.WriteString(errMessageStyle.Render(terminalText(gaiaErr.Message)))
 	sb.WriteString("\n")
 
 	// Original cause (if different from message)
 	if gaiaErr.Cause != nil && gaiaErr.Cause.Error() != gaiaErr.Message {
 		sb.WriteString("\n")
-		sb.WriteString(errCauseStyle.Render(fmt.Sprintf("Cause: %s", gaiaErr.Cause.Error())))
+		sb.WriteString(errCauseStyle.Render("Cause: " + terminalText(gaiaErr.Cause.Error())))
 		sb.WriteString("\n")
 	}
 
@@ -139,14 +168,14 @@ func FormatError(err error) string {
 		sb.WriteString("\n")
 		sb.WriteString(errHintStyle.Render("💡 To fix this:\n"))
 		for i, hint := range gaiaErr.Hints {
-			fmt.Fprintf(&sb, "   %d. %s\n", i+1, hint)
+			fmt.Fprintf(&sb, "   %d. %s\n", i+1, terminalText(hint))
 		}
 	}
 
 	// Documentation link
 	if gaiaErr.DocsURL != "" {
 		sb.WriteString("\n")
-		sb.WriteString(errDocsStyle.Render(fmt.Sprintf("📚 See: %s", gaiaErr.DocsURL)))
+		sb.WriteString(errDocsStyle.Render("📚 See: " + terminalText(gaiaErr.DocsURL)))
 		sb.WriteString("\n")
 	}
 
@@ -158,16 +187,28 @@ func PrintError(err error) {
 	fmt.Println(FormatError(err))
 }
 
-// wrapSetupError creates an error for the setup wizard
+// wrapSetupError creates an error for the setup wizard. A step that names its
+// own fix keeps it, and its cause: only the message of a wrapped error prints,
+// so both are carried up.
 func wrapSetupError(step string, err error) error {
-	return NewGaiaError(
+	wrapped := NewGaiaError(
 		ErrCodeUnknown,
 		fmt.Sprintf("Setup failed during %s", step),
 		err,
-	).WithHint("Check the error message above for details").
-		WithHint("You can retry the setup with: gaia setup").
-		WithHint("For manual setup, see: gaia init --help")
+	)
+	var inner *GaiaError
+	if !errors.As(err, &inner) || len(inner.Hints) == 0 {
+		return wrapped.withRowHints("cli-setup-failed", nil)
+	}
+	if inner.Cause != nil {
+		wrapped.Cause = fmt.Errorf("%w: %w", err, inner.Cause)
+	}
+	wrapped.Hints = slices.Clone(inner.Hints)
+	return wrapped
 }
+
+// rowHints reads the fix of a row of the error table. A test replaces it.
+var rowHints = errorcatalog.Hints
 
 // Common error constructors for use throughout the codebase
 
@@ -177,8 +218,7 @@ func ErrDaemonOffline() *GaiaError {
 		ErrCodeDaemonOffline,
 		"Cannot connect to Gaia daemon - it appears to be offline",
 		nil,
-	).WithHint("Start the daemon: gaia start").
-		WithHint("Check status: gaia status")
+	).withRowHints("cli-daemon-offline", nil)
 }
 
 // ErrDaemonLocked creates a daemon locked error
@@ -187,6 +227,5 @@ func ErrDaemonLocked() *GaiaError {
 		ErrCodeDaemonLocked,
 		"Gaia daemon is locked - secrets are not accessible",
 		nil,
-	).WithHint("Unlock with: gaia unlock").
-		WithHint("Or use the TUI: gaia → select 'Unlock Gaia'")
+	).withRowHints("cli-daemon-locked", nil)
 }
