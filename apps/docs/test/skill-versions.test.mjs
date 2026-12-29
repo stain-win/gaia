@@ -231,6 +231,14 @@ test('a variable counts where it is assigned or used with a dollar sign', () => 
   )
 })
 
+test('a closing tag and a bare extension are not file paths', () => {
+  const body = 'A `.ts` file and a `.env.local` file.\n\n```text\n<h1>ready</h1>\n```\n'
+  assert.deepEqual(
+    interfaceOf(skillText(GO, { body })).filter((n) => n.startsWith('path ')),
+    ['path .env.local']
+  )
+})
+
 test('rewrapping prose does not change the interface', () => {
   const wrapped = 'Install with `go get\ngithub.com/stain-win/gaia/libs/go/client` or `gaia\nstatus`.\n'
   const straight = 'Install with `go get github.com/stain-win/gaia/libs/go/client` or `gaia status`.\n'
