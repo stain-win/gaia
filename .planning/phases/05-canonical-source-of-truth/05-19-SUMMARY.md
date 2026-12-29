@@ -14,13 +14,12 @@ affects: [05-21, 05-23, 05-25]
 
 actuals:
   tokens: 46491
-  basis: touched
   tasks: 2
-  commits: 2
+  commits: 4
 
-commits: 2
+commits: 4
 plan_head_before: 115e0fc7775b820539f6f6f9c25a98388262ab74
-plan_head_after: edb2b6a6d50b0625f0d71d1d65dbb5c1281e74e5
+plan_head_after: fdd8b53b27da14cb8f2719faf1a72abf0eb77fe3
 
 tech-stack:
   added: []
@@ -92,7 +91,9 @@ status: complete
 ## Task Commits
 
 1. **Task 1: sixteen release and CI files of the journal** - `8e268c3` (docs)
-2. **Task 2: Releasing and publishing** - `edb2b6a` (docs)
+2. **Task 2: Releasing and publishing** - `edb2b6a` (docs), `fdd8b53` (fix: one sentence claimed that a lower version publishes, which was not checked)
+
+The first version of this summary is `c8d7c54`.
 
 ## The ledger is at 89 of 100
 
@@ -125,7 +126,7 @@ The two `moved` rows of `rust-build.md` that point here (`RUST_CRATE_PUBLISHING_
 | the same after changing that link by hand | exit 0, 776 pass, 2 skipped |
 | the `unreleased` entry of `since.yaml` set to `v0.0.3`, `make docs-generate`, docs tests | exit 0; one reference page changed |
 | `make docs-check-drift` after the pins | exit 0 (a first run failed only on a `node_modules` link I had put in the clone) |
-| `goreleaser release --snapshot --clean --skip=sign` (`GOPROXY=off`, no GitHub token) | exit 0, six archives and `checksums.txt` |
+| `goreleaser release --snapshot --clean --skip=sign` (`GOWORK=off`, `GOPROXY=off`, `DOCS_HOST=https://docs.example.test`, no GitHub token) | exit 0, six archives and `checksums.txt` |
 
 Also run in the worktree: `goreleaser check`, the `git diff` command of the Tag section, `npm view` and `cargo info` (reads of the registries).
 
@@ -138,12 +139,13 @@ Also run in the worktree: `goreleaser check`, the `git diff` command of the Tag 
 ## Verification
 
 - Task 1 `<verify>`: exit 0.
-- Task 2 `<verify>`: exit 0 before the last wording fix of one sentence; build and tests rerun after it, exit 0 (776 pass, 2 skipped).
-- `GOWORK=off make docs-check-drift` on `edb2b6a`: exit 0.
+- Task 2 `<verify>`: exit 0, run before two one-sentence wording changes. After the last one (`fdd8b53`) the build and the docs tests were rerun: exit 0, 776 pass, 2 skipped.
+- `GOWORK=off make docs-check-drift` on `fdd8b53`: exit 0.
+- Before the verify passed, `urls:update` and then the build failed: `urls:update` needs a build output, and the build refuses a page that the manifest does not list.
 
 ## Decisions Made
 
-See `key-decisions`. The orchestrator asked that the page say a release needs a higher number than npm's 0.1.0. The page separates the two: a number that is taken fails; a lower free number publishes, but the older build stays the highest on npm.
+See `key-decisions`. The orchestrator asked that the page say a release needs a higher number than npm's 0.1.0. The page separates the two: a number that is taken fails; a lower free number would leave the older build as the highest on npm.
 
 ## Deviations from Plan
 
