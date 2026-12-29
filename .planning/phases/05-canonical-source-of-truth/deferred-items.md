@@ -19,3 +19,15 @@
 - From 05-03: names from certificates and configuration are printed unescaped outside `--bundle`
   status: open
   **What:** `gaia doctor` without `--bundle` prints the configured certificate paths, and `policy.access` the Common Name of the caller's certificate, without a check for control characters. 05-03 added that check for `--bundle` only (`printable` in `apps/gaia/daemon/doctor.go`).
+
+- From 05-10: `write` and `delete` in a policy grant nothing
+  status: open
+  **What:** policies accept both capabilities, but the application-facing API has no call that uses them. The example in `gaia policy set --help` grants both.
+
+- From 05-10: `gaia policy validate` does not check paths
+  status: open
+  **What:** its help claims "Path format correctness". `ValidatePolicy` in `apps/gaia/policy/policy.go` checks no path, so a rule that can never match, such as `*/production/*`, passes.
+
+- From 05-10: shipped policy templates grant nothing
+  status: open
+  **What:** the TUI's read-only template and `examples/policy-readonly.json` match no secret, and neither do the cross-client rules in the other example policy files.
