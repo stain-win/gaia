@@ -31,6 +31,7 @@
  *  - Node.js 18+
  */
 
+/** Options of GaiaTestServer.start. */
 export interface GaiaTestServerOptions {
   /** Path to the gaia binary. Defaults to GAIA_BIN env var or PATH lookup. */
   bin?: string;

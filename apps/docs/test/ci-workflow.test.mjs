@@ -285,7 +285,7 @@ const EXAMPLE_MUTATIONS = {
   'continue-on-error on the job': [(w) => (w.jobs['example-tests']['continue-on-error'] = true), /example-tests: has continue-on-error/],
   'a needs': [(w) => (w.jobs['example-tests'].needs = 'test'), /example-tests: has needs/],
   'a condition on the Rust tests': [(w) => (exampleStep(w, 'cargo test --locked').if = 'false'), /has if/],
-  'the Next.js result ignored': [(w) => (exampleStep(w, 'npm test')['continue-on-error'] = true), /has continue-on-error/],
+  'the Next.js result ignored': [(w) => (inFolder(w, 'examples/nextjs').at(-1)['continue-on-error'] = true), /has continue-on-error/],
   'a write permission': [(w) => (w.jobs['example-tests'].permissions.contents = 'write'), /permissions/],
   'no Rust tests': [(w) => without(w, /cargo test/), /does not run cargo test --locked/],
   'no Rust client tests': [
@@ -300,8 +300,8 @@ const EXAMPLE_MUTATIONS = {
   'no install': [(w) => without(w, /npm ci/), /does not run npm ci/],
   'an unlocked cargo test': [(w) => (exampleStep(w, 'cargo test --locked').run = 'cargo test'), /does not run cargo test --locked/],
   'the Rust result ignored': [(w) => (exampleStep(w, 'cargo test --locked').run += ' || true'), /does not run cargo test/],
-  'install scripts enabled': [(w) => (exampleStep(w, 'npm ci --ignore-scripts').run = 'npm ci'), /does not run npm ci/],
-  'the wrong folder': [(w) => (exampleStep(w, 'npm test')['working-directory'] = 'proto'), /does not run npm test in examples\/nextjs$/],
+  'install scripts enabled': [(w) => (inFolder(w, 'examples/nextjs')[0].run = 'npm ci'), /does not run npm ci --ignore-scripts in examples\/nextjs$/],
+  'the wrong folder': [(w) => (inFolder(w, 'examples/nextjs').at(-1)['working-directory'] = 'proto'), /does not run npm test in examples\/nextjs$/],
   'no JavaScript client tests': [
     (w) => (w.jobs['example-tests'].steps = w.jobs['example-tests'].steps.filter((s) => s['working-directory'] !== 'libs/js')),
     /does not run npm test in libs\/js$/

@@ -77,8 +77,9 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           cd apps/gaia && govulncheck ./...
 
-  # The reference services' own tests and the Rust client's; the Go ones are in
-  # `test`. The `guides` jobs build and start the services but run none of these.
+  # The reference services' own tests and the Rust and JavaScript clients'; the Go
+  # ones are in `test`. The `guides` jobs build and start the services but run
+  # none of these.
   # No path filter, job condition, needs or continue-on-error;
   # ci-workflow.test.mjs fails if one is added.
   example-tests:
@@ -110,6 +111,14 @@ jobs:
       - name: Test the Rust client
         working-directory: libs/rust
         run: cargo test --locked
+
+      - name: Install the JavaScript client's dependencies
+        working-directory: libs/js
+        run: npm ci --ignore-scripts
+
+      - name: Test the JavaScript client
+        working-directory: libs/js
+        run: npm test
 
       - name: Install the Next.js reference app's dependencies
         working-directory: examples/nextjs
