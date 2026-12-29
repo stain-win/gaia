@@ -19,6 +19,10 @@ The [gRPC reference](/reference/grpc) documents the services the daemon exposes:
 
 The [configuration reference](/reference/config) lists every key the configuration file accepts, with its type, default, environment variable and flag. It is generated from the configuration types in `apps/gaia/config/config.go`.
 
+## Client libraries
+
+The [client library reference](/reference/clients) lists the public types, functions and methods of each client library, with their signatures. It is generated from the library's own record of its public API.
+
 ## Troubleshooting
 
 When a `gaia doctor` check fails, [Troubleshooting](/troubleshooting) has a page for each check with the command that fixes it.

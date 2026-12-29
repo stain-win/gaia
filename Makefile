@@ -118,7 +118,7 @@ release-pins:
 # Regenerate the committed reference docs (CLI pages, generated/site.json) from
 # the Cobra tree. Output is deterministic; CI regenerates and diffs it.
 docs-generate:
-	cd $(APP_DIR) && go run ./tools/gen-docs --docs-dir ../docs --proto-dir ../../$(PROTO_DIR)
+	cd $(APP_DIR) && go run ./tools/gen-docs --docs-dir ../docs --proto-dir ../../$(PROTO_DIR) --libs-dir ../../libs
 
 # Drift gate (REF-04, D-16): regenerate, then fail if any file under apps/docs is
 # modified, deleted or new. Silent on success; names every file and the fix on
