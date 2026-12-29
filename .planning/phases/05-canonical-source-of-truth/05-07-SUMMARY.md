@@ -15,11 +15,10 @@ affects: [05-10, 05-12, 05-23]
 
 actuals:
   tokens: 37000
-  basis: touched
   tasks: 2
-  commits: 4
+  commits: 6
 plan_head_before: 9f41e7b213554d101ee486e5a7b39d3a317c2e51
-plan_head_after: b450ca01c6bcf847e6b27f8b240fd75d4b0bb1b5
+plan_head_after: 348643f681b9a86a252d52fab2e9f8e14f942b97
 
 tech-stack:
   added: []
@@ -147,7 +146,7 @@ status: complete
 1. **Task 1: Operations section with Install and verify (TDD)**
    - `a9facb1` (test) the failing cases
    - `0e25b3c` (feat) the pages, navigation, landing sentences, manifest
-2. **Task 2: Audit logging** - `4ea2368` (feat), `b450ca0` (fix: `gaia lock`, not a start in the locked state, closes the audit database)
+2. **Task 2: Audit logging** - `4ea2368` (feat), `b450ca0` (fix: `gaia lock`, not a start in the locked state, closes the audit database), `348643f` (fix: client type, redaction marker, file mode)
 
 ## TDD Gate Compliance
 
@@ -185,11 +184,12 @@ status: complete
 | Background writing, no retry, shared queue of 1000, drops, 2 writers | `audit/logger.go:12-18`, `113-177` |
 | A backend that cannot start turns audit off | `audit/factory.go:31-47`, `daemon/daemon_lifecycle.go:102-106` |
 | File: JSON lines, standard output, rotation, compression | `audit/backend_file.go:22-77` |
+| File: a new log file is `0600`, an existing file keeps its mode | `gopkg.in/natefinch/lumberjack.v2@v2.2.1`, `lumberjack.go:208-220` (new or rotated) and `:280` (append) |
 | Internal: bucket in the database, plain JSON, daily cleanup, 1000 waiting while locked | `audit/backend_internal.go:97-221` |
 | Internal: nothing reads the entries back | `ListEntries` (`audit/backend_internal.go:225`) has no caller |
 | Webhook: one POST per entry, 2xx only, no redirects, no retry, rate limit, default TLS | `audit/backend_webhook.go:30-118` |
 
-Seen on the live daemon as well: no value or passphrase in the file or webhook bodies, the denied and locked-daemon entries, one webhook attempt per entry despite 500 answers, `rpc error: <redacted>` for a missing secret, the file mode `-rw-------`, backend errors on standard error only, and audit off after a webhook without a URL.
+Seen on the live daemon as well: no value or passphrase in the file or webhook bodies, the denied and locked-daemon entries, one webhook attempt per entry despite 500 answers, `rpc error: <redacted>` for a missing secret, backend errors on standard error only, and audit off after a webhook without a URL.
 
 ## README claims left out
 
@@ -246,6 +246,9 @@ Seen on the live daemon as well: no value or passphrase in the file or webhook b
 - The Linux checksum block was run on Alpine with the real arm64 archive, with `curl` and `cosign` stubbed. It was not run on a GNU distribution.
 - The wrapper images (three cosign, one PowerShell, plus the two that did not work) were removed again.
 
+- Release files came from `gh release download` (the `curl` route is blocked by a hook). Container images came from ghcr.io and mcr.microsoft.com. The signature-verified v0.0.2 binary was run, including `update --install` on a scratch copy.
+- No served-site check (`make docs-verify`): plan 05-27 owns the container and port.
+
 ## Known Stubs
 
 None.
@@ -267,4 +270,4 @@ None.
 
 ## Self-Check: PASSED
 
-The created files exist, the four commits are ancestors of HEAD, and the coverage block classifies with no errors and no missing block.
+The created files exist, the plan's commits are ancestors of HEAD, and the coverage block classifies with no errors and no missing block.
