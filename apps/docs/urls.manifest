@@ -4,6 +4,8 @@
 # Add a page with: npm run urls:update
 /
 /concepts
+/contributing
+/contributing/building
 /deployment
 /deployment/ansible
 /deployment/docker-compose

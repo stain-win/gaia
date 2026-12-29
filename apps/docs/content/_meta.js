@@ -7,5 +7,6 @@ export default {
   skills: 'Skills',
   operations: 'Operations',
   reference: 'Reference',
-  troubleshooting: 'Troubleshooting'
+  troubleshooting: 'Troubleshooting',
+  contributing: 'Contributing'
 }

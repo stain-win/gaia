@@ -123,6 +123,8 @@ const repoRoot = path.resolve(appDir, '../..')
 
 // What a build leaves behind. A page may name these although git does not have them.
 const BUILD_OUTPUTS = ['bin/gaia', 'bin/cross-build', 'bin/guide']
+// The folder `git clone` creates: `cd gaia` enters the root of the repository.
+const CLONE_DIR = 'gaia'
 const SHELL_FENCES = new Set(['', 'sh', 'bash', 'shell', 'console', 'zsh'])
 // A file named without a folder is checked too, if it ends like this.
 const BARE_FILE = /^[\w.-]+\.(md|json|ya?ml|toml|rs|go|sh|proto|ts|mjs|js|tape|mod|lock)$/
@@ -183,7 +185,8 @@ function contributingProblems(markdown, { targets, entries, basenames }) {
     let blockDir = '.'
     for (const line of lines) {
       let dir = blockDir
-      for (const segment of line.replace(/(^|\s)#\s.*$/, '').split(/&&|\|\||[;|]/)) {
+      const command = line.replace(/(^|\s)#\s.*$/, '').replace(/\$\([^)]*\)\S*/g, '')
+      for (const segment of command.split(/&&|\|\||[;|]/)) {
         const inSubshell = segment.trim().startsWith('(')
         const words = segment.trim().replace(/^\(+\s*/, '').split(/\s+/).map((word) => word.replace(/^["'(]+|["'),.:]+$/g, '') || word)
         while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? '')) words.shift()
@@ -205,8 +208,10 @@ function contributingProblems(markdown, { targets, entries, basenames }) {
           const rel = path.posix.join(dir, word.replace(/\/?\.\.\.$/, '') || '.').replace(/\/$/, '')
           if (!exists(rel)) problems.push(`no such path: ${rel}`)
         }
-        if (words[0] === 'cd' && words[1]) {
+        if (words[0] === 'cd' && words[1] && words[1] !== CLONE_DIR) {
           dir = path.posix.join(dir, words[1])
+          // A target with a slash was checked above as a path.
+          if (!words[1].includes('/') && !exists(dir)) problems.push(`no such path: ${dir}`)
           if (!inSubshell && !line.trim().startsWith('(')) blockDir = dir
         }
       }
@@ -249,6 +254,9 @@ test('the Contributing check reports a make target or path that does not exist',
     '(cd libs/go && GOWORK=off go test ./client)   # not/a/path',
     'make test && ./bin/gaia version',
     'go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.7',
+    'echo $(go env GOPATH)/bin',
+    'cd gaia',
+    'make test',
     '```'
   ].join('\n')
   assert.deepEqual(contributingProblems(good, repo), [])
@@ -259,6 +267,7 @@ test('the Contributing check reports a make target or path that does not exist',
     'cd libs/go',
     'go test ./server',
     'CGO_ENABLED=0 make build lint',
+    'cd nowhere-else',
     '```'
   ].join('\n')
   assert.deepEqual(contributingProblems(bad, repo), [
@@ -267,6 +276,7 @@ test('the Contributing check reports a make target or path that does not exist',
     'no such path: proto/missing.proto',
     'no such file: missing.json',
     'no such path: libs/go/server',
-    'no such make target: lint'
+    'no such make target: lint',
+    'no such path: libs/go/nowhere-else'
   ])
 })
