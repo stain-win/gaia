@@ -220,6 +220,78 @@ test('the role and its README do not claim that a stopped play changed nothing (
   assert.match(readme, /after the install, configuration and\s+certificate steps have already run/, 'the troubleshooting entry says what ran before the stop')
 })
 
+// What the deployment pages took over from the deployment READMEs (D-04, plan 05-15).
+
+const REPO = path.join(APP_DIR, '..', '..')
+const ROLE = 'deploy/ansible/roles/gaia'
+const DEPLOYMENT_PAGES = ['index', 'docker-compose', 'systemd', 'ansible'].map((n) => `content/deployment/${n}.md`)
+
+const page = (file) => readFile(path.join(APP_DIR, file), 'utf8')
+
+/** The text under the heading `## <title>`, up to the next `## ` heading; '' when there is none. */
+const headed = (text, title) => {
+  const start = text.indexOf(`\n## ${title}\n`)
+  if (start < 0) return ''
+  const rest = text.slice(start + title.length + 5)
+  const end = rest.search(/^## /m)
+  return end < 0 ? rest : rest.slice(0, end)
+}
+
+test('the ansible page troubleshooting says what had run when the play stops, and no deployment page claims nothing changed', async () => {
+  const trouble = headed(await page(GUIDE), 'Troubleshooting')
+  assert.match(trouble, /gaia_passphrase/, 'the troubleshooting section has the entry for a play that stops asking for gaia_passphrase')
+  assert.match(trouble, /after the install, configuration and\s+certificate steps have already run/, 'that entry says what ran before the stop')
+  for (const file of DEPLOYMENT_PAGES) {
+    assert.doesNotMatch(await page(file), /nothing was changed|before anything is changed|changes nothing before/i, `${file} claims a stopped play changed nothing`)
+  }
+})
+
+test('the ansible page states the file modes the role sets', async () => {
+  const tasks = async (name) => parseYaml(await readFile(path.join(REPO, ROLE, 'tasks', name), 'utf8'))
+  const modes = {}
+  for (const task of await tasks('certificates.yml')) {
+    const file = task['ansible.builtin.file']
+    if (!file?.mode) continue
+    for (const item of task.loop ?? ['']) {
+      modes[file.path.replace('{{ gaia_certs_dir }}', '/etc/gaia/certs').replace('{{ item }}', item)] = file.mode
+    }
+  }
+  const config = (await tasks('configure.yml')).find((t) => t['ansible.builtin.template']?.dest === '{{ gaia_config_file }}')
+  modes['/etc/gaia/gaia-config.yaml'] = config['ansible.builtin.template'].mode
+  assert.ok(Object.keys(modes).length >= 8, `the role sets the modes this test reads, found ${Object.keys(modes).join(', ')}`)
+
+  const table = headed(await page(GUIDE), 'Files and permissions').split('\n').filter((l) => l.startsWith('|'))
+  for (const [file, mode] of Object.entries(modes)) {
+    const row = table.find((l) => l.includes(`\`${file}\``))
+    assert.ok(row, `the permission table has a row for ${file}`)
+    assert.ok(row.includes(`\`${mode}\``), `the row for ${file} gives mode ${mode}`)
+  }
+})
+
+test('the ansible page says how to upgrade and links the role defaults instead of a variable list', async () => {
+  const guide = await page(GUIDE)
+  assert.match(headed(guide, 'Upgrade Gaia'), /site\.yml[^\n]*(\\\n[^\n]*)*--tags install,service/, 'the upgrade runs the install and service tags')
+  const version = /^VERSION=([0-9][0-9A-Za-z.-]*)$/m.exec(guide)[1]
+  assert.ok(
+    guide.includes(`https://github.com/stain-win/gaia/blob/v${version}/${ROLE}/defaults/main.yml`),
+    'the page links the defaults file of the release it installs'
+  )
+  assert.doesNotMatch(guide, /^\|\s*`gaia_[a-z_]+`\s*\|/m, 'the page does not repeat the variable list')
+})
+
+test('no deployment page shows a passphrase as a plain environment value', async () => {
+  for (const file of DEPLOYMENT_PAGES) {
+    assert.doesNotMatch(await page(file), /GAIA_(DEV_)?PASSPHRASE\s*[=:]\s*["']?[^\s"'`]/, `${file} puts a passphrase in an environment value`)
+  }
+})
+
+test('the quickstart names dev mode only where it says it is unfit for real secrets', async () => {
+  const quickstart = await page('content/quickstart.md')
+  const section = headed(quickstart, 'Local dev mode, not for production')
+  assert.match(section, /not for production, and not for real secrets/, 'the dev mode section says what the mode is unfit for')
+  assert.doesNotMatch(quickstart.replace(section, ''), /gaia dev\b|--unsafe/, 'dev mode commands stay inside that section')
+})
+
 test('ansible-rerun: the re-run page replays the guide step-3 block verbatim', async () => {
   const guide = (await blocksOf(GUIDE)).filter(writesVarsFile)
   const rerun = (await blocksOf(RERUN)).filter(writesVarsFile)

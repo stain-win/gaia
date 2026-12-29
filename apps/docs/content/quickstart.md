@@ -7,7 +7,7 @@ description: "Install Gaia, start the daemon, register a client and fetch a secr
 
 This quickstart takes about five minutes. It starts from an empty directory on Linux or macOS and ends with a secret fetched over mTLS by a registered client.
 
-It uses Gaia's normal, safe mode: a strong passphrase, certificates issued by the daemon's own certificate authority, and a policy that limits what the client can read. Nothing here uses dev mode. Every command is written as `./gaia`, so an older `gaia` on your `PATH` cannot shadow the binary you download.
+It uses Gaia's normal, safe mode: a strong passphrase, certificates issued by the daemon's own certificate authority, and a policy that limits what the client can read. None of the numbered steps uses dev mode, which has [a short section of its own](#local-dev-mode-not-for-production). Every command is written as `./gaia`, so an older `gaia` on your `PATH` cannot shadow the binary you download.
 
 Each block below starts with `cd` and a `# Requires:` line, so it runs the same whether you paste it into a terminal or a script runs it on its own. Blocks share no shell state: a variable set in one block is not set in the next.
 
@@ -212,6 +212,26 @@ The last step proves that the client authenticated with its own certificate over
 ```
 
 Run it from `~/gaia-quickstart`. The database and certificates stay in `./data`; start the daemon again with the command from step 7.
+
+## Local dev mode, not for production
+
+For work on your own machine, `gaia dev` replaces most of the setup above with one command. It is **not for production, and not for real secrets**: it accepts a weak passphrase, keeps everything in one directory, and a database it creates can never be used in normal mode. It asks for a passphrase, creates `./gaia-dev` with certificates and a database, starts the daemon and unlocks it:
+
+```bash
+./gaia dev
+```
+
+With `--seed` it also loads secrets from a YAML file, and registers the clients the file names:
+
+```yaml
+secrets:
+  - client: my-app
+    namespace: production
+    key: database_url
+    value: postgres://dev:dev@localhost:5432/app
+```
+
+A seeded client has no certificate yet. `./gaia -c gaia-dev/gaia-config.yaml certs create-client my-app`, run while the daemon is up, writes one into `gaia-dev/certs`. [`gaia dev`](/reference/cli/dev) lists every flag.
 
 ## Next
 

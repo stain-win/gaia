@@ -345,6 +345,43 @@ database_url has 38 characters
 
 To stop the service, run `sudo systemctl stop gaia`. The database, the certificates and the passphrase file stay where they are.
 
+## Unlock by hand at boot
+
+The unit unlocks the daemon from the passphrase file, so a reboot needs nobody. The file is as sensitive as the passphrase itself. If you would rather not keep it on the host, first store its content somewhere safe, because the database cannot be opened without it. Then delete the `Environment=GAIA_PASSPHRASE_FILE=/etc/gaia/passphrase` line from the unit, run `sudo systemctl daemon-reload` and `sudo systemctl restart gaia`, and delete the file. From then on the daemon starts locked, and serves no secret until someone unlocks it:
+
+```bash
+sudo -u gaia gaia unlock
+```
+
+## Monitor the service
+
+```bash
+systemctl status gaia
+sudo journalctl -u gaia -f
+sudo -u gaia gaia status
+sudo -u gaia gaia doctor
+```
+
+`gaia status` prints `unlocked` or `locked` and exits with status 0 in both cases, so a health check has to read the text. [`gaia doctor`](/reference/cli/doctor) runs the health checks. On a new deployment it reports `policy.access` as failed for `gaia_client`, the administrator, which has no policy until you set one, and exits with status 1.
+
+Audit logging is off by default. See [Audit logging](/operations/audit-logging) to turn it on.
+
+## Back up
+
+Stop the service, so that the database is not being written, and copy the database and the certificates:
+
+```bash
+sudo systemctl stop gaia
+sudo sh -c 'umask 077 && tar -C / -czf /root/gaia-backup.tar.gz var/lib/gaia/gaia.db etc/gaia/certs'
+sudo systemctl start gaia
+```
+
+The archive holds every private key, the certificate authority key included. Protect it as you protect the originals, and move it to another host. The passphrase is not in it. Keep the passphrase somewhere safe and apart from the archive, because a restored database cannot be opened without it.
+
+## Upgrade
+
+Install the new release as [Update](/operations/install#update) describes, then run `sudo systemctl restart gaia`. A running daemon keeps the old binary until it is restarted.
+
 ## Next steps
 
 - [Concepts](/concepts): clients, namespaces, policies and how access is decided.
