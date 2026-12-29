@@ -6,7 +6,9 @@
 // same version; `make release-pins` moves all of them together.
 //
 // The same target moves the `REF=` line of every example download, in the guides
-// and in the language skills, from `main` to the release tag (D-27).
+// and in the language skills, from `main` to the release tag (D-27). A skill it
+// changes gets the next patch version and a changelog entry, so that the release
+// passes the version check of CI (D-18).
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -15,8 +17,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
+import { checkSkillVersions } from '../scripts/check-skill-versions.mjs'
 import { runnableBlocks } from '../scripts/lib/extract-commands.mjs'
-import { SKILLS, sourceOf } from '../scripts/lib/skills.mjs'
+import { SKILLS, sourceOf, versionSentencesOf, versionsOf } from '../scripts/lib/skills.mjs'
 import * as runner from '../scripts/run-guide.mjs'
 
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url))
@@ -199,6 +202,13 @@ const GO_PAGE = 'apps/docs/content/integrations/go.md'
 const GO_SKILL = '.claude/skills/consuming-gaia-secrets-go/SKILL.md'
 const setRef = (ref) => (text) => text.replace(/^REF=.*$/gm, `REF=${ref}`)
 
+const SKILL_INDEX = 'apps/docs/content/skills/index.md'
+const skillPage = (skill) => `apps/docs/content/skills/${skill.name}.md`
+const LANGUAGE_SKILLS = SKILLS.filter((skill) => skill.example)
+const nextPatch = (version) => version.replace(/\d+$/, (patch) => String(Number(patch) + 1))
+/** A skill file as the release script leaves its header. */
+const bumpHeader = (text) => text.replace(/^  version: "(.*)"$/m, (_, version) => `  version: "${nextPatch(version)}"`)
+
 /** A copy with every download on `ref`, whatever the committed pages say today. */
 async function treeOn(t, ref) {
   const tree = await copiedTree(t)
@@ -217,14 +227,20 @@ test('release-pins moves every example download from main to the tag, and on to 
   const before = await snapshot(tree)
   const downloading = Object.keys(before).filter((rel) => /^# step: download example\//m.test(before[rel]))
   assert.ok(downloading.length >= 6, downloading.join(', '))
+  const expected = { ...before }
   for (const version of ['1.2.3', '1.2.4']) {
     const result = tree.run(version)
     assert.equal(result.status, 0, result.stderr)
     const refs = await refsOf(tree.root)
     assert.ok(refs.length >= 6, `only ${refs.length} downloads found`)
     assert.deepEqual(refs.map((r) => r.value), refs.map(() => `v${version}`))
-    // The REF line is the only change to a page or skill that downloads an example.
-    for (const rel of downloading) assert.equal(await tree.read(rel), setRef(`v${version}`)(before[rel]), rel)
+    // The REF line is the only change to a page that downloads an example; a
+    // skill also gets its next patch version.
+    for (const rel of downloading) {
+      expected[rel] = setRef(`v${version}`)(expected[rel])
+      if (rel.endsWith('SKILL.md')) expected[rel] = bumpHeader(expected[rel])
+      assert.equal(await tree.read(rel), expected[rel], rel)
+    }
   }
 })
 
@@ -240,7 +256,8 @@ test('release-pins leaves REF= outside a download block, examples/ and every cli
   assert.equal(result.status, 0, result.stderr)
   for (const [rel, text] of Object.entries(before)) {
     // Only the first REF=main, the one in the download block, moved.
-    assert.equal(await tree.read(rel), text.replace(/^REF=main$/m, 'REF=v1.2.3'), rel)
+    const moved = text.replace(/^REF=main$/m, 'REF=v1.2.3')
+    assert.equal(await tree.read(rel), rel === GO_SKILL ? bumpHeader(moved) : moved, rel)
   }
   for (const file of await readdir(path.join(REPO_ROOT, 'examples'), { recursive: true, withFileTypes: true })) {
     if (!file.isFile()) continue
@@ -248,6 +265,100 @@ test('release-pins leaves REF= outside a download block, examples/ and every cli
     assert.equal(await tree.read(rel), await readFile(path.join(REPO_ROOT, rel), 'utf8'), rel)
   }
 })
+
+function git(cwd, ...args) {
+  const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+}
+
+/** Every file of the skills: the sources, their pages and the index. */
+async function skillFiles(tree) {
+  const files = [...SKILLS.map(sourceOf), ...SKILLS.map(skillPage), SKILL_INDEX]
+  return Object.fromEntries(await Promise.all(files.map(async (rel) => [rel, await tree.read(rel)])))
+}
+
+const changelogOf = (page) => page.split('\n## Changelog\n')[1]
+
+/** The page, the index and the changelog of `skill` state `version`, added to the `before` files by release `tag`. */
+async function assertBumped(tree, skill, before, version, tag) {
+  const base = before[sourceOf(skill)].match(/^  requires-base: "(.*)"$/m)[1]
+  assert.deepEqual(await versionsOf(tree.root, skill), { version, requiresBase: base }, skill.name)
+  const sentences = versionSentencesOf({ ...skill, version, requiresBase: base })
+  const old = versionSentencesOf({ ...skill, version: (before[sourceOf(skill)].match(/^  version: "(.*)"$/m)[1]), requiresBase: base })
+
+  const page = await tree.read(skillPage(skill))
+  const entry = `\n### ${version}\n\nThe example code is taken from ${tag}.\n`
+  assert.equal(changelogOf(page), entry + changelogOf(before[skillPage(skill)]), `${skill.name}: one entry on top`)
+  assert.equal(
+    page.split('\n## Changelog\n')[0],
+    before[skillPage(skill)].split('\n## Changelog\n')[0].replace(`\n${old}\n`, `\n${sentences}\n`),
+    `${skill.name}: the version sentences moved, and nothing else above the changelog`
+  )
+  const item = (text) => text.split('\n').find((line) => line.startsWith(`- [${skill.name}]`))
+  assert.ok(item(await tree.read(SKILL_INDEX)).endsWith(`. ${sentences}`), item(await tree.read(SKILL_INDEX)))
+}
+
+test('release-pins gives each skill it changes a patch version and a changelog entry, and the version check passes', async (t) => {
+  const tree = await treeOn(t, 'main')
+  git(tree.root, 'init', '-q')
+  git(tree.root, 'add', '.')
+  git(tree.root, 'commit', '-q', '-m', 'before the release')
+  const before = await skillFiles(tree)
+
+  const result = tree.run('1.2.3')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(LANGUAGE_SKILLS.length, 3)
+  for (const skill of LANGUAGE_SKILLS) {
+    const version = nextPatch((before[sourceOf(skill)].match(/^  version: "(.*)"$/m)[1]))
+    await assertBumped(tree, skill, before, version, 'v1.2.3')
+    assert.ok(result.stdout.includes(skillPage(skill)), result.stdout)
+  }
+  const after = await skillFiles(tree)
+  // The base skill downloads no example, so the release does not change it.
+  for (const rel of [sourceOf(SKILLS[0]), skillPage(SKILLS[0])]) assert.equal(after[rel], before[rel], rel)
+  const baseItem = (text) => text.split('\n').find((line) => line.startsWith(`- [${SKILLS[0].name}]`))
+  assert.equal(baseItem(after[SKILL_INDEX]), baseItem(before[SKILL_INDEX]))
+
+  assert.deepEqual(await checkSkillVersions({ root: tree.root, base: 'HEAD' }), [])
+
+  const again = tree.run('1.2.3')
+  assert.equal(again.status, 0, again.stderr)
+  assert.deepEqual(await skillFiles(tree), after, 'a second run with the same version changed a skill')
+})
+
+test('release-pins counts the patch part as a number', async (t) => {
+  const tree = await treeOn(t, 'main')
+  const skill = LANGUAGE_SKILLS[0]
+  const from = (await versionsOf(tree.root, skill)).version
+  await tree.edit(sourceOf(skill), (text) => text.replace(`  version: "${from}"`, '  version: "2.3.9"'))
+  await tree.edit(skillPage(skill), (text) => text.replace(`\nVersion ${from}.`, '\nVersion 2.3.9.'))
+  await tree.edit(SKILL_INDEX, (text) =>
+    text.split('\n').map((line) => (line.startsWith(`- [${skill.name}]`) ? line.replace(` Version ${from}.`, ' Version 2.3.9.') : line)).join('\n')
+  )
+  const before = await skillFiles(tree)
+  const result = tree.run('1.2.3')
+  assert.equal(result.status, 0, result.stderr)
+  await assertBumped(tree, skill, before, '2.3.10', 'v1.2.3')
+})
+
+for (const [what, rel, change] of [
+  ['a skill without a version line', GO_SKILL, (text) => text.replace(/^  version: .*\n/m, '')],
+  ['a skill page without a changelog', skillPage(LANGUAGE_SKILLS[0]), (text) => text.replace('## Changelog', '## History')],
+  ['a skill page without its version sentence', skillPage(LANGUAGE_SKILLS[0]), (text) => text.replace(/^Version .*\n/m, '')],
+  ['a skills index without the version of a skill', SKILL_INDEX, (text) => text.replace(/^(- \[consuming-gaia-secrets-go\].*) Version .*$/m, '$1')]
+]) {
+  test(`release-pins names ${what}, and changes nothing`, async (t) => {
+    const tree = await treeOn(t, 'main')
+    const original = await tree.read(rel)
+    await tree.edit(rel, change)
+    assert.notEqual(await tree.read(rel), original, 'the case changes the file')
+    const before = await snapshot(tree)
+    const result = tree.run('1.2.3')
+    assert.notEqual(result.status, 0, `accepted ${what}`)
+    assert.ok(result.stderr.includes(rel), result.stderr)
+    assert.deepEqual(await snapshot(tree), before)
+  })
+}
 
 test('release-pins names the pages and skills whose refs differ, and changes nothing', async (t) => {
   const tag = await readTag()
