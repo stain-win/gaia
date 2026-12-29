@@ -30,7 +30,7 @@ A connection that fails the TLS handshake never becomes a call, so it has no ent
 | `type` | `request` or `response` |
 | `time` | When the entry was made, in UTC |
 | `auth.client_identity` | The Common Name of the caller's certificate |
-| `auth.client_type` | `gaia-admin` for an admin certificate, `unknown` for a client certificate, `system` for the daemon itself |
+| `auth.client_type` | The first organisational unit of that certificate: `gaia-admin` on admin certificates the daemon's CA marks as such, `unknown` when there is none, as on client certificates. `system` for the daemon itself |
 | `request.id` | The same value in both entries of one call. Empty for `self-unlock` |
 | `request.operation` | The gRPC method, such as `/gaia.GaiaClient/GetSecret` |
 | `request.remote_addr` | The caller's network address |
@@ -78,7 +78,7 @@ A backend writes each entry as one line.
 
 Secret values and passphrases are not written. The daemon copies only the names listed above out of a request: no value, passphrase, certificate, key or policy rule. Client names, namespaces and secret ids appear in clear text, so protect the log as you protect those names.
 
-Error messages are recorded as the daemon returned them, and can name a client, a namespace or a secret. There is one exception. A message that contains the word `secret`, with more than 20 characters after its first colon, is cut at that colon. A missing secret is therefore recorded as `rpc error: <redacted>`, and `error.code` still says `NotFound`.
+Error messages are recorded as the daemon returned them, and can name a client, a namespace or a secret. There is one exception. A message that contains the word `secret`, with more than 20 characters after its first colon, is cut at that colon. A missing secret is therefore recorded as `rpc error: <redacted>`, and `error.code` still says `NotFound`. In the raw line the angle brackets are escaped, so search for `redacted`.
 
 Fields with names such as `value`, `password` or `token` are replaced by an HMAC-SHA256 hash keyed with `audit.hmac_key`. The daemon records no field with such a name today, so the key does not change any current entry.
 
@@ -93,7 +93,7 @@ Each backend receives each entry as the same JSON object. Entries are written in
 
 ### File
 
-Writes one JSON object per line to `path`, or to standard output when `path` is `-` or empty. A new log file is readable by its owner only. The file is rotated by size, rotated files are compressed, and old ones are removed by number and by age. A path that cannot be written does not stop the daemon from starting: each entry then fails with an `audit backend error`.
+Writes one JSON object per line to `path`, or to standard output when `path` is `-` or empty. A log file the daemon creates is readable by its owner only, and an existing file keeps its permissions. The file is rotated by size, rotated files are compressed, and old ones are removed by number and by age. A path that cannot be written does not stop the daemon from starting: each entry then fails with an `audit backend error`.
 
 ### Internal
 
