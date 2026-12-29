@@ -122,7 +122,8 @@
   {
     "id": "cli-exec-fetch",
     "surfaces": [
-      "cli"
+      "cli",
+      "go"
     ],
     "message": "failed to fetch secrets: <error>",
     "cause": "The daemon did not return the secrets, and the text after the colon says why."
@@ -576,6 +577,222 @@
     "cause": "Either the policy of the client does not allow the read or the list, or the operating system refuses Gaia access to a file that the message names."
   },
   {
+    "id": "doctor-certificate-expired",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "certificate at <path> expired on <date>",
+    "cause": "The client certificate is past its end date."
+  },
+  {
+    "id": "doctor-certificate-name-unprintable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "the certificate <name> in <path> has a control or non-printable character in its name; rename it and its key",
+    "cause": "A certificate name in the folder holds characters that cannot go into a report as they are."
+  },
+  {
+    "id": "doctor-certificate-unparsable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "certificate at <path> could not be parsed",
+    "cause": "The file is not a PEM certificate, or it is damaged."
+  },
+  {
+    "id": "doctor-certificate-unreadable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not read the certificate: <error>",
+    "cause": "The certificate in the folder belongs to another user, so gaia doctor may not read it."
+  },
+  {
+    "id": "doctor-daemon-unreachable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "daemon unreachable",
+    "cause": "Gaia doctor skips this check because it cannot reach the daemon."
+  },
+  {
+    "id": "doctor-daemon-unreachable-at",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not reach the daemon at <address>: <error>",
+    "cause": "Gaia doctor gets no answer from a daemon at the configured address."
+  },
+  {
+    "id": "doctor-database-locked",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "database is locked",
+    "cause": "The daemon answers but has not been unlocked."
+  },
+  {
+    "id": "doctor-folder-name-unprintable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "the folder path <path> holds a control or non-printable character; rename the folder",
+    "cause": "The path given to --bundle holds characters that cannot go into a report as they are."
+  },
+  {
+    "id": "doctor-folder-uninspectable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not inspect <path>: <error>",
+    "cause": "The folder given to --bundle cannot be examined, usually because a folder above it is closed to your user."
+  },
+  {
+    "id": "doctor-folder-unreadable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not read the folder <path>: <error>",
+    "cause": "Your user may not list the folder given to --bundle."
+  },
+  {
+    "id": "doctor-identity-unknown",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not determine the caller's own identity: <error>",
+    "cause": "Gaia doctor cannot read the client certificate that names who is asking."
+  },
+  {
+    "id": "doctor-key-mode",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "key file <path> has mode <mode>; expected owner-only (0600)",
+    "cause": "Other users of the machine can read or change the private key."
+  },
+  {
+    "id": "doctor-key-uninspectable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not inspect key file <path>: <error>",
+    "cause": "The key file cannot be examined, usually because a folder on its path is closed to your user."
+  },
+  {
+    "id": "doctor-no-certificate",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no certificate at <path>",
+    "cause": "Gaia doctor finds no client certificate at the path that it looks at."
+  },
+  {
+    "id": "doctor-no-client-certificate",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no client certificate in <path>: <content>",
+    "cause": "The folder given to --bundle holds no certificate besides the CA certificate."
+  },
+  {
+    "id": "doctor-no-folder",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no folder at <path>",
+    "cause": "The folder given to --bundle does not exist."
+  },
+  {
+    "id": "doctor-no-key-file",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no key file at <path>",
+    "cause": "The private key is not at the path that gaia doctor looks at."
+  },
+  {
+    "id": "doctor-no-key-in-bundle",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no key file at <path>; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see <url>",
+    "cause": "The folder of the service holds its certificate but not its private key."
+  },
+  {
+    "id": "doctor-no-list-capability",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "<client> has a policy but no rule grants the 'list' capability",
+    "cause": "The policy of the client does not let it list its secrets."
+  },
+  {
+    "id": "doctor-no-policy",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no policy found for <client>",
+    "cause": "The client has no policy, which is so on every new deployment for the administrator identity gaia_client."
+  },
+  {
+    "id": "doctor-not-a-folder",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "<path> is not a folder; --bundle takes the folder that holds the certificate and the key",
+    "cause": "The path given to --bundle is a file."
+  },
+  {
+    "id": "doctor-not-checked-with-bundle",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "not checked with --bundle",
+    "cause": "A run of gaia doctor on a certificate folder does not contact the daemon, so it skips this check."
+  },
+  {
+    "id": "doctor-permission-check-skipped",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "permission check skipped for <path>: this operating system does not enforce owner-only file modes (golang/go#70524)",
+    "cause": "Windows cannot express owner-only file modes, so the check does not judge the key."
+  },
+  {
+    "id": "doctor-policy-not-evaluated",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "policy access cannot be evaluated: database is <status>",
+    "cause": "Gaia doctor skips the policy check while the daemon is not unlocked."
+  },
+  {
+    "id": "doctor-policy-unverified",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "policy access for <client> could not be verified: <error>",
+    "cause": "The daemon did not return the policy, and the text after the colon says why."
+  },
+  {
+    "id": "doctor-several-client-certificates",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "<count> client certificates in <path> (<names>); --bundle checks one service, so give it that service's own folder",
+    "cause": "The folder holds the certificates of more than one client."
+  },
+  {
+    "id": "doctor-unexpected-status",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "unexpected daemon status <status>",
+    "cause": "The daemon reports a state that this version of gaia doctor does not know."
+  },
+  {
     "id": "admin-certificate-required",
     "surfaces": [
       "daemon"
@@ -862,5 +1079,150 @@
     ],
     "message": "too many failed unlock attempts, please try again later",
     "cause": "Too many failed unlock attempts make the daemon refuse another one for five minutes."
+  },
+  {
+    "id": "go-ca-certificate-invalid",
+    "surfaces": [
+      "go"
+    ],
+    "message": "failed to append CA certificate",
+    "cause": "The file given as CA certificate holds no PEM certificate."
+  },
+  {
+    "id": "go-ca-certificate-read",
+    "surfaces": [
+      "go"
+    ],
+    "message": "failed to read CA certificate: <error>",
+    "cause": "The Go client cannot read the CA certificate file that its settings name."
+  },
+  {
+    "id": "go-client-certificate-load",
+    "surfaces": [
+      "go"
+    ],
+    "message": "failed to load client certificate: <error>",
+    "cause": "The Go client cannot read the certificate or the key, or they do not belong together."
+  },
+  {
+    "id": "go-set-env",
+    "surfaces": [
+      "go"
+    ],
+    "message": "failed to set env var <name>: <error>",
+    "cause": "LoadEnv cannot set an environment variable, for example because the secret value holds a NUL byte."
+  },
+  {
+    "id": "go-test-server-unreachable",
+    "surfaces": [
+      "go"
+    ],
+    "message": "address <address> not reachable after <timeout>",
+    "cause": "The daemon that the gaiatest package started for a test did not accept connections in time."
+  },
+  {
+    "id": "go-verify-connection",
+    "surfaces": [
+      "go"
+    ],
+    "message": "failed to verify connection to Gaia daemon: <error>",
+    "cause": "The first request of the Go client fails, and the text after the colon says why."
+  },
+  {
+    "id": "library-address-invalid",
+    "surfaces": [
+      "go",
+      "rust"
+    ],
+    "message": "failed to connect to Gaia daemon: <error>",
+    "cause": "The client cannot set up its connection, because the daemon address in its settings cannot be used."
+  },
+  {
+    "id": "rust-certificate-file",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "failed to read certificate file: <error>",
+    "cause": "The Rust client cannot read the CA certificate, certificate or key file."
+  },
+  {
+    "id": "rust-daemon-locked",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "daemon is locked, unlock it first",
+    "cause": "The client does not currently return this."
+  },
+  {
+    "id": "rust-daemon-offline",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "daemon is offline or unreachable",
+    "cause": "The client does not currently return this."
+  },
+  {
+    "id": "rust-invalid-configuration",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "invalid configuration: <reason>",
+    "cause": "The client does not currently return this."
+  },
+  {
+    "id": "rust-secret-not-found",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "secret not found: namespace='<namespace>', id='<id>'",
+    "cause": "The client does not currently return this."
+  },
+  {
+    "id": "rust-status",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "gRPC status error: <error>",
+    "cause": "The daemon or the connection answers a request of the Rust client with an error."
+  },
+  {
+    "id": "rust-tls-settings",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "failed to load TLS certificates: <error>",
+    "cause": "The CA certificate, certificate or key that the Rust client read cannot be used for TLS."
+  },
+  {
+    "id": "rust-transport",
+    "surfaces": [
+      "rust"
+    ],
+    "message": "gRPC transport error: <error>",
+    "cause": "The connection to the daemon fails before any request, because nothing answers at the address or the TLS handshake fails."
+  },
+  {
+    "id": "js-certificates-required",
+    "surfaces": [
+      "js"
+    ],
+    "message": "For secure connections, caCertFile, clientCertFile, and clientKeyFile are required",
+    "cause": "The JavaScript client was created without one of its three certificate paths."
+  },
+  {
+    "id": "js-connect-failed",
+    "surfaces": [
+      "js"
+    ],
+    "message": "Failed to connect to Gaia daemon: <error>",
+    "cause": "The JavaScript client gets no usable connection in time, because nothing answers at the address or the TLS handshake fails."
+  },
+  {
+    "id": "js-test-server-stub",
+    "surfaces": [
+      "js"
+    ],
+    "message": "GaiaTestServer.start() is not yet implemented. Use the Go gaiatest package (libs/go/gaiatest) for integration tests.",
+    "cause": "The test server of the JavaScript package is a placeholder."
   }
 ]
