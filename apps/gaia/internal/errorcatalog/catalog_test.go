@@ -20,17 +20,18 @@ func load(t *testing.T) []Entry {
 // daemon's real messages looks up.
 func TestLoad(t *testing.T) {
 	entries := load(t)
-	for id, message := range map[string]string{
-		"daemon-locked":  "daemon is locked",
-		"client-revoked": "client has been revoked",
+	for id, want := range map[string]struct{ surface, message string }{
+		"daemon-locked":      {"daemon", "daemon is locked"},
+		"client-revoked":     {"daemon", "client has been revoked"},
+		"rust-daemon-locked": {"rust", "daemon is locked, unlock it first"},
 	} {
 		i := slices.IndexFunc(entries, func(e Entry) bool { return e.ID == id })
 		if i < 0 {
 			t.Errorf("there is no %s entry", id)
 			continue
 		}
-		if e := entries[i]; e.Message != message || !slices.Contains(e.Surfaces, "daemon") {
-			t.Errorf("%s = %q %v, want %q on the daemon surface", id, e.Message, e.Surfaces, message)
+		if e := entries[i]; e.Message != want.message || !slices.Contains(e.Surfaces, want.surface) {
+			t.Errorf("%s = %q %v, want %q on the %s surface", id, e.Message, e.Surfaces, want.message, want.surface)
 		}
 	}
 }
