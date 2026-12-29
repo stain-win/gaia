@@ -17,9 +17,9 @@ actuals:
   tokens: 80000
   basis: touched
   tasks: 2
-  commits: 4
+  commits: 6
 plan_head_before: 6c23dd3e9788342536d23ab0f7c7ab87797903c4
-plan_head_after: acd0cd6df449f8c44120940d2ba1a3e7d122bc75
+plan_head_after: 7a2e78c96bf673a8387a725f5646f552c341322f
 
 tech-stack:
   added: []
@@ -85,7 +85,7 @@ coverage:
     human_judgment: true
     rationale: "Tests hold that each site prints its row. Whether each reworded sentence is good advice needs a reader."
 
-duration: 6min
+duration: 10min
 completed: 2026-12-29
 status: complete
 ---
@@ -96,9 +96,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 6 min
+- **Duration:** about 10 min
 - **Started:** 2026-12-29T04:43:05Z
-- **Completed:** 2026-12-29T04:49Z
+- **Completed:** 2026-12-29
 - **Tasks:** 2
 - **Files modified:** 9
 
@@ -111,7 +111,7 @@ status: complete
 ## Task Commits
 
 1. **Task 1: hints of a locked and an unreachable daemon** - `9ba047d` (test), `dcd7cef` (feat)
-2. **Task 2: hints of setup and the update command** - `59056a3` (test), `acd0cd6` (feat)
+2. **Task 2: hints of setup and the update command** - `59056a3` (test), `acd0cd6` (feat), `7a2e78c` (fix)
 
 ## Hints left out
 
@@ -123,7 +123,7 @@ No hint moved behind a link. These are no longer printed:
 | Failed signature check | the same sentence | the same | the same |
 | Certificate generation | `Ensure OpenSSL or crypto libraries are available` | Wrong: Gaia creates certificates with Go's own libraries | nowhere |
 | Release without `checksums.txt` | `Use a manual update from <releases page>` | The row says to wait for a complete release instead of installing unverified | row `cli-update-no-checksums`; the manual steps with verification are on `/operations/install` |
-| Failed setup step | `For manual setup, see: gaia init --help` | It is now the second sentence of `cli-setup-failed`, which prints only for a step without its own fix. All three steps have one | row `cli-setup-failed` |
+| Failed setup step | `For manual setup, see: gaia init --help` | It is now the second sentence of `cli-setup-failed`, which no step prints today (see below) | row `cli-setup-failed` |
 
 ## Changed hints
 
@@ -132,20 +132,26 @@ No hint moved behind a link. These are no longer printed:
 | cli-daemon-offline | `Start the daemon: gaia start` / `Check status: gaia status` | `Start the daemon with gaia start.` / `Check its state with gaia status.` |
 | cli-daemon-locked | `Unlock with: gaia unlock` / `Or use the TUI: gaia → select 'Unlock Gaia'` | `Unlock it with gaia unlock.` / `Choose Unlock Gaia in the TUI that gaia opens.` |
 | cli-setup-failed | `Check the error message above for details` / `You can retry the setup with: gaia setup` | `Fix what that text names, then run gaia setup again.` |
-| cli-setup-directory | `Check that you have write permissions to the parent directory` / `Try: mkdir -p <dir>` | `Give your user write access to the parent folder, then run gaia setup again.` / `Run mkdir -p '<dir>' to see why the folder cannot be created.` |
+| cli-setup-directory | `Check that you have write permissions to the parent directory` / `Try: mkdir -p <dir>` | `Give your user write access to the parent folder, then run gaia setup again.` / `See why the folder cannot be created with mkdir -p '<dir>'.` |
 | cli-setup-certificates | `Check that you have write permissions to: <dir>` | `Check that your user can write to <dir>.` / `Fix what the error under the message names, then run gaia setup again.` |
 | cli-setup-database | `Check that you have write permissions to: <dir>` / `Ensure there is enough disk space available` | `Check that your user can write to <dir> and that the disk has free space.` / `Fix what the error under the message names, then run gaia setup again.` |
 | cli-update-check | `Check your internet connection` / `You can manually check: <releases page>` | `Check that this host can reach GitHub, ...` / `Look on <releases page> for the latest version if the check keeps failing.` |
-| cli-update-dev-build | `Run 'gaia update --install --force' if you intentionally ...` / `For server installs, prefer: ansible-playbook ...` | `Install a released binary, and on a server update it with ansible-playbook ...` / `Run gaia update --install --force only if you mean to replace this development build.` |
+| cli-update-dev-build | `Run 'gaia update --install --force' if you intentionally ...` / `For server installs, prefer: ansible-playbook ...` | `Install a released binary, and on a server update it with ansible-playbook ...` / `Replace this development build, only if you mean to, with gaia update --install --force.` |
 | cli-update-downgrade | `Use --force to install the latest GitHub release anyway` / `Manual release page: <url>` | `Keep the version you have, or pass --force if you mean to go back to the release.` / `Find that release at <url>.` |
 | the three download rows | `Manual download: <url>` | `Check the network and run the command again.` / `Verify a manual download from <url> before you install it.` |
-| cli-update-permission | `Run with elevated permissions: sudo '<exe>' ...` / `For Ansible-managed servers: ...` | `Run sudo '<exe>' update --install --yes to update with elevated permissions, or use the tool that installed the binary.` / `Run ansible-playbook ... --extra-vars "gaia_version=<v>" instead on a server that Ansible manages.` |
+| cli-update-permission | `Run with elevated permissions: sudo '<exe>' ...` / `For Ansible-managed servers: ...` | `Update with the tool that installed the binary, or with elevated permissions: sudo '<exe>' update --install --yes.` / `Use Ansible instead on a server that it manages: ansible-playbook ... --extra-vars "gaia_version=<v>".` |
 | cli-update-unsigned | `Every Gaia release carries <file>; a release without it may have been tampered with` | `Do not install it, and report the release to the project.` / `Wait for a release that carries <file>, and verify it before you install it.` |
 | cli-update-signature-failed | `The release may have been tampered with, or Sigstore infrastructure is unreachable` | `Do not install the downloaded files.` / `Run the update again later, in case Sigstore was unreachable, and report a failure that repeats to the project.` |
 | cli-update-no-asset | `Use a manual update from <releases page>` / `Expected asset: <name>` | `Check which platforms have a release build on <releases page> and update by hand from there.` / `Look for the file <name>, which the update expected.` |
 | cli-update-unsupported | `Please use a manual update from <releases page>` | `Get the build for your platform from <releases page> and update the binary by hand.` |
 
-`cli-update-permission` no longer says "the hint under the error shows".
+`cli-update-permission` no longer says "the hint under the error shows". A hint that gives a command now ends on it, followed by the full stop only.
+
+**`cli-setup-failed` prints no hint today.** All three wizard steps carry their own hints, so the message `Setup failed during <step>` shows with the hints of the step's row. The hints of `cli-setup-failed` print only for a step that has none. Its row on the page is still what a search for the message finds.
+
+## How a site reaches the table
+
+The plan's key links name `errorcatalog.Hints` at each site. The sites call `(*GaiaError).withRowHints(id, values)` in `cmd/errors.go`, which calls the package variable `rowHints`, which is `errorcatalog.Hints`. A test forbids naming `errorcatalog.Hints` anywhere else in `cmd`, so that no site escapes the id and slot check.
 
 ## Decisions Made
 
