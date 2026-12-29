@@ -18,7 +18,7 @@ import * as list from '../scripts/lib/skills.mjs'
 const HOST = 'https://docs.example.test'
 const VERSION = 'v1.2.3'
 const COMMIT = '0123456789abcdef'
-const SKILL = `---\nname: consuming-gaia-secrets\ndescription: Fixture skill.\n---\n\n# Consuming Gaia Secrets\n\nBody with a trailing space \nand no final newline`
+const SKILL = `---\nname: consuming-gaia-secrets\ndescription: Fixture skill.\nmetadata:\n  version: "1.0.0"\n---\n\n# Consuming Gaia Secrets\n\nBody with a trailing space \nand no final newline`
 
 const front = (title) => `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(`About ${title}`)}\n---\n\nBody.\n`
 
@@ -91,9 +91,10 @@ test('the list yields the raw URLs, source paths, page paths and llms.txt lines,
   assert.deepEqual(TWO.map(list.rawUrlOf), [`/skills/${BASE}/skill.md`, `/skills/${BASE}-aa/skill.md`])
   assert.deepEqual(TWO.map(list.sourceOf), [`.claude/skills/${BASE}/SKILL.md`, `.claude/skills/${BASE}-aa/SKILL.md`])
   assert.deepEqual(TWO.map(list.pageUrlOf), [`/skills/${BASE}`, `/skills/${BASE}-aa`])
-  assert.deepEqual(TWO.map((skill) => list.llmsLineOf(skill, HOST)), [
-    `- [${BASE} skill](${HOST}/skills/${BASE}/skill.md): Base description.`,
-    `- [${BASE}-aa skill](${HOST}/skills/${BASE}-aa/skill.md): Second description.`
+  const versioned = (skill) => ({ ...skill, version: '1.0.0' })
+  assert.deepEqual(TWO.map((skill) => list.llmsLineOf(versioned(skill), HOST)), [
+    `- [${BASE} skill](${HOST}/skills/${BASE}/skill.md): Base description. (version 1.0.0)`,
+    `- [${BASE}-aa skill](${HOST}/skills/${BASE}-aa/skill.md): Second description. (version 1.0.0)`
   ])
   // The order is the list's, not the alphabet's: reversed, the lines are reversed.
   const fx = await fixture(t)
@@ -102,14 +103,14 @@ test('the list yields the raw URLs, source paths, page paths and llms.txt lines,
   await build(fx, { skills: reversed })
   assert.deepEqual(
     (await llmsLines(fx)).filter((line) => line.includes('/skill.md)')),
-    reversed.map((skill) => list.llmsLineOf(skill, HOST))
+    reversed.map((skill) => list.llmsLineOf(versioned(skill), HOST))
   )
 })
 
-test('the list starts with the base skill, its llms.txt line unchanged, and names each skill once', () => {
+test('the list starts with the base skill, its llms.txt line ends with its version, and names each skill once', () => {
   assert.equal(
-    list.llmsLineOf(list.SKILLS[0] ?? { name: '' }, HOST),
-    `- [${BASE} skill](${HOST}/skills/${BASE}/skill.md): Agent skill: install into .claude/skills/${BASE}/SKILL.md`
+    list.llmsLineOf({ ...list.SKILLS[0], version: '1.2.3' }, HOST),
+    `- [${BASE} skill](${HOST}/skills/${BASE}/skill.md): Agent skill: install into .claude/skills/${BASE}/SKILL.md (version 1.2.3)`
   )
   assert.equal(new Set(list.SKILLS.map((skill) => skill.name)).size, list.SKILLS.length)
 })
@@ -314,9 +315,23 @@ const STACKS = {
   'consuming-gaia-secrets-nextjs': /\bNext\.js app\b/
 }
 
-test('D-19: a skill header holds the two keys Claude Code reads and nothing else', async () => {
+const newer = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0
+
+// Never a top-level `version`: some installers refuse a header that has one.
+test('D-17: a skill header holds name, description and its quoted versions, and nothing else', async () => {
   for (const skill of list.SKILLS) {
-    assert.deepEqual(Object.keys(await headerOf(skill)), ['name', 'description'], skill.name)
+    const header = await headerOf(skill)
+    assert.deepEqual(Object.keys(header), ['name', 'description', 'metadata'], skill.name)
+    const keys = skill.example ? ['version', 'requires-base'] : ['version']
+    assert.deepEqual(Object.keys(header.metadata), keys, skill.name)
+    const lines = (await committed(skill)).split('\n---\n', 1)[0].split('\n')
+    for (const key of keys) {
+      const quoted = new RegExp(`^  ${key}: "\\d+\\.\\d+\\.\\d+"$`)
+      assert.ok(lines.some((line) => quoted.test(line)), `${skill.name}: ${key} is a quoted x.y.z string`)
+    }
+    if (!skill.example) continue
+    const base = (await headerOf(list.SKILLS[0])).metadata.version
+    assert.ok(!newer(header.metadata['requires-base'], base), `${skill.name} needs a base skill newer than ${base}`)
   }
 })
 

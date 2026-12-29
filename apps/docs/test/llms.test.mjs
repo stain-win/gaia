@@ -23,6 +23,10 @@ function htmlOf(rel) {
   return (segments.length === 0 ? 'index' : segments.join('/')) + '.html'
 }
 
+// A skill file that holds no more than the build reads from it.
+const skillFile = (name, header) => `---\nname: ${name}\n${header}---\n`
+const versioned = (version) => `metadata:\n  version: "${version}"\n`
+
 // Lay out a docs tree and the matching built HTML in a temp dir.
 async function fixture(t, files, { html = true } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'gaia-llms-'))
@@ -45,7 +49,7 @@ async function fixture(t, files, { html = true } = {}) {
   for (const skill of SKILLS) {
     const file = path.join(root, sourceOf(skill))
     await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, `---\nname: ${skill.name}\n---\n`, 'utf8')
+    await writeFile(file, skillFile(skill.name, versioned('1.0.0')), 'utf8')
   }
   return { docsDir, outDir, skillsRoot: root }
 }
@@ -293,4 +297,25 @@ test('R7: the canonical line stays plain text', async (t) => {
   const fx = await fixture(t, { 'reference/cli/alpha.md': GENERATED })
   await build(fx)
   assert.equal((await read(fx, 'reference/cli/alpha.md')).split('\n')[2], `> Canonical: ${HOST}/reference/cli/alpha`)
+})
+
+// --- skill versions (D-17, D-19) ---
+
+test('D-19: each skill line of llms.txt shows the version that stands in its file', async (t) => {
+  const fx = await fixture(t, { 'index.md': front('Home', 'About home.') })
+  const versions = SKILLS.map((_, i) => `2.${i}.10`)
+  for (const [i, skill] of SKILLS.entries()) {
+    await writeFile(path.join(fx.skillsRoot, sourceOf(skill)), skillFile(skill.name, versioned(versions[i])), 'utf8')
+  }
+  await build(fx)
+  const lines = (await read(fx, 'llms.txt')).split('\n').filter((line) => line.includes('/skill.md)'))
+  assert.deepEqual(lines.map((line) => / \(version ([^)]*)\)$/.exec(line)?.[1]), versions)
+})
+
+test('D-17: a skill header without a quoted x.y.z version fails the build naming the file', async (t) => {
+  for (const header of ['', 'version: "1.0.0"\n', 'metadata:\n  version: 1.0.0\n', versioned('1.0')]) {
+    const fx = await fixture(t, { 'index.md': front('Home', 'About home.') })
+    await writeFile(path.join(fx.skillsRoot, sourceOf(SKILLS[0])), skillFile(SKILLS[0].name, header), 'utf8')
+    await assert.rejects(build(fx), /consuming-gaia-secrets\/SKILL\.md: .*metadata\.version/, JSON.stringify(header))
+  }
 })
