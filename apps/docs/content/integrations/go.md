@@ -262,5 +262,5 @@ secret loaded (34 characters)
 ## Use it in your own project
 
 - Copy `main.go`, `startup.go`, `go.mod`, `go.sum`, `Dockerfile`, `.dockerignore` and `compose.gaia.yaml` from `examples/go-service`. Rename the service, the client and the `go-service` words in the messages together.
-- The only Gaia dependency is the published client, `github.com/stain-win/gaia/libs/go`, pinned in `go.mod`. You do not need a copy of the Gaia repository to build.
+- The only Gaia dependency is the published client, `github.com/stain-win/gaia/libs/go`, pinned in `go.mod`. You do not need a copy of the Gaia repository to build. The [Go client reference](/reference/clients/go) lists its types and methods.
 - `GAIA_ADDRESS` must use a name that the daemon's server certificate carries. In the Compose stack that name is `daemon`.

@@ -34,6 +34,8 @@ type Inputs struct {
 	ProtoDir string
 	// DocsDir is the apps/docs directory generated files are written under.
 	DocsDir string
+	// LibsDir is the directory holding the client libraries and their api.json.
+	LibsDir string
 }
 
 // File is one generated file. Path is slash-separated and relative to

@@ -172,7 +172,27 @@ func readTree(t *testing.T, dir string) map[string][]byte {
 func liveInputs(t *testing.T, docsDir string) Inputs {
 	t.Helper()
 	installCommittedSince(t, docsDir)
-	return Inputs{Root: cmd.RootCommand(), ProtoDir: liveProtoDir(t), DocsDir: docsDir}
+	installCommittedProse(t, docsDir)
+	return Inputs{Root: cmd.RootCommand(), ProtoDir: liveProtoDir(t), DocsDir: docsDir, LibsDir: liveLibsDir}
+}
+
+// installCommittedProse copies the committed prose of the client pages into
+// docsDir so a test can render the live tree there.
+func installCommittedProse(t *testing.T, docsDir string) {
+	t.Helper()
+	for _, l := range liveClientLanguages {
+		name := filepath.Join(filepath.FromSlash(clientsProseDir), l.Slug+".md")
+		b, err := os.ReadFile(filepath.Join(committedDocsDir, name))
+		if err != nil {
+			t.Fatalf("read committed prose: %v", err)
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(docsDir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(docsDir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestGenerate_Deterministic(t *testing.T) {

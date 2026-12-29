@@ -23,6 +23,7 @@ func main() {
 func run() error {
 	docsDir := flag.String("docs-dir", "../docs", "directory generated files are written under (apps/docs)")
 	protoDir := flag.String("proto-dir", "../../proto", "directory holding gaia.proto and gaia-client.proto")
+	libsDir := flag.String("libs-dir", "../../libs", "directory holding the client libraries and their api.json")
 	flag.Parse()
 
 	absDocs, err := filepath.Abs(*docsDir)
@@ -33,10 +34,15 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("resolve --proto-dir: %w", err)
 	}
+	absLibs, err := filepath.Abs(*libsDir)
+	if err != nil {
+		return fmt.Errorf("resolve --libs-dir: %w", err)
+	}
 
 	return docgen.Generate(docgen.Inputs{
 		Root:     cmd.RootCommand(),
 		ProtoDir: absProto,
 		DocsDir:  absDocs,
+		LibsDir:  absLibs,
 	})
 }

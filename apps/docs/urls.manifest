@@ -53,6 +53,8 @@
 /reference/cli/unlock
 /reference/cli/update
 /reference/cli/version
+/reference/clients
+/reference/clients/go
 /reference/config
 /reference/grpc
 /reference/grpc/gaia-admin
