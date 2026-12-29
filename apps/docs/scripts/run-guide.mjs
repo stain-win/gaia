@@ -48,7 +48,8 @@
 // Specs listed under `after:` run first, in the same sandbox, so a guide can
 // build on a finished one. Every `teardown` in the chain always runs, then
 // every process group a block started is stopped, then the sandbox is deleted
-// unless `--keep` is given. The last output line is exactly `PASS <spec>` or
+// unless `--keep` is given; a SIGINT or SIGTERM does the same, once, and exits
+// 130 or 143. The last output line is exactly `PASS <spec>` or
 // `FAIL <spec>: <reason>`; the exit code is 0 only on PASS. Importing this
 // module runs nothing; the run starts only when the file is the entry point.
 import { spawn, spawnSync } from 'node:child_process'
@@ -542,10 +543,7 @@ async function runChain(
     return { name, docker, asRoot: (cmd, ms) => docker(['exec', '-u', 'root', name, ...cmd], ms) }
   }
 
-  let cleaned = false
-  const cleanup = async () => {
-    if (cleaned) return
-    cleaned = true
+  const removeRun = async () => {
     for (const { name, spec } of [...chain].reverse()) {
       if (spec.teardown.trim() === '') continue
       const r = box
@@ -565,11 +563,22 @@ async function runChain(
     if (keep) log(`run-guide: sandbox kept at ${sandbox}`)
     else if (path.basename(sandbox).startsWith(SANDBOX_PREFIX)) await rm(sandbox, { recursive: true, force: true })
   }
+  // One clean-up, and every caller waits for that same one: a caller that got
+  // an early return could end the process before the sandbox is removed (D-23).
+  let cleaning
+  const cleanup = () => (cleaning ??= removeRun())
+  // The exit code of the first signal. The handler stays registered until the
+  // clean-up is done, so a later signal cannot fall back to ending the process.
+  let stopped = null
   const onSignal = (sig) => {
-    cleanup().finally(() => process.exit(sig === 'SIGINT' ? 130 : 143))
+    if (stopped !== null) return
+    stopped = sig === 'SIGINT' ? 130 : 143
+    cleanup().finally(() => process.exit(stopped))
   }
-  process.once('SIGINT', onSignal)
-  process.once('SIGTERM', onSignal)
+  process.on('SIGINT', onSignal)
+  process.on('SIGTERM', onSignal)
+  // The clean-up stops the block that is running; nothing may be started after it.
+  const interrupted = { ok: false, reason: 'interrupted by a signal' }
 
   try {
     if (systemdEnv) {
@@ -676,6 +685,7 @@ async function runChain(
       if (missing.length > 0) {
         return { ok: false, reason: `${where}: missing prerequisite ${missing.join(', ')} (named by # Requires:)` }
       }
+      if (stopped !== null) return interrupted
       const result = box
         ? await runProcess('docker', systemdExecArgs(box.name, block.code), { cwd: sandbox, env, groups, deadline })
         : await runBash(['-euo', 'pipefail', '-c', block.code], { cwd: sandbox, env, groups, deadline })
@@ -711,6 +721,7 @@ async function runChain(
         return { ok: false, reason: `the client project ${project.shown} was not swapped: it was complete only after the last block, so nothing was built with libs/` }
       }
     }
+    if (stopped !== null) return interrupted
     // Which client was built, for the spec under test, in both kinds of run.
     const tested = projects.find((p) => p.name === specName)
     if (tested) {
@@ -725,9 +736,13 @@ async function runChain(
     }
     return { ok: true, reason: '' }
   } finally {
-    process.removeListener('SIGINT', onSignal)
-    process.removeListener('SIGTERM', onSignal)
-    await cleanup()
+    try {
+      await cleanup()
+    } finally {
+      process.removeListener('SIGINT', onSignal)
+      process.removeListener('SIGTERM', onSignal)
+      if (stopped !== null) process.exit(stopped)
+    }
   }
 }
 

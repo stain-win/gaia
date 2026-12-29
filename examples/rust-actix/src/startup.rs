@@ -499,7 +499,10 @@ mod tests {
     #[actix_web::test]
     async fn a_revoked_or_unregistered_client_is_not_told_to_change_its_policy() {
         for (said, fix) in [
-            ("client has been revoked", "ask the operator, who may have revoked it on purpose"),
+            (
+                "client has been revoked",
+                "ask the operator, who may have revoked it on purpose",
+            ),
             (
                 "client is not registered",
                 "gaia clients register rust-actix",
