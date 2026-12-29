@@ -7,6 +7,8 @@ description: "The agent skill that builds a Next.js app which reads its secret f
 
 This skill lets a coding agent build a Next.js app that reads one secret from Gaia over mTLS and keeps it on the server. It starts where [consuming-gaia-secrets](/skills/consuming-gaia-secrets) ends: the client is registered and its certificate bundle is mounted by a Compose file. Install that skill too.
 
+Version 1.0.0. Needs consuming-gaia-secrets 1.0.0 or later.
+
 ## Install
 
 Run this from the root of the project the agent works in. It writes exactly `.claude/skills/consuming-gaia-secrets-nextjs/SKILL.md`.
@@ -25,3 +27,9 @@ The file served at that address is the skill exactly as shipped, header included
 - Check it: asking the app from inside its container for the page and the health route, which show the length of the secret and never the value.
 - When it does not start: what a locked daemon looks like and how to recover, and the fix for each other message the app prints.
 - Make it your own app: what to keep and what to rename.
+
+## Changelog
+
+### 1.0.0
+
+First versioned release. An installed copy without a version line is older: run the install command again.

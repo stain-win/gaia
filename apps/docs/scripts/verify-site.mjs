@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseManifest, RAW_URLS } from './check-urls.mjs'
 import { rewriteDefaultHost } from './lib/docs-host-rewrite.mjs'
-import { installAllArgsOf, installAllCommandOf, pageUrlOf, rawUrlOf, SKILLS, sourceOf } from './lib/skills.mjs'
+import { compareCommandOf, installAllArgsOf, installAllCommandOf, pageUrlOf, rawUrlOf, SKILLS, sourceOf } from './lib/skills.mjs'
 import { hasUnclosedFence } from './lib/fence.mjs'
 import { docsHost } from './lib/pages.mjs'
 import { parseRedirects, twinOf } from './lib/redirects.mjs'
@@ -355,6 +355,7 @@ async function main() {
   }
 
   await checkInstallAll(base, host)
+  await checkCompare(base, host)
 
   console.log(`verify-site: ${checks} checks, ${failed} failed`)
   process.exit(failed > 0 ? 1 : 0)
@@ -385,6 +386,22 @@ function writtenProblem(written, skills) {
   return `wrote [${written.join(', ')}], want [${want.join(', ')}]`
 }
 
+const shBlocksOf = (markdown) => [...markdown.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+
+// The command on the skills index that compares installed versions. It is only
+// read and compared, never run.
+async function checkCompare(base, host) {
+  await check('the skills index has the command that compares installed versions', async () => {
+    const res = await get(base, '/skills.md')
+    const problem = markdownProblem(res)
+    if (problem) return problem
+    const blocks = shBlocksOf(res.body)
+    if (blocks.length !== 2) return `${blocks.length} sh blocks, want 2`
+    if (blocks[1] !== compareCommandOf(SKILLS, host)) return `the served command is not the expected one for ${host}`
+    return undefined
+  })
+}
+
 // The one command on the skills index that installs every skill (D-20).
 //
 // Nothing a server sends is ever run: whoever controls the server at `base`
@@ -402,8 +419,8 @@ async function checkInstallAll(base, host) {
     const res = await get(base, '/skills.md')
     const problem = markdownProblem(res)
     if (problem) return problem
-    const blocks = [...res.body.matchAll(/^```sh\n([\s\S]*?)\n```/gm)].map((m) => m[1])
-    if (blocks.length !== 1) return `${blocks.length} sh blocks, want 1`
+    const blocks = shBlocksOf(res.body).filter((block) => block.startsWith('curl '))
+    if (blocks.length !== 1) return `${blocks.length} curl blocks, want 1`
     if (blocks[0] !== installAllCommandOf(SKILLS, host)) return `the served command is not the expected one for ${host}, so nothing was run`
     published = true
     return undefined
