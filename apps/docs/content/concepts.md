@@ -35,7 +35,7 @@ Registering a client creates the default policy for it: `read` and `list` on `co
 
 ## Locked and unlocked
 
-The daemon encrypts every secret at rest with AES-256-GCM. It derives the key from the master passphrase with scrypt, and the key exists only in the memory of a running, unlocked daemon.
+The daemon encrypts every secret at rest with AES-256-GCM. It derives the key from the master passphrase with scrypt (N=2^17, r=8, p=1), and the key exists only in the memory of a running, unlocked daemon. The database keeps a SHA-256 hash of that key, not the key, and checks a passphrase against the hash in constant time.
 
 - The daemon starts locked. While it is locked, every secret call from every client returns `FAILED_PRECONDITION`.
 - It unlocks when `gaia start` is given a passphrase file with `--passphrase-file` or `GAIA_PASSPHRASE_FILE`, which unlocks it before it begins listening. Every guide on this site starts the daemon this way. An operator can instead run `gaia unlock` against a running, locked daemon.
@@ -43,13 +43,14 @@ The daemon encrypts every secret at rest with AES-256-GCM. It derives the key fr
 - The passphrase file must be readable by its owner only (mode `0600`). A wrong passphrase, a file that other users can read, or a missing file makes `gaia start` exit with code 3. That code is separate from a general startup failure so that a supervisor such as systemd or Docker can tell that the daemon will not unlock. The deployment guides, starting at [Deployment](/deployment), bound the restarts so that a daemon that cannot unlock does not loop forever.
 - [`gaia init`](/reference/cli/init) and [`gaia unlock`](/reference/cli/unlock) read the same two file settings, or ask for the passphrase at a prompt that does not show what you type. A file or a prompt keeps the passphrase out of the shell history and the process list. Outside unsafe mode, which is not for production, `gaia init`, `gaia unlock` and `gaia rotate-password` refuse a passphrase given inline in `GAIA_PASSPHRASE`.
 - A new passphrase, set by `gaia init` or by [`gaia rotate-password`](/reference/cli/rotate-password), has to reach at least 60 bits of estimated entropy, or Gaia refuses it.
+- After five wrong passphrases, a running daemon refuses every `gaia unlock` for five minutes. The count is held in memory, so a restart clears it.
 - `gaia lock` closes the database and overwrites the key the daemon holds with zeros. Stopping the daemon does the same.
 
 You can check the state at any time with [`gaia status`](/reference/cli/status). A locked daemon is reachable and healthy: connection checks succeed and only the secret calls fail.
 
 ## Identity and mTLS
 
-Every connection to the daemon uses mutual TLS. The daemon proves who it is to the client, and the client proves who it is to the daemon.
+Every connection to the daemon uses mutual TLS, and the daemon accepts TLS 1.3 only. The daemon proves who it is to the client, and the client proves who it is to the daemon.
 
 - **The certificate authority.** The daemon has a built-in certificate authority. [`gaia certs generate`](/reference/cli/certs-generate) creates the authority, the server certificate and an admin client certificate. [`gaia clients register`](/reference/cli/clients-register) issues a certificate for one application.
 - **The server certificate.** It is valid for the names `localhost` and `127.0.0.1`, plus one more name or address: the value of `--server-name`. A client checks the name it dials against that list. If your application reaches the daemon as `daemon` (a Compose service name, for example) or as `secrets.example.com`, generate the server certificate with `--server-name daemon` or `--server-name secrets.example.com`. A mismatch fails the TLS handshake before any status code exists, and most TLS libraries report the names the certificate is valid for. Fix the name; do not turn verification off. Certificate verification must stay on in every client, because it is what stops another host from impersonating the daemon and collecting your application's requests.
@@ -84,3 +85,20 @@ The status code of a failure says which step stopped the call:
 A failure with no status code at all, such as a refused connection or a TLS handshake error, never reached the secret call. Start with [daemon.reachable](/troubleshooting/daemon.reachable) and the server-name rule above.
 
 `ListSecrets`, which `gaia exec` uses, is policy checked too. It returns the caller's own secrets and the `common` secrets that the policy grants both `list` and `read` on, and leaves out the rest without an error, so a policy that grants only `read` lists nothing. The daemon log counts what was left out. A client without a policy gets `PERMISSION_DENIED`. `GetSecret` needs only `read`. [`gaia exec`](/reference/cli/exec) exports each record as an environment variable named `GAIA_NAMESPACE_ID` in uppercase.
+
+## What is stored, and what it protects
+
+The database is one file. The secret values in it are encrypted. Client names, namespaces, secret names and policies are not, so whoever copies the file can read what you keep there, but not the values. The private keys in the certificate directory are not encrypted either: only their file mode protects them.
+
+Gaia protects against these:
+
+- A caller without a certificate from its certificate authority. Every connection needs one, and by default the daemon listens on the loopback address only.
+- A copy of the database file. The values cannot be read without the passphrase.
+- One application reading the secrets of another. A rule for the path of another client grants nothing, with the one exception described under [Policy paths](#policy-paths).
+- An application certificate used for administration. The admin API refuses it.
+
+It does not protect against these:
+
+- An administrator of the host, or anyone else who can read the memory of the daemon.
+- Someone who has both the database and the passphrase. An unattended unlock keeps the passphrase file on the host, so whoever copies the whole disk has both. Encrypt the disk.
+- Someone who reads `ca.key`, who can issue a certificate for any identity, an administrator included, or who reads the key of an administrator.
