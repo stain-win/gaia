@@ -314,6 +314,110 @@ test('each example test rule finds the workflow that breaks it', async (t) => {
   }
 })
 
+// D-18: the skill versions are compared with the pull request base, and on a
+// push with the commit before it, because an administrator can bypass the pull
+// request.
+const NEW_BRANCH = '0'.repeat(40)
+const SKILL_CHECKS = [
+  {
+    event: 'pull_request',
+    condition: "github.event_name == 'pull_request'",
+    env: { BASE_REF: '${{ github.base_ref }}' },
+    run: 'npm run skills:check-base -- "origin/$BASE_REF"'
+  },
+  {
+    event: 'push',
+    condition: "github.event_name == 'push'",
+    env: { BEFORE: '${{ github.event.before }}', DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}' },
+    // The first push of a new branch has no commit before it.
+    run: [
+      `if [ "$BEFORE" = "${NEW_BRANCH}" ]; then`,
+      '  BEFORE="origin/$DEFAULT_BRANCH"',
+      'fi',
+      'npm run skills:check-base -- "$BEFORE"'
+    ].join('\n')
+  }
+]
+
+/** What in a parsed workflow could let a skill change pass unchecked. */
+function skillCheckProblems(workflow) {
+  const job = workflow.jobs?.['docs-site']
+  if (!job) return ['jobs.docs-site: missing']
+  const problems = triggerProblems(workflow)
+  for (const key of ['if', 'continue-on-error', 'needs']) {
+    if (job[key] !== undefined) problems.push(`jobs.docs-site: has ${key}`)
+  }
+  const steps = job.steps ?? []
+  for (const step of steps) {
+    if (step['continue-on-error'] !== undefined) problems.push(`jobs.docs-site step ${step.name ?? step.uses}: has continue-on-error`)
+  }
+  // Without the history the base commit is not there.
+  if (steps.find((s) => s.uses?.startsWith('actions/checkout@'))?.with?.['fetch-depth'] !== 0) {
+    problems.push('jobs.docs-site: the checkout does not fetch the history')
+  }
+  const install = steps.findIndex((s) => s.run?.trim() === 'npm ci --ignore-scripts')
+  for (const { event, condition, env, run } of SKILL_CHECKS) {
+    const at = steps.findIndex((s) => s.run?.trim() === run)
+    if (at === -1) {
+      problems.push(`jobs.docs-site: no skill version check on ${event}`)
+      continue
+    }
+    const step = steps[at]
+    if (step.if !== condition) problems.push(`jobs.docs-site: the skill version check on ${event} does not run if ${condition}`)
+    if (step['working-directory'] !== 'apps/docs') problems.push(`jobs.docs-site: the skill version check on ${event} is not in apps/docs`)
+    for (const [variable, value] of Object.entries(env)) {
+      if (step.env?.[variable] !== value) problems.push(`jobs.docs-site: the skill version check on ${event} does not pass ${variable}`)
+    }
+    if (install === -1 || at < install) problems.push(`jobs.docs-site: the skill version check on ${event} runs before the install`)
+  }
+  return problems
+}
+
+test('CI compares the skill versions with the base of a pull request and of a push', async () => {
+  assert.deepEqual(skillCheckProblems(await readWorkflow()), [])
+  const manifest = JSON.parse(await readFile(path.join(APP_DIR, 'package.json'), 'utf8'))
+  assert.equal(manifest.scripts['skills:check-base'], 'node scripts/check-skill-versions.mjs --base')
+})
+
+const skillStep = (w, event) => w.jobs['docs-site'].steps.find((s) => s.run?.includes('skills:check-base') && s.if?.includes(`'${event}'`))
+const dropStep = (w, event) => (w.jobs['docs-site'].steps = w.jobs['docs-site'].steps.filter((s) => s !== skillStep(w, event)))
+
+const SKILL_CHECK_MUTATIONS = {
+  'no pull request step': [(w) => dropStep(w, 'pull_request'), /no skill version check on pull_request/],
+  'no push step': [(w) => dropStep(w, 'push'), /no skill version check on push/],
+  'no push trigger': [(w) => delete w.on.push, /no push trigger/],
+  'a paths filter': [(w) => (w.on.pull_request.paths = ['apps/**']), /has paths$/],
+  'a condition on the job': [(w) => (w.jobs['docs-site'].if = 'false'), /docs-site: has if/],
+  'the result ignored': [(w) => (skillStep(w, 'push').run += ' || true'), /no skill version check on push/],
+  'continue-on-error': [(w) => (skillStep(w, 'pull_request')['continue-on-error'] = true), /has continue-on-error/],
+  'the conditions swapped': [
+    (w) => {
+      const [pr, push] = [skillStep(w, 'pull_request'), skillStep(w, 'push')]
+      ;[pr.if, push.if] = [push.if, pr.if]
+    },
+    /does not run if/
+  ],
+  'a narrower condition': [(w) => (skillStep(w, 'push').if += " && github.ref == 'refs/heads/develop'"), /does not run if/],
+  'a ref pasted into the script': [
+    (w) => (skillStep(w, 'push').run = 'npm run skills:check-base -- "${{ github.event.before }}"'),
+    /no skill version check on push/
+  ],
+  'another base for the push': [(w) => (skillStep(w, 'push').env.BEFORE = 'HEAD'), /does not pass BEFORE/],
+  'no history': [(w) => delete w.jobs['docs-site'].steps[0].with['fetch-depth'], /does not fetch the history/],
+  'the checks before the install': [(w) => w.jobs['docs-site'].steps.reverse(), /before the install/]
+}
+
+test('each skill version rule finds the workflow that breaks it', async (t) => {
+  for (const [name, [mutate, expected]] of Object.entries(SKILL_CHECK_MUTATIONS)) {
+    await t.test(name, async () => {
+      const workflow = await readWorkflow()
+      mutate(workflow)
+      const problems = skillCheckProblems(workflow)
+      assert.ok(problems.some((p) => expected.test(p)), `${name}: ${JSON.stringify(problems)}`)
+    })
+  }
+})
+
 // D-16: the search box of the built container is tried in a browser on every
 // push and pull request, by the step after the site itself is checked.
 const SERVED_CHECK = 'node apps/docs/scripts/verify-site.mjs http://127.0.0.1:8080'
