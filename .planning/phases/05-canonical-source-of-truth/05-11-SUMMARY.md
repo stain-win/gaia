@@ -9,17 +9,16 @@ requires:
     provides: "05-10: /operations/secrets with the Policies section, and the ledger format"
 provides:
   - "/operations/secrets complete: Policies, Import and export, Run a command with secrets"
-  - "journal-ledger/exec-import.md: twelve more of 100 ledger lines (3 moved, 2 covered, 7 dropped)"
+  - "journal-ledger/exec-import.md: twelve more of 100 ledger lines (3 moved, 3 covered, 6 dropped)"
 affects: [05-12, 05-21, 05-23]
 
 actuals:
   tokens: 38500
-  basis: touched
   tasks: 2
-  commits: 2
+  commits: 4
 
 plan_head_before: 7ee00e00ebe4c6313a585926302be285cb3e9673
-plan_head_after: 231244779bdc6cdaeb8853e193ef7b2277fad614
+plan_head_after: 45a974d93325b484cdeec3ed4a5aa2f8d3187eda
 
 tech-stack:
   added: []
@@ -90,12 +89,14 @@ status: complete
 
 - Import and export section, with a warning and owner-only permissions at both steps that write secrets to disk, and deletion as a step
 - Run a command with secrets section, with the certificate to use, variable names, exit status, stopping and visibility of the environment
-- Twelve ledger lines: 3 moved, 2 covered, 7 dropped
+- Twelve ledger lines: 3 moved, 3 covered, 6 dropped
 
 ## Task Commits
 
 1. **Task 1: twelve exec and import files of the journal** - `5cc6850` (docs)
 2. **Task 2: Import and export, Run a command with secrets** - `2312447` (docs)
+
+After them: `dac37f3` (this summary) and `45a974d` (fix: one ledger outcome, one wording, the link to the import reference; the verify command passed again with it).
 
 ## The page's commands on a scratch daemon
 
@@ -128,7 +129,8 @@ The daemon was stopped by its process id; no process from the scratch directory 
 - Ctrl+C and other signals work as expected, or are forwarded. No signal is passed on.
 - Changes to secrets reach the program at once. Values are read once, at the start.
 - Secrets are visible only to the child. Other processes of the same user can read them.
-- All secret access is logged. Calls are audited only when audit logging is on.
+- All secret access is logged. Calls are audited when audit logging is on (seen with it on; off was not run).
+- The certificate alone decides what `exec` returns. The client's policy must also grant `read` and `list`.
 - The release page offers a bare `gaia-linux-amd64` binary. The release assets are archives with other names.
 
 Import and export:
@@ -137,7 +139,15 @@ Import and export:
 - Exporting an unknown client gives `{}`. It exits 1 and leaves a partial file with the error message in it.
 - An export can be imported into a new instance right after `gaia init`. Every client in the file must be registered first.
 - A `umask 077` subshell protects the exported file. Not when the file already exists.
+- A per-client backup loop uses `gaia clients list`. No such command exists; `gaia clients` has `register` and `revoke`.
+- A filter that matches nothing gives `{}`. It gives the client name with an empty object.
 - The namespace filter and `ListSecrets` feed the export. Export uses a streaming call, and the namespace is filtered in the CLI.
+
+## Read in code, not run
+
+- That YAML export leaves values such as `true` or `0123` unquoted (`cmd/export_stream.go`).
+- That `gaia exec` reads the values once, before the command starts (`cmd/exec.go`).
+- Linux, Windows and containers: the behaviour was run on macOS only.
 
 ## Decisions Made
 
