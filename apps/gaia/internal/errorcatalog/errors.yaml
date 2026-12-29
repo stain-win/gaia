@@ -6,13 +6,742 @@
 #             digits and hyphens; never renamed once published
 #   surfaces  where the message is printed: cli, doctor, daemon, go, rust, js
 #   message   the message as printed, with <name> for each part that varies
-#   cause     one sentence, present tense; markdown
+#   cause     one sentence, present tense; plain text, because the search box
+#             shows it as written
 #   fix       one or two sentences that start with a verb; markdown
 #   docs      optional site path of a longer procedure
+#
+# The page sorts the rows; the order here only groups them for the reader.
+# No fix switches a protection off.
+
+# Lock state and passphrases
 - id: daemon-locked
-  surfaces: [daemon]
-  message: daemon is locked
-  cause: The daemon is running but has not been unlocked, so it cannot decrypt anything.
+  surfaces: [cli, daemon]
+  message: "daemon is locked"
+  cause: "The daemon is running but has not been unlocked, so it cannot decrypt anything."
   fix:
-    - Unlock it with `gaia unlock`.
+    - "Unlock it with `gaia unlock`."
   docs: /troubleshooting/database.unlocked
+- id: invalid-passphrase
+  surfaces: [daemon]
+  message: "invalid passphrase"
+  cause: "The passphrase does not match the one the database was initialized with."
+  fix:
+    - "Enter the master passphrase of this database again."
+    - "Check which database the daemon opens with `gaia config paths`."
+  docs: /troubleshooting/database.unlocked
+- id: unlock-rate-limited
+  surfaces: [daemon]
+  message: "too many failed unlock attempts, please try again later"
+  cause: "Too many failed unlock attempts make the daemon refuse another one for five minutes."
+  fix:
+    - "Wait for the time that the message names, then unlock with the correct passphrase."
+- id: passphrase-unchanged
+  surfaces: [cli, daemon]
+  message: "new passphrase must be different from current"
+  cause: "The new passphrase of a rotation equals the current one."
+  fix:
+    - "Run `gaia rotate-password` again with a different new passphrase."
+- id: passphrase-file-missing
+  surfaces: [cli, daemon]
+  message: "passphrase file not found"
+  cause: "The file that --passphrase-file or GAIA_PASSPHRASE_FILE names does not exist."
+  fix:
+    - "Point the flag or the variable at the file that holds the passphrase."
+- id: passphrase-file-permissions
+  surfaces: [cli, daemon]
+  message: "passphrase file has overly permissive mode"
+  cause: "More users than the owner can read the passphrase file, so Gaia refuses to read it."
+  fix:
+    - "Restrict the file to its owner with `chmod 600`."
+- id: inline-passphrase
+  surfaces: [cli, daemon]
+  message: "inline GAIA_PASSPHRASE is not allowed in safe mode"
+  cause: "The passphrase is set directly in GAIA_PASSPHRASE, where other processes and tools can see it, and Gaia accepts that only in unsafe local dev mode."
+  fix:
+    - "Unset `GAIA_PASSPHRASE` and pass a file that only its owner can read with `--passphrase-file` or `GAIA_PASSPHRASE_FILE`."
+
+# Daemon state and database
+- id: daemon-not-running
+  surfaces: [daemon]
+  message: "daemon not running"
+  cause: "A stop was requested of a daemon that is not running."
+  fix:
+    - "Check the state of the daemon with `gaia status`."
+  docs: /troubleshooting/daemon.reachable
+- id: daemon-already-running
+  surfaces: [daemon]
+  message: "daemon already running"
+  cause: "A start was requested of a daemon that is already running."
+  fix:
+    - "Check the state of the daemon with `gaia status`."
+- id: start-interrupted
+  surfaces: [daemon]
+  message: "daemon start interrupted by a shutdown request before the listener was bound"
+  cause: "The daemon was asked to stop while it was still starting."
+  fix:
+    - "Start it again with `gaia start` unless the stop was intended."
+- id: database-exists
+  surfaces: [cli, daemon]
+  message: "database already exists"
+  cause: "Initialization found a database file at the configured path, and it never overwrites one."
+  fix:
+    - "Start the daemon on the existing database with `gaia start`."
+    - "Back up the file before you remove it on purpose, because it holds every secret."
+- id: bucket-not-found
+  surfaces: [daemon]
+  message: "bucket not found"
+  cause: "The database file lacks a part that initialization creates, so it is not a complete Gaia database."
+  fix:
+    - "Check which database file the daemon opens with `gaia config paths`, and restore it from a backup if it is damaged."
+- id: salt-not-found
+  surfaces: [daemon]
+  message: "salt not found"
+  cause: "The database file holds no salt, so the daemon cannot derive the key from the passphrase."
+  fix:
+    - "Check which database file the daemon opens with `gaia config paths`, and restore it from a backup if it is damaged."
+- id: key-hash-not-found
+  surfaces: [daemon]
+  message: "key hash not found"
+  cause: "The database file holds nothing to check the passphrase against."
+  fix:
+    - "Check which database file the daemon opens with `gaia config paths`, and restore it from a backup if it is damaged."
+- id: no-config-file
+  surfaces: [daemon]
+  message: "there is no config file yet"
+  cause: "A setting was changed while no config file exists, so there is nothing to change."
+  fix:
+    - "Create the file with `gaia setup`."
+
+# Errors the daemon does not describe
+- id: internal-server-error
+  surfaces: [daemon]
+  message: "internal server error"
+  cause: "The daemon hit an error that it does not describe to callers."
+  fix:
+    - "Read the log of the daemon for the real error."
+- id: storage-failed
+  surfaces: [daemon]
+  message: "storage operation failed"
+  cause: "The daemon could not read from or write to its database."
+  fix:
+    - "Read the log of the daemon for the underlying error."
+- id: crypto-failed
+  surfaces: [daemon]
+  message: "cryptographic operation failed"
+  cause: "The daemon could not encrypt or decrypt data."
+  fix:
+    - "Read the log of the daemon for the underlying error."
+
+# Who may call the daemon
+- id: permission-denied
+  surfaces: [cli, daemon]
+  message: "permission denied"
+  cause: "Either the policy of the client does not allow the read or the list, or the operating system refuses Gaia access to a file that the message names."
+  fix:
+    - "Grant the path in the policy of the client with `gaia policy set` when the message names a secret."
+    - "Give the user that runs Gaia access to the file when the message names one, and keep private keys readable by their owner only."
+  docs: /troubleshooting/policy.access
+- id: client-not-registered
+  surfaces: [daemon]
+  message: "client is not registered"
+  cause: "The CA signed the certificate, but the database of this daemon has no client with its name."
+  fix:
+    - "Register the client with `gaia clients register` and use the bundle that it writes."
+- id: client-revoked
+  surfaces: [daemon]
+  message: "client has been revoked"
+  cause: "The certificate belongs to a client that has been revoked."
+  fix:
+    - "Register the application as a new client under another name and give it the new bundle, because a revoked name stays taken."
+- id: client-status-unverified
+  surfaces: [daemon]
+  message: "failed to verify client status"
+  cause: "The daemon could not read the record of the client while it checked the certificate, so it refused the call."
+  fix:
+    - "Read the log of the daemon for the database error."
+- id: client-certificate-missing
+  surfaces: [daemon]
+  message: "a client certificate is required"
+  cause: "A call to the client API arrived without a usable client certificate."
+  fix:
+    - "Connect with the certificate, key and CA certificate from the bundle of the client."
+  docs: /troubleshooting/cert.valid
+- id: admin-certificate-required
+  surfaces: [daemon]
+  message: "a client certificate is required for admin operations"
+  cause: "An admin call reached the daemon without a client certificate."
+  fix:
+    - "Connect with the admin certificate and key, and check them with `gaia doctor`."
+  docs: /troubleshooting/cert.valid
+- id: admin-not-authorized
+  surfaces: [daemon]
+  message: "caller is not authorized for admin operations"
+  cause: "The certificate that made the call carries neither the admin marker nor a name on the admin list of the daemon."
+  fix:
+    - "Use the admin certificate, not the bundle of an application."
+    - "Create a new one with `gaia certs create-client gaia_client --admin` on the host that holds the CA key if it is lost."
+- id: no-peer-information
+  surfaces: [daemon]
+  message: "no peer information available"
+  cause: "The daemon received an admin call without any information about its connection."
+  fix:
+    - "Connect over mTLS with a Gaia client, such as the `gaia` command."
+- id: peer-context-missing
+  surfaces: [daemon]
+  message: "could not get peer from context"
+  cause: "The daemon received a call without any information about its connection."
+  fix:
+    - "Connect over mTLS with a Gaia client library or the `gaia` command."
+- id: peer-not-tls
+  surfaces: [daemon]
+  message: "peer auth info is not TLS"
+  cause: "The call did not arrive over TLS."
+  fix:
+    - "Connect over mTLS with the bundle of the client."
+- id: peer-no-certificate
+  surfaces: [daemon]
+  message: "no peer certificates found"
+  cause: "The TLS connection carries no client certificate."
+  fix:
+    - "Connect with the certificate and key from the bundle of the client."
+
+# Clients, secrets and policies
+- id: client-not-found
+  surfaces: [daemon]
+  message: "client not found"
+  cause: "No client with this name is registered."
+  fix:
+    - "Check the name against the clients in the TUI that `gaia` opens."
+- id: client-exists
+  surfaces: [daemon]
+  message: "client already exists"
+  cause: "A client with this name is already registered, and a revoked client keeps its name."
+  fix:
+    - "Choose another name, or use the bundle that the existing client already has."
+- id: secret-not-found
+  surfaces: [daemon]
+  message: "secret not found"
+  cause: "The daemon holds no secret with this namespace and key for the client."
+  fix:
+    - "Check the namespace and the key, and import the secret with `gaia secrets import` if it is missing."
+  docs: /operations/secrets
+- id: reserved-name
+  surfaces: [daemon]
+  message: "reserved name"
+  cause: "The name is kept for Gaia itself: common holds the shared secrets, and gaia, gaia_client and the configured admin names belong to administrators."
+  fix:
+    - "Choose another name."
+- id: invalid-client-name
+  surfaces: [cli, daemon]
+  message: "invalid client name: <reason>"
+  cause: "The client name breaks the naming rules."
+  fix:
+    - "Choose a name of 1 to 63 lowercase letters, digits, hyphens or underscores that starts and ends with a letter or digit."
+- id: invalid-namespace
+  surfaces: [daemon]
+  message: "invalid namespace: <reason>"
+  cause: "The namespace breaks the naming rules."
+  fix:
+    - "Choose a namespace of 1 to 63 lowercase letters, digits, hyphens or underscores that starts and ends with a letter or digit."
+- id: client-certificate-failed
+  surfaces: [daemon]
+  message: "failed to generate client certificate: <error>"
+  cause: "The daemon could not create the certificate for the new client."
+  fix:
+    - "Read the text after the colon and the log of the daemon, then register again."
+- id: ca-encoding-failed
+  surfaces: [daemon]
+  message: "failed to encode CA certificate: <error>"
+  cause: "The daemon could not write out the CA certificate for a client bundle."
+  fix:
+    - "Read the log of the daemon, and register under another name if this one is now taken."
+- id: policy-list-failed
+  surfaces: [daemon]
+  message: "failed to list policies: <error>"
+  cause: "The daemon could not read the stored policies."
+  fix:
+    - "Read the text after the colon and the log of the daemon."
+- id: policy-not-found
+  surfaces: [daemon]
+  message: "policy not found for client '<name>': <error>"
+  cause: "The daemon has no policy that it can read for this client name."
+  fix:
+    - "Check the name, and set a policy with `gaia policy set`."
+  docs: /troubleshooting/policy.access
+
+# Import
+- id: import-invalid-names
+  surfaces: [daemon]
+  message: "nothing was imported, <count> secret(s) have an invalid client name, namespace or key: <names> (each name <rule>)"
+  cause: "At least one secret in the file breaks the naming rules, so the daemon stores none of them."
+  fix:
+    - "Correct the names that the message lists and import the file again."
+  docs: /operations/secrets
+- id: import-client-missing
+  surfaces: [daemon]
+  message: "client '<name>' not found for import"
+  cause: "The file names a client that is not registered, so nothing is imported."
+  fix:
+    - "Register the client with `gaia clients register`, then import again."
+  docs: /operations/secrets
+- id: import-secret-exists
+  surfaces: [daemon]
+  message: "secret '<key>' for client '<name>' already exists. Use --overwrite to replace it"
+  cause: "A secret in the file is already stored, and an import replaces one only when told to."
+  fix:
+    - "Run the import again with `--overwrite` if the value in the file should replace the stored one."
+  docs: /operations/secrets
+- id: import-stream-config
+  surfaces: [daemon]
+  message: "expected the first message to be import configuration"
+  cause: "A program that calls the import API directly sent something before the import settings."
+  fix:
+    - "Send the import settings as the first message of the stream, as the [gRPC reference](/reference/grpc) describes."
+- id: import-stream-item
+  surfaces: [daemon]
+  message: "expected subsequent messages to be secret items"
+  cause: "A program that calls the import API directly sent something other than a secret after the import settings."
+  fix:
+    - "Send one secret in each later message of the stream, as the [gRPC reference](/reference/grpc) describes."
+- id: cli-import-open
+  surfaces: [cli]
+  message: "failed to open file: <error>"
+  cause: "The file to import cannot be opened."
+  fix:
+    - "Check the path and that your user can read the file."
+- id: cli-import-parse
+  surfaces: [cli]
+  message: "failed to parse JSON file: <error>"
+  cause: "The file is not JSON of the shape that the import reads."
+  fix:
+    - "Write the file in the shape that [the import reference](/reference/cli/secrets-import) describes."
+- id: cli-import-failed
+  surfaces: [cli]
+  message: "import failed: <error>"
+  cause: "The daemon refused the import, and the text after the colon says why."
+  fix:
+    - "Fix what that text names and run the import again."
+  docs: /operations/secrets
+
+# Reaching the daemon from the command line
+- id: cli-daemon-offline
+  surfaces: [cli]
+  message: "Cannot connect to Gaia daemon - it appears to be offline"
+  cause: "The command could not reach a daemon at the configured address."
+  fix:
+    - "Start the daemon with `gaia start`."
+    - "Check its state with `gaia status`."
+  docs: /troubleshooting/daemon.reachable
+- id: cli-daemon-locked
+  surfaces: [cli]
+  message: "Gaia daemon is locked - secrets are not accessible"
+  cause: "The daemon answers but has not been unlocked, so the command cannot read secrets."
+  fix:
+    - "Unlock it with `gaia unlock`."
+    - "Choose Unlock Gaia in the TUI that `gaia` opens."
+  docs: /troubleshooting/database.unlocked
+- id: cli-connect-failed
+  surfaces: [cli]
+  message: "could not connect to daemon"
+  cause: "The command could not set up its connection to the daemon, or got no answer from it."
+  fix:
+    - "Start the daemon with `gaia start` if it is not running."
+    - "Read the text after the colon and look it up on this page."
+  docs: /troubleshooting/daemon.reachable
+- id: cli-admin-certificates-missing
+  surfaces: [cli]
+  message: "required certificate file(s) not found:"
+  cause: "The command needs the admin certificate, its key and the CA certificate, and at least one of them is not in the certificates directory."
+  fix:
+    - "Follow the steps that the message prints under the list of files."
+  docs: /troubleshooting/cert.valid
+- id: cli-client-certificate-load
+  surfaces: [cli]
+  message: "failed to load client certificate from '<certificate>' and '<key>': <error>"
+  cause: "The certificate and key files cannot be read, or they do not belong together."
+  fix:
+    - "Run `gaia doctor` and fix what it reports for the certificates."
+  docs: /troubleshooting/cert.permissions
+- id: cli-ca-certificate-read
+  surfaces: [cli]
+  message: "failed to read CA certificate from '<path>': <error>"
+  cause: "The CA certificate file cannot be read."
+  fix:
+    - "Run `gaia doctor` and fix what it reports for the certificates."
+  docs: /troubleshooting/cert.permissions
+
+# gaia init
+- id: cli-init-no-terminal
+  surfaces: [cli]
+  message: "<step> requires an interactive terminal; pass <flags> to continue non-interactively"
+  cause: "The command has a question to ask and no terminal to ask it on."
+  fix:
+    - "Pass the flags that the message names."
+- id: cli-passphrase-empty
+  surfaces: [cli]
+  message: "passphrase cannot be empty"
+  cause: "No passphrase was entered."
+  fix:
+    - "Enter a passphrase."
+- id: cli-passphrase-short
+  surfaces: [cli]
+  message: "passphrase must be at least 8 characters"
+  cause: "The entered passphrase has fewer than 8 characters."
+  fix:
+    - "Choose a longer passphrase."
+- id: cli-passphrase-weak
+  surfaces: [cli]
+  message: "weak passphrase: <reason>"
+  cause: "The entered passphrase is too easy to guess."
+  fix:
+    - "Choose a longer passphrase that mixes kinds of characters."
+- id: cli-passphrase-too-weak
+  surfaces: [cli]
+  message: "the master passphrase is too weak: <reason>"
+  cause: "The passphrase for the new database is too easy to guess."
+  fix:
+    - "Write a longer, less predictable passphrase to the file and run the command again."
+- id: cli-passphrase-new-weak
+  surfaces: [cli]
+  message: "new passphrase too weak: <reason>"
+  cause: "The new passphrase of a rotation is too easy to guess."
+  fix:
+    - "Run `gaia rotate-password` again with a stronger one."
+- id: cli-passphrase-mismatch
+  surfaces: [cli]
+  message: "passphrases do not match"
+  cause: "The two entries differ."
+  fix:
+    - "Type the same passphrase twice."
+- id: cli-init-certs-unreadable
+  surfaces: [cli]
+  message: "cannot tell whether certificates already exist in <dir>: <error>. Nothing was written"
+  cause: "The command could not inspect the certificates directory, so it wrote nothing rather than replace a CA that it cannot see."
+  fix:
+    - "Give your user access to that directory, then run `gaia init` again."
+  docs: /troubleshooting/cert.permissions
+- id: cli-init-ca-exists
+  surfaces: [cli]
+  message: "a CA already exists in <dir> and `gaia init` will not replace it"
+  cause: "The directory holds a CA without the other certificates, and a new CA would stop every certificate issued from it from working."
+  fix:
+    - "Follow the step that the message ends with."
+  docs: /troubleshooting/cert.valid
+- id: cli-init-database
+  surfaces: [cli]
+  message: "failed to initialize database: <error>"
+  cause: "The command could not create the encrypted database."
+  fix:
+    - "Fix what the text after the colon names, then run `gaia init` again."
+
+# gaia start and gaia unlock
+- id: cli-not-initialized
+  surfaces: [cli]
+  message: "initial setup not complete, run 'gaia init' first"
+  cause: "There is no database file at the configured path."
+  fix:
+    - "Run `gaia init`."
+    - "Check the path with `gaia config paths` if you initialized before."
+- id: cli-start-tls
+  surfaces: [cli]
+  message: "failed to load TLS credentials: <error>"
+  cause: "The daemon cannot read or parse its server certificate, its key or the CA certificate."
+  fix:
+    - "Run `gaia doctor` and fix what it reports for the certificates."
+  docs: /troubleshooting/cert.valid
+- id: cli-database-open
+  surfaces: [cli]
+  message: "failed to open database: <error>"
+  cause: "The database file cannot be opened, and a timeout means that another process holds it."
+  fix:
+    - "Stop the other Gaia process that holds the file."
+    - "Give the user that runs Gaia read and write access to the file, which `gaia config paths` names."
+- id: cli-start-listen
+  surfaces: [cli]
+  message: "failed to listen: <error>"
+  cause: "The daemon cannot listen on its address, most often because another program already does."
+  fix:
+    - "Check whether a daemon already runs with `gaia status`."
+    - "Choose another address with `gaia start --port`."
+- id: cli-unsafe-refused
+  surfaces: [cli]
+  message: "database was created without --unsafe and cannot be started in unsafe mode"
+  cause: "The database was initialized for normal use, and unsafe mode never applies to such a database."
+  fix:
+    - "Start it without `--unsafe`."
+- id: cli-unsafe-required
+  surfaces: [cli]
+  message: "database was created in unsafe mode; you must pass --unsafe to start it"
+  cause: "The database was initialized in unsafe local dev mode, which has weaker protection, and Gaia never promotes it."
+  fix:
+    - "Start it with `gaia start --unsafe` for local development only."
+    - "Initialize a separate database without `--unsafe` for real secrets."
+- id: cli-ephemeral-requires-unsafe
+  surfaces: [cli]
+  message: "--ephemeral requires --unsafe; ephemeral mode is for local development only"
+  cause: "The --ephemeral flag was passed without --unsafe."
+  fix:
+    - "Remove `--ephemeral` to run a daemon that keeps its secrets."
+    - "Add `--unsafe` only for a throwaway daemon in local development."
+- id: cli-self-unlock
+  surfaces: [cli]
+  message: "self-unlock from passphrase file failed: <error>"
+  cause: "The daemon got a passphrase file at start and could not unlock with it, so it exits."
+  fix:
+    - "Read the text after the colon, and check that the file holds the passphrase of this database."
+  docs: /troubleshooting/database.unlocked
+- id: cli-unlock-failed
+  surfaces: [cli]
+  message: "gRPC Unlock failed: <error>"
+  cause: "The daemon did not take the unlock request, and the text after the colon says why."
+  fix:
+    - "Start the daemon with `gaia start` if that text says the connection was refused."
+    - "Look up any other text after the colon on this page."
+  docs: /troubleshooting/database.unlocked
+
+# gaia clients register
+- id: cli-register-nothing
+  surfaces: [cli]
+  message: "nothing was registered: <error>"
+  cause: "A check before the registration failed, so no client was created."
+  fix:
+    - "Fix what the text after the colon names, then register again."
+- id: cli-register-bundle-exists
+  surfaces: [cli]
+  message: "<path> already exists; choose another directory with --output-dir, or use --force to overwrite the files on disk"
+  cause: "A file of the bundle is already in the output directory."
+  fix:
+    - "Choose another directory with `--output-dir`."
+    - "Pass `--force` only when the files there are no longer needed."
+- id: cli-register-failed
+  surfaces: [cli]
+  message: "gRPC RegisterClient failed: <error>"
+  cause: "The daemon did not register the client, and the text after the colon says why."
+  fix:
+    - "Look up the text after the colon on this page."
+- id: cli-register-bundle-not-written
+  surfaces: [cli]
+  message: "client <name> is registered, but its bundle was not written"
+  cause: "The daemon registered the client, but the bundle could not be saved, and its private key cannot be fetched again."
+  fix:
+    - "Fix the output directory and register under another name, because this one is now taken."
+  docs: /troubleshooting/cert.valid
+- id: cli-register-policy-not-applied
+  surfaces: [cli]
+  message: "client bundle was written but policy was NOT applied: <error>"
+  cause: "The client is registered and its bundle is saved, but the policy file was not stored."
+  fix:
+    - "Fix what the text after the colon names and apply the policy with `gaia policy set`."
+  docs: /operations/secrets
+
+# gaia exec and gaia doctor
+- id: cli-exec-no-command
+  surfaces: [cli]
+  message: "no command specified after --"
+  cause: "The command line has nothing to run."
+  fix:
+    - "Put the command after `--`."
+  docs: /reference/cli/exec
+- id: cli-exec-name-clash
+  surfaces: [cli]
+  message: "<first> and <second> would both be named <variable>: choose one namespace with --namespace, or drop --no-namespace"
+  cause: "Two secrets get the same environment variable name when the namespace is left out."
+  fix:
+    - "Choose one namespace with `--namespace`, or drop `--no-namespace`."
+  docs: /reference/cli/exec
+- id: cli-exec-unreachable
+  surfaces: [cli]
+  message: "daemon is not reachable"
+  cause: "No daemon answers at the address that the command uses."
+  fix:
+    - "Start the daemon with `gaia start`, or point the command at its address."
+  docs: /troubleshooting/daemon.reachable
+- id: cli-exec-connect
+  surfaces: [cli]
+  message: "failed to connect to Gaia daemon (<address>): <error>"
+  cause: "The command could not set up its connection to the daemon at this address."
+  fix:
+    - "Read the text after the colon and look it up on this page."
+  docs: /troubleshooting/daemon.reachable
+- id: cli-exec-fetch
+  surfaces: [cli]
+  message: "failed to fetch secrets: <error>"
+  cause: "The daemon did not return the secrets, and the text after the colon says why."
+  fix:
+    - "Look up the text after the colon on this page."
+  docs: /reference/cli/exec
+- id: cli-exec-command
+  surfaces: [cli]
+  message: "failed to execute command: <error>"
+  cause: "The program to run could not be started."
+  fix:
+    - "Check the name of the program and that your user can run it."
+- id: cli-doctor-client-flag
+  surfaces: [cli]
+  message: "invalid --client flag <value>: <error>"
+  cause: "The value of --client is not a name that a client can have."
+  fix:
+    - "Pass the name of a registered client."
+  docs: /reference/cli/doctor
+- id: cli-doctor-bundle-flag
+  surfaces: [cli]
+  message: "invalid --bundle flag <value>: <error>"
+  cause: "The --bundle flag got no folder, or was combined with --client."
+  fix:
+    - "Pass a bundle folder to `--bundle`, and leave out `--client`."
+  docs: /reference/cli/doctor
+
+# gaia setup and gaia certs
+- id: cli-setup-failed
+  surfaces: [cli]
+  message: "Setup failed during <step>"
+  cause: "A step of the setup wizard failed, and the text under the message says why."
+  fix:
+    - "Fix what that text names, then run `gaia setup` again."
+- id: cli-setup-directory
+  surfaces: [cli]
+  message: "Failed to create directory: <path>"
+  cause: "The setup wizard could not create a folder that it needs."
+  fix:
+    - "Give your user write access to the parent folder, then run `gaia setup` again."
+- id: cli-setup-certificates
+  surfaces: [cli]
+  message: "Failed to generate certificates"
+  cause: "The setup wizard could not write the mTLS certificates."
+  fix:
+    - "Fix what the error under the message names, then run `gaia setup` again."
+- id: cli-setup-database
+  surfaces: [cli]
+  message: "Failed to initialize database"
+  cause: "The setup wizard could not create the encrypted database."
+  fix:
+    - "Fix what the error under the message names, then run `gaia setup` again."
+- id: cli-setup-ca-unreadable
+  surfaces: [cli]
+  message: "cannot tell whether a CA already exists: <path> could not be inspected (<error>). No certificate was created or replaced. Fix access to <dir> and run gaia setup again."
+  cause: "The setup wizard could not check for an existing CA, so it changed nothing rather than risk replacing one."
+  fix:
+    - "Give your user access to the certificates directory, then run `gaia setup` again."
+  docs: /troubleshooting/cert.permissions
+- id: cli-setup-ca-incomplete
+  surfaces: [cli]
+  message: "the CA files in <dir> are incomplete: <file> is missing (<files> is present). Restore <file> from a backup instead of creating a new CA: a new CA would invalidate every certificate issued from the old one. No certificate was created or replaced."
+  cause: "Some files of the CA are there and others are missing, so the setup wizard does not create a new CA over them."
+  fix:
+    - "Restore the missing file from a backup, then run `gaia setup` again."
+  docs: /troubleshooting/cert.valid
+- id: cli-certs-ca-unreadable
+  surfaces: [cli]
+  message: "cannot tell whether a CA already exists: <path> could not be inspected (<error>). Nothing was written. Fix the permissions on <dir>, or give --output-dir a directory you can read, and run this command again."
+  cause: "The command could not check for an existing CA, so it wrote nothing rather than risk replacing one."
+  fix:
+    - "Give your user access to the directory, or pass one that you can read with `--output-dir`, and run the command again."
+  docs: /troubleshooting/cert.permissions
+- id: cli-certs-ca-with-database
+  surfaces: [cli]
+  message: "a CA already exists in <dir> (<files>) and a Gaia database exists at <path>. Do not replace the CA: every certificate issued from it would stop working. Issue certificates from the existing CA instead: for the daemon, gaia certs create-server <hostname>; for the admin CLI, gaia certs create-client gaia_client --admin; for an application, gaia clients register <client-name>."
+  cause: "A CA and a database already exist, and a new CA would stop every certificate issued from the old one from working."
+  fix:
+    - "Issue the certificate that you need from the existing CA with the command that the message names for it."
+  docs: /troubleshooting/cert.valid
+- id: cli-certs-ca-without-database
+  surfaces: [cli]
+  message: "a CA already exists in <dir> (<files>) and no Gaia database exists at <path>. If an earlier setup stopped before `gaia init` finished, re-run this command with --force, or remove the certificates directory <dir> and run it again. Replacing the CA invalidates every certificate issued from it."
+  cause: "A CA exists but no database does, as after a setup that stopped before it finished."
+  fix:
+    - "Replace the CA with `--force` only when no certificate that it issued is in use, because each one stops working."
+  docs: /troubleshooting/cert.valid
+
+# gaia update
+- id: cli-update-check
+  surfaces: [cli]
+  message: "Failed to check for updates"
+  cause: "The command could not ask GitHub for the latest release."
+  fix:
+    - "Check that this host can reach GitHub, then run the command again."
+- id: cli-update-dev-build
+  surfaces: [cli]
+  message: "Refusing to self-update a development build"
+  cause: "The running binary carries no release version."
+  fix:
+    - "Install a released binary."
+  docs: /operations/install
+- id: cli-update-downgrade
+  surfaces: [cli]
+  message: "Refusing to replace a newer local version"
+  cause: "The running version is newer than the latest release."
+  fix:
+    - "Keep the version you have, or pass `--force` if you mean to go back to the release."
+- id: cli-update-executable
+  surfaces: [cli]
+  message: "Could not determine current Gaia executable path"
+  cause: "The command could not find the file of the running binary, so it has nothing to replace."
+  fix:
+    - "Update the binary by hand."
+  docs: /operations/install
+- id: cli-update-download-asset
+  surfaces: [cli]
+  message: "Failed to download Gaia release asset"
+  cause: "The release archive could not be downloaded."
+  fix:
+    - "Check the network and run the command again."
+    - "Verify a manual download before you install it."
+  docs: /operations/install
+- id: cli-update-download-checksums
+  surfaces: [cli]
+  message: "Failed to download Gaia checksums"
+  cause: "The checksum file of the release could not be downloaded."
+  fix:
+    - "Check the network and run the command again."
+    - "Verify a manual download before you install it."
+  docs: /operations/install
+- id: cli-update-download-signature
+  surfaces: [cli]
+  message: "Failed to download release signature bundle"
+  cause: "The signature of the release could not be downloaded, so nothing was installed."
+  fix:
+    - "Check the network and run the command again."
+    - "Verify a manual download before you install it."
+  docs: /operations/install
+- id: cli-update-unsigned
+  surfaces: [cli]
+  message: "Release <tag> has no signature — refusing to install"
+  cause: "The release carries no signature, so nothing proves that the project published it."
+  fix:
+    - "Do not install it, and report the release to the project."
+    - "Wait for a signed release and verify it before you install it."
+  docs: /operations/install
+- id: cli-update-signature-failed
+  surfaces: [cli]
+  message: "Release signature verification FAILED — refusing to install"
+  cause: "The signature does not prove that the downloaded checksum file comes from the project, so the download may have been altered."
+  fix:
+    - "Do not install the downloaded files."
+    - "Run the update again later, and report a failure that repeats to the project."
+- id: cli-update-no-asset
+  surfaces: [cli]
+  message: "No Gaia release asset found for <os>/<arch>"
+  cause: "The latest release has no archive for this operating system and processor."
+  fix:
+    - "Check which platforms have a release build."
+  docs: /operations/install
+- id: cli-update-no-checksums
+  surfaces: [cli]
+  message: "Release checksums.txt asset was not found"
+  cause: "The release lacks the checksum file that the update verifies the archive against."
+  fix:
+    - "Wait for a complete release instead of installing this one unverified."
+- id: cli-update-unsupported
+  surfaces: [cli]
+  message: "Self-update is not supported on <os>/<arch>; please use a manual update"
+  cause: "The update command supports only macOS and Linux on 64-bit Intel and Arm processors."
+  fix:
+    - "Update the binary by hand."
+  docs: /operations/install
+- id: cli-update-permission
+  surfaces: [cli]
+  message: "Permission denied while replacing Gaia executable"
+  cause: "The user that runs the update may not write where the gaia binary is."
+  fix:
+    - "Run the update with the permissions that the hint under the error shows, or use the tool that installed the binary."

@@ -1,10 +1,866 @@
 [
   {
+    "id": "cli-admin-certificates-missing",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "required certificate file(s) not found:",
+    "cause": "The command needs the admin certificate, its key and the CA certificate, and at least one of them is not in the certificates directory."
+  },
+  {
+    "id": "cli-ca-certificate-read",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to read CA certificate from '<path>': <error>",
+    "cause": "The CA certificate file cannot be read."
+  },
+  {
+    "id": "cli-certs-ca-unreadable",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "cannot tell whether a CA already exists: <path> could not be inspected (<error>). Nothing was written. Fix the permissions on <dir>, or give --output-dir a directory you can read, and run this command again.",
+    "cause": "The command could not check for an existing CA, so it wrote nothing rather than risk replacing one."
+  },
+  {
+    "id": "cli-certs-ca-with-database",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "a CA already exists in <dir> (<files>) and a Gaia database exists at <path>. Do not replace the CA: every certificate issued from it would stop working. Issue certificates from the existing CA instead: for the daemon, gaia certs create-server <hostname>; for the admin CLI, gaia certs create-client gaia_client --admin; for an application, gaia clients register <client-name>.",
+    "cause": "A CA and a database already exist, and a new CA would stop every certificate issued from the old one from working."
+  },
+  {
+    "id": "cli-certs-ca-without-database",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "a CA already exists in <dir> (<files>) and no Gaia database exists at <path>. If an earlier setup stopped before `gaia init` finished, re-run this command with --force, or remove the certificates directory <dir> and run it again. Replacing the CA invalidates every certificate issued from it.",
+    "cause": "A CA exists but no database does, as after a setup that stopped before it finished."
+  },
+  {
+    "id": "cli-client-certificate-load",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to load client certificate from '<certificate>' and '<key>': <error>",
+    "cause": "The certificate and key files cannot be read, or they do not belong together."
+  },
+  {
+    "id": "cli-connect-failed",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "could not connect to daemon",
+    "cause": "The command could not set up its connection to the daemon, or got no answer from it."
+  },
+  {
+    "id": "cli-daemon-locked",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Gaia daemon is locked - secrets are not accessible",
+    "cause": "The daemon answers but has not been unlocked, so the command cannot read secrets."
+  },
+  {
+    "id": "cli-daemon-offline",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Cannot connect to Gaia daemon - it appears to be offline",
+    "cause": "The command could not reach a daemon at the configured address."
+  },
+  {
+    "id": "cli-database-open",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to open database: <error>",
+    "cause": "The database file cannot be opened, and a timeout means that another process holds it."
+  },
+  {
+    "id": "cli-doctor-bundle-flag",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "invalid --bundle flag <value>: <error>",
+    "cause": "The --bundle flag got no folder, or was combined with --client."
+  },
+  {
+    "id": "cli-doctor-client-flag",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "invalid --client flag <value>: <error>",
+    "cause": "The value of --client is not a name that a client can have."
+  },
+  {
+    "id": "cli-ephemeral-requires-unsafe",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "--ephemeral requires --unsafe; ephemeral mode is for local development only",
+    "cause": "The --ephemeral flag was passed without --unsafe."
+  },
+  {
+    "id": "cli-exec-command",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to execute command: <error>",
+    "cause": "The program to run could not be started."
+  },
+  {
+    "id": "cli-exec-connect",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to connect to Gaia daemon (<address>): <error>",
+    "cause": "The command could not set up its connection to the daemon at this address."
+  },
+  {
+    "id": "cli-exec-fetch",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to fetch secrets: <error>",
+    "cause": "The daemon did not return the secrets, and the text after the colon says why."
+  },
+  {
+    "id": "cli-exec-name-clash",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "<first> and <second> would both be named <variable>: choose one namespace with --namespace, or drop --no-namespace",
+    "cause": "Two secrets get the same environment variable name when the namespace is left out."
+  },
+  {
+    "id": "cli-exec-no-command",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "no command specified after --",
+    "cause": "The command line has nothing to run."
+  },
+  {
+    "id": "cli-exec-unreachable",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "daemon is not reachable",
+    "cause": "No daemon answers at the address that the command uses."
+  },
+  {
+    "id": "cli-import-failed",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "import failed: <error>",
+    "cause": "The daemon refused the import, and the text after the colon says why."
+  },
+  {
+    "id": "cli-import-open",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to open file: <error>",
+    "cause": "The file to import cannot be opened."
+  },
+  {
+    "id": "cli-import-parse",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to parse JSON file: <error>",
+    "cause": "The file is not JSON of the shape that the import reads."
+  },
+  {
+    "id": "cli-init-ca-exists",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "a CA already exists in <dir> and `gaia init` will not replace it",
+    "cause": "The directory holds a CA without the other certificates, and a new CA would stop every certificate issued from it from working."
+  },
+  {
+    "id": "cli-init-certs-unreadable",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "cannot tell whether certificates already exist in <dir>: <error>. Nothing was written",
+    "cause": "The command could not inspect the certificates directory, so it wrote nothing rather than replace a CA that it cannot see."
+  },
+  {
+    "id": "cli-init-database",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to initialize database: <error>",
+    "cause": "The command could not create the encrypted database."
+  },
+  {
+    "id": "cli-init-no-terminal",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "<step> requires an interactive terminal; pass <flags> to continue non-interactively",
+    "cause": "The command has a question to ask and no terminal to ask it on."
+  },
+  {
+    "id": "cli-not-initialized",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "initial setup not complete, run 'gaia init' first",
+    "cause": "There is no database file at the configured path."
+  },
+  {
+    "id": "cli-passphrase-empty",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "passphrase cannot be empty",
+    "cause": "No passphrase was entered."
+  },
+  {
+    "id": "cli-passphrase-mismatch",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "passphrases do not match",
+    "cause": "The two entries differ."
+  },
+  {
+    "id": "cli-passphrase-new-weak",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "new passphrase too weak: <reason>",
+    "cause": "The new passphrase of a rotation is too easy to guess."
+  },
+  {
+    "id": "cli-passphrase-short",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "passphrase must be at least 8 characters",
+    "cause": "The entered passphrase has fewer than 8 characters."
+  },
+  {
+    "id": "cli-passphrase-too-weak",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "the master passphrase is too weak: <reason>",
+    "cause": "The passphrase for the new database is too easy to guess."
+  },
+  {
+    "id": "cli-passphrase-weak",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "weak passphrase: <reason>",
+    "cause": "The entered passphrase is too easy to guess."
+  },
+  {
+    "id": "cli-register-bundle-exists",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "<path> already exists; choose another directory with --output-dir, or use --force to overwrite the files on disk",
+    "cause": "A file of the bundle is already in the output directory."
+  },
+  {
+    "id": "cli-register-bundle-not-written",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "client <name> is registered, but its bundle was not written",
+    "cause": "The daemon registered the client, but the bundle could not be saved, and its private key cannot be fetched again."
+  },
+  {
+    "id": "cli-register-failed",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "gRPC RegisterClient failed: <error>",
+    "cause": "The daemon did not register the client, and the text after the colon says why."
+  },
+  {
+    "id": "cli-register-nothing",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "nothing was registered: <error>",
+    "cause": "A check before the registration failed, so no client was created."
+  },
+  {
+    "id": "cli-register-policy-not-applied",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "client bundle was written but policy was NOT applied: <error>",
+    "cause": "The client is registered and its bundle is saved, but the policy file was not stored."
+  },
+  {
+    "id": "cli-self-unlock",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "self-unlock from passphrase file failed: <error>",
+    "cause": "The daemon got a passphrase file at start and could not unlock with it, so it exits."
+  },
+  {
+    "id": "cli-setup-ca-incomplete",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "the CA files in <dir> are incomplete: <file> is missing (<files> is present). Restore <file> from a backup instead of creating a new CA: a new CA would invalidate every certificate issued from the old one. No certificate was created or replaced.",
+    "cause": "Some files of the CA are there and others are missing, so the setup wizard does not create a new CA over them."
+  },
+  {
+    "id": "cli-setup-ca-unreadable",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "cannot tell whether a CA already exists: <path> could not be inspected (<error>). No certificate was created or replaced. Fix access to <dir> and run gaia setup again.",
+    "cause": "The setup wizard could not check for an existing CA, so it changed nothing rather than risk replacing one."
+  },
+  {
+    "id": "cli-setup-certificates",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to generate certificates",
+    "cause": "The setup wizard could not write the mTLS certificates."
+  },
+  {
+    "id": "cli-setup-database",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to initialize database",
+    "cause": "The setup wizard could not create the encrypted database."
+  },
+  {
+    "id": "cli-setup-directory",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to create directory: <path>",
+    "cause": "The setup wizard could not create a folder that it needs."
+  },
+  {
+    "id": "cli-setup-failed",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Setup failed during <step>",
+    "cause": "A step of the setup wizard failed, and the text under the message says why."
+  },
+  {
+    "id": "cli-start-listen",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to listen: <error>",
+    "cause": "The daemon cannot listen on its address, most often because another program already does."
+  },
+  {
+    "id": "cli-start-tls",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "failed to load TLS credentials: <error>",
+    "cause": "The daemon cannot read or parse its server certificate, its key or the CA certificate."
+  },
+  {
+    "id": "cli-unlock-failed",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "gRPC Unlock failed: <error>",
+    "cause": "The daemon did not take the unlock request, and the text after the colon says why."
+  },
+  {
+    "id": "cli-unsafe-refused",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "database was created without --unsafe and cannot be started in unsafe mode",
+    "cause": "The database was initialized for normal use, and unsafe mode never applies to such a database."
+  },
+  {
+    "id": "cli-unsafe-required",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "database was created in unsafe mode; you must pass --unsafe to start it",
+    "cause": "The database was initialized in unsafe local dev mode, which has weaker protection, and Gaia never promotes it."
+  },
+  {
+    "id": "cli-update-check",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to check for updates",
+    "cause": "The command could not ask GitHub for the latest release."
+  },
+  {
+    "id": "cli-update-dev-build",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Refusing to self-update a development build",
+    "cause": "The running binary carries no release version."
+  },
+  {
+    "id": "cli-update-downgrade",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Refusing to replace a newer local version",
+    "cause": "The running version is newer than the latest release."
+  },
+  {
+    "id": "cli-update-download-asset",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to download Gaia release asset",
+    "cause": "The release archive could not be downloaded."
+  },
+  {
+    "id": "cli-update-download-checksums",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to download Gaia checksums",
+    "cause": "The checksum file of the release could not be downloaded."
+  },
+  {
+    "id": "cli-update-download-signature",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Failed to download release signature bundle",
+    "cause": "The signature of the release could not be downloaded, so nothing was installed."
+  },
+  {
+    "id": "cli-update-executable",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Could not determine current Gaia executable path",
+    "cause": "The command could not find the file of the running binary, so it has nothing to replace."
+  },
+  {
+    "id": "cli-update-no-asset",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "No Gaia release asset found for <os>/<arch>",
+    "cause": "The latest release has no archive for this operating system and processor."
+  },
+  {
+    "id": "cli-update-no-checksums",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Release checksums.txt asset was not found",
+    "cause": "The release lacks the checksum file that the update verifies the archive against."
+  },
+  {
+    "id": "cli-update-permission",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Permission denied while replacing Gaia executable",
+    "cause": "The user that runs the update may not write where the gaia binary is."
+  },
+  {
+    "id": "cli-update-signature-failed",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Release signature verification FAILED — refusing to install",
+    "cause": "The signature does not prove that the downloaded checksum file comes from the project, so the download may have been altered."
+  },
+  {
+    "id": "cli-update-unsigned",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Release <tag> has no signature — refusing to install",
+    "cause": "The release carries no signature, so nothing proves that the project published it."
+  },
+  {
+    "id": "cli-update-unsupported",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "Self-update is not supported on <os>/<arch>; please use a manual update",
+    "cause": "The update command supports only macOS and Linux on 64-bit Intel and Arm processors."
+  },
+  {
     "id": "daemon-locked",
     "surfaces": [
+      "cli",
       "daemon"
     ],
     "message": "daemon is locked",
     "cause": "The daemon is running but has not been unlocked, so it cannot decrypt anything."
+  },
+  {
+    "id": "database-exists",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "database already exists",
+    "cause": "Initialization found a database file at the configured path, and it never overwrites one."
+  },
+  {
+    "id": "inline-passphrase",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "inline GAIA_PASSPHRASE is not allowed in safe mode",
+    "cause": "The passphrase is set directly in GAIA_PASSPHRASE, where other processes and tools can see it, and Gaia accepts that only in unsafe local dev mode."
+  },
+  {
+    "id": "invalid-client-name",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "invalid client name: <reason>",
+    "cause": "The client name breaks the naming rules."
+  },
+  {
+    "id": "passphrase-file-missing",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "passphrase file not found",
+    "cause": "The file that --passphrase-file or GAIA_PASSPHRASE_FILE names does not exist."
+  },
+  {
+    "id": "passphrase-file-permissions",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "passphrase file has overly permissive mode",
+    "cause": "More users than the owner can read the passphrase file, so Gaia refuses to read it."
+  },
+  {
+    "id": "passphrase-unchanged",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "new passphrase must be different from current",
+    "cause": "The new passphrase of a rotation equals the current one."
+  },
+  {
+    "id": "permission-denied",
+    "surfaces": [
+      "cli",
+      "daemon"
+    ],
+    "message": "permission denied",
+    "cause": "Either the policy of the client does not allow the read or the list, or the operating system refuses Gaia access to a file that the message names."
+  },
+  {
+    "id": "admin-certificate-required",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "a client certificate is required for admin operations",
+    "cause": "An admin call reached the daemon without a client certificate."
+  },
+  {
+    "id": "admin-not-authorized",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "caller is not authorized for admin operations",
+    "cause": "The certificate that made the call carries neither the admin marker nor a name on the admin list of the daemon."
+  },
+  {
+    "id": "bucket-not-found",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "bucket not found",
+    "cause": "The database file lacks a part that initialization creates, so it is not a complete Gaia database."
+  },
+  {
+    "id": "ca-encoding-failed",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "failed to encode CA certificate: <error>",
+    "cause": "The daemon could not write out the CA certificate for a client bundle."
+  },
+  {
+    "id": "client-certificate-failed",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "failed to generate client certificate: <error>",
+    "cause": "The daemon could not create the certificate for the new client."
+  },
+  {
+    "id": "client-certificate-missing",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "a client certificate is required",
+    "cause": "A call to the client API arrived without a usable client certificate."
+  },
+  {
+    "id": "client-exists",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "client already exists",
+    "cause": "A client with this name is already registered, and a revoked client keeps its name."
+  },
+  {
+    "id": "client-not-found",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "client not found",
+    "cause": "No client with this name is registered."
+  },
+  {
+    "id": "client-not-registered",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "client is not registered",
+    "cause": "The CA signed the certificate, but the database of this daemon has no client with its name."
+  },
+  {
+    "id": "client-revoked",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "client has been revoked",
+    "cause": "The certificate belongs to a client that has been revoked."
+  },
+  {
+    "id": "client-status-unverified",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "failed to verify client status",
+    "cause": "The daemon could not read the record of the client while it checked the certificate, so it refused the call."
+  },
+  {
+    "id": "crypto-failed",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "cryptographic operation failed",
+    "cause": "The daemon could not encrypt or decrypt data."
+  },
+  {
+    "id": "daemon-already-running",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "daemon already running",
+    "cause": "A start was requested of a daemon that is already running."
+  },
+  {
+    "id": "daemon-not-running",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "daemon not running",
+    "cause": "A stop was requested of a daemon that is not running."
+  },
+  {
+    "id": "import-client-missing",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "client '<name>' not found for import",
+    "cause": "The file names a client that is not registered, so nothing is imported."
+  },
+  {
+    "id": "import-invalid-names",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "nothing was imported, <count> secret(s) have an invalid client name, namespace or key: <names> (each name <rule>)",
+    "cause": "At least one secret in the file breaks the naming rules, so the daemon stores none of them."
+  },
+  {
+    "id": "import-secret-exists",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "secret '<key>' for client '<name>' already exists. Use --overwrite to replace it",
+    "cause": "A secret in the file is already stored, and an import replaces one only when told to."
+  },
+  {
+    "id": "import-stream-config",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "expected the first message to be import configuration",
+    "cause": "A program that calls the import API directly sent something before the import settings."
+  },
+  {
+    "id": "import-stream-item",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "expected subsequent messages to be secret items",
+    "cause": "A program that calls the import API directly sent something other than a secret after the import settings."
+  },
+  {
+    "id": "internal-server-error",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "internal server error",
+    "cause": "The daemon hit an error that it does not describe to callers."
+  },
+  {
+    "id": "invalid-namespace",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "invalid namespace: <reason>",
+    "cause": "The namespace breaks the naming rules."
+  },
+  {
+    "id": "invalid-passphrase",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "invalid passphrase",
+    "cause": "The passphrase does not match the one the database was initialized with."
+  },
+  {
+    "id": "key-hash-not-found",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "key hash not found",
+    "cause": "The database file holds nothing to check the passphrase against."
+  },
+  {
+    "id": "no-config-file",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "there is no config file yet",
+    "cause": "A setting was changed while no config file exists, so there is nothing to change."
+  },
+  {
+    "id": "no-peer-information",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "no peer information available",
+    "cause": "The daemon received an admin call without any information about its connection."
+  },
+  {
+    "id": "peer-context-missing",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "could not get peer from context",
+    "cause": "The daemon received a call without any information about its connection."
+  },
+  {
+    "id": "peer-no-certificate",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "no peer certificates found",
+    "cause": "The TLS connection carries no client certificate."
+  },
+  {
+    "id": "peer-not-tls",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "peer auth info is not TLS",
+    "cause": "The call did not arrive over TLS."
+  },
+  {
+    "id": "policy-list-failed",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "failed to list policies: <error>",
+    "cause": "The daemon could not read the stored policies."
+  },
+  {
+    "id": "policy-not-found",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "policy not found for client '<name>': <error>",
+    "cause": "The daemon has no policy that it can read for this client name."
+  },
+  {
+    "id": "reserved-name",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "reserved name",
+    "cause": "The name is kept for Gaia itself: common holds the shared secrets, and gaia, gaia_client and the configured admin names belong to administrators."
+  },
+  {
+    "id": "salt-not-found",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "salt not found",
+    "cause": "The database file holds no salt, so the daemon cannot derive the key from the passphrase."
+  },
+  {
+    "id": "secret-not-found",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "secret not found",
+    "cause": "The daemon holds no secret with this namespace and key for the client."
+  },
+  {
+    "id": "start-interrupted",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "daemon start interrupted by a shutdown request before the listener was bound",
+    "cause": "The daemon was asked to stop while it was still starting."
+  },
+  {
+    "id": "storage-failed",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "storage operation failed",
+    "cause": "The daemon could not read from or write to its database."
+  },
+  {
+    "id": "unlock-rate-limited",
+    "surfaces": [
+      "daemon"
+    ],
+    "message": "too many failed unlock attempts, please try again later",
+    "cause": "Too many failed unlock attempts make the daemon refuse another one for five minutes."
   }
 ]

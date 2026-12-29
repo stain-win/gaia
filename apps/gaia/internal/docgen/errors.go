@@ -2,8 +2,10 @@ package docgen
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/internal/errorcatalog"
@@ -21,6 +23,25 @@ const (
 	errorsSummary = "Every Gaia error message with its cause and its fix."
 )
 
+// surfaceOrder is the order of the table: the programs before the libraries.
+var surfaceOrder = []string{"cli", "doctor", "daemon", "go", "rust", "js"}
+
+// sortedEntries is a copy of entries, ordered by the first surface of each and
+// then by id.
+func sortedEntries(entries []errorcatalog.Entry) []errorcatalog.Entry {
+	first := func(e errorcatalog.Entry) int {
+		if len(e.Surfaces) == 0 {
+			return len(surfaceOrder)
+		}
+		return slices.Index(surfaceOrder, e.Surfaces[0])
+	}
+	sorted := slices.Clone(entries)
+	slices.SortFunc(sorted, func(a, b errorcatalog.Entry) int {
+		return cmp.Or(cmp.Compare(first(a), first(b)), cmp.Compare(a.ID, b.ID))
+	})
+	return sorted
+}
+
 // renderErrorsPage renders /troubleshooting/errors: one table with a row per
 // entry. The message cell ends with a link to the row itself; the site build
 // turns that link's target into the row's id (scripts/lib/row-anchors.mjs).
@@ -36,7 +57,7 @@ func renderErrorsPage(entries []errorcatalog.Entry) (string, error) {
 	b.WriteString("## All errors\n\n")
 	b.WriteString(TableRow("Message", "Printed by", "Cause", "Fix"))
 	b.WriteString(TableRow("---", "---", "---", "---"))
-	for _, e := range entries {
+	for _, e := range sortedEntries(entries) {
 		fix := strings.Join(e.Fix, " ")
 		if e.Docs != "" {
 			fix += " [More about this](" + e.Docs + ")."
@@ -65,7 +86,7 @@ func renderErrorsJSON(entries []errorcatalog.Entry) ([]byte, error) {
 		Cause    string   `json:"cause"`
 	}
 	rows := make([]row, 0, len(entries))
-	for _, e := range entries {
+	for _, e := range sortedEntries(entries) {
 		rows = append(rows, row{e.ID, e.Surfaces, e.Message, e.Cause})
 	}
 	var buf bytes.Buffer

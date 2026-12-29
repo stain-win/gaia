@@ -75,9 +75,8 @@ func inspectExistingCA(cfg *config.Config) caRefusal {
 
 // refuseExistingCA returns a *GaiaError when a CA file is present (or cannot
 // be inspected) in the certificates directory and --force was not given. The
-// whole remedy is in the message: Execute prints only the message text, not
-// the hints. The error is returned unwrapped so wrapError cannot re-label it
-// as a missing CA.
+// whole remedy is in the message, and the error is returned unwrapped, so the
+// line Cobra prints is the remedy with nothing in front of it.
 func refuseExistingCA(cfg *config.Config) error {
 	if caForce {
 		return nil

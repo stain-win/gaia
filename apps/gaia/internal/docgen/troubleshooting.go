@@ -3,6 +3,7 @@ package docgen
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -19,14 +20,22 @@ const troubleshootingDir = "content/troubleshooting"
 // an id usable as a file name and a URL segment with no further escaping.
 var checkIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`)
 
-func init() { Register(troubleshootingSection{catalog: daemon.CheckCatalog}) }
+func init() {
+	Register(troubleshootingSection{catalog: daemon.CheckCatalog, check: errorcatalog.CheckSources})
+}
 
 // troubleshootingSection renders the pages `remediation.docs_url` points at,
 // from the doctor check registry (D-07), and the error table from the error
 // catalog. catalog is daemon.CheckCatalog; it is a field so a test can render a
 // synthetic registry.
+//
+// check holds the error table against the sources of the repository before the
+// table is rendered, so `make docs-check-drift` fails on an error without a row
+// and on a row whose message is gone (D-13). The registered section has it; a
+// test of the pages alone leaves it out.
 type troubleshootingSection struct {
 	catalog func() []daemon.CheckInfo
+	check   func(root string, entries []errorcatalog.Entry) error
 }
 
 func (troubleshootingSection) Name() string { return "troubleshooting" }
@@ -34,7 +43,7 @@ func (troubleshootingSection) Owns() []string {
 	return []string{troubleshootingDir, errorsJSONFile}
 }
 
-func (s troubleshootingSection) Render(Inputs) ([]File, error) {
+func (s troubleshootingSection) Render(in Inputs) ([]File, error) {
 	catalog := s.catalog
 	if catalog == nil {
 		catalog = daemon.CheckCatalog
@@ -60,6 +69,15 @@ func (s troubleshootingSection) Render(Inputs) ([]File, error) {
 	entries, err := errorcatalog.Load()
 	if err != nil {
 		return nil, err
+	}
+	if s.check != nil {
+		if in.ProtoDir == "" {
+			return nil, errors.New("Inputs.ProtoDir is required: the error table is checked against the sources around it")
+		}
+		// The proto directory sits at the root of the repository.
+		if err := s.check(filepath.Join(in.ProtoDir, ".."), entries); err != nil {
+			return nil, err
+		}
 	}
 	table, err := renderErrorsPage(entries)
 	if err != nil {
