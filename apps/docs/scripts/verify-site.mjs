@@ -135,10 +135,11 @@ async function main() {
   })
 
   // The policy must be on every kind of response, the 404 page included, and
-  // must not name any other host or allow eval.
+  // must not name any other host or allow eval. 'wasm-unsafe-eval' lets the
+  // search index's WebAssembly run and nothing else (D-14).
   const WANT_CSP = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self' data:",

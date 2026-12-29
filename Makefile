@@ -67,7 +67,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js proto-generate proto-check-drift rehearse-client-break build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify guide-binary help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js proto-generate proto-check-drift rehearse-client-break build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify docs-verify-search guide-binary help
 
 # Default command to run everything
 all: protoc build
@@ -99,6 +99,7 @@ help:
 	@echo "  DOCS_HOST=https://...  - Docs host for build, cross-build and docs-image (bare https origin; empty = built-in default)"
 	@echo "  make docs-up          - Build and start the docs container on 127.0.0.1:8080"
 	@echo "  make docs-verify      - Check the running docs container over HTTP"
+	@echo "  make docs-verify-search - Check the running docs container's search box in headless Chrome"
 	@echo "  make docs-down        - Stop the docs container"
 	@echo "  make guide-binary     - Build bin/guide/gaia-<os>-<arch> stamped with the tag in apps/docs/data/release.yaml (the binary the guide runner substitutes for the download step)"
 	@echo ""
@@ -149,6 +150,11 @@ docs-down:
 # Fetch and check the running docs container (run docs-up first).
 docs-verify:
 	node apps/docs/scripts/verify-site.mjs http://127.0.0.1:$${DOCS_PORT:-8080}
+
+# Paste an error into the search box of the running container, in headless
+# Chrome (run docs-up first). CHROME_PATH names a browser outside the usual place.
+docs-verify-search:
+	node apps/docs/scripts/verify-search.mjs http://127.0.0.1:$${DOCS_PORT:-8080}
 
 # The binary the guide runner (apps/docs/scripts/run-guide.mjs) substitutes for a
 # page's download step (D-11). Stamped with the release tag the guides are

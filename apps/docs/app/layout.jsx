@@ -2,6 +2,7 @@ import { Footer, Layout, Navbar } from 'nextra-theme-docs'
 import { Head } from 'nextra/components'
 import { getPageMap } from 'nextra/page-map'
 import 'nextra-theme-docs/style.css'
+import ErrorSearch from '../components/error-search.jsx'
 import { footerText } from '../scripts/lib/stamp.mjs'
 
 // The build stamp (D-17), read at build time. Docker passes an empty value when
@@ -34,7 +35,7 @@ export default async function RootLayout({ children }) {
       <Head />
       <body>
         <Layout
-          search={null}
+          search={<ErrorSearch />}
           editLink={null}
           feedback={{ content: null }}
           docsRepositoryBase="https://github.com/stain-win/gaia/tree/main/apps/docs/content"

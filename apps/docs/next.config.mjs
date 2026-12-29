@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import nextra from 'nextra'
 import { remarkDocsHost } from './scripts/lib/docs-host-rewrite.mjs'
 import { docsHost } from './scripts/lib/pages.mjs'
+import { remarkRowAnchors } from './scripts/lib/row-anchors.mjs'
 
 // The one docs-host value (D-03): resolved once per build from the app
 // directory (never the cwd), inlined as DOCS_SITE_HOST, and read by
@@ -19,7 +20,7 @@ const defaultHost = JSON.parse(
 ).defaultDocsHost
 
 const withNextra = nextra({
-  mdxOptions: { remarkPlugins: [[remarkDocsHost, { from: defaultHost, to: host }]] }
+  mdxOptions: { remarkPlugins: [[remarkDocsHost, { from: defaultHost, to: host }], remarkRowAnchors] }
 })
 
 export default withNextra({

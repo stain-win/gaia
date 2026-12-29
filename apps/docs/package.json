@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/check-content.mjs && next build --webpack && node scripts/check-urls.mjs && node scripts/build-agent-surface.mjs && node scripts/check-assets.mjs && node scripts/gen-caddyfile.mjs",
+    "build": "node scripts/check-content.mjs && next build --webpack && pagefind --site .next/server/app --output-path out/_pagefind && node scripts/check-urls.mjs && node scripts/build-agent-surface.mjs && node scripts/check-assets.mjs && node scripts/gen-caddyfile.mjs",
     "urls:update": "node scripts/check-urls.mjs --write",
     "urls:check-base": "node scripts/check-urls.mjs --base",
     "test": "node --test \"test/*.test.mjs\""
@@ -21,6 +21,7 @@
     "react-dom": "19.2.3"
   },
   "devDependencies": {
+    "pagefind": "1.6.0",
     "remark-frontmatter": "5.0.0",
     "remark-gfm": "4.0.1",
     "remark-mdx": "3.1.1",
