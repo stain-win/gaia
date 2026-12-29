@@ -15,7 +15,6 @@ affects: [05-28 version check in CI and release script]
 
 actuals:
   tokens: 85572
-  basis: touched
   tasks: 2
   commits: 4
 
@@ -114,7 +113,7 @@ coverage:
     description: "In a 390 px window the compare command scrolls inside its code block, the page does not scroll sideways and the list items wrap"
     verification:
       - kind: manual_procedural
-        ref: "Headless Chrome at 390x844 on the built container: page scroll width 390, block 358 of 1111 px and scrollable, no list item or paragraph overflowing; screenshots read"
+        ref: "Headless Chrome at 390x844 on the built container: page scroll width 390, block 358 of 1111 px and scrollable, no list item or paragraph overflowing; the screenshots of the index and the Go skill page were looked at, the base skill page was measured only"
         status: pass
     human_judgment: false
   - id: D7
@@ -123,7 +122,7 @@ coverage:
     human_judgment: true
     rationale: "Page wording; no test reads this sentence"
 
-duration: about 8min of work after the reading
+duration: 8min
 completed: 2026-12-29
 status: complete
 plan_head_before: 7ee00e00ebe4c6313a585926302be285cb3e9673
@@ -207,7 +206,7 @@ One older assertion (`D-21: llms.txt has one line per raw skill`) was not update
 
 The container and image were my own (`gaia-docs-05-08`, `gaia-docs:05-08`, a random port) and are removed. `gaia-docs:local` and port 8080 were not used.
 
-Not run: the compare command on Linux or Windows, CI, `verify-search.mjs`.
+Not run: the compare command on Linux or Windows, CI, `verify-search.mjs`, the Go tests and `make docs-check-drift` (no Go file and no generated page changed).
 
 ## Issues Encountered
 
