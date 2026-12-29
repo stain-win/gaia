@@ -163,7 +163,7 @@ status: complete
 
 ## How the second delivery works
 
-The theme's `search.js` runs a query only when the text changes, and draws one list per run. `onSearch` cannot start a run. When the full list is ready, the wrapper puts the same text plus U+2060 (a word joiner, no width) into the box as typing would, answers from the list it already has, and then puts the reader's text back. No second combobox and no theme markup is copied. Checked in the browser: the text and the caret are as before, typing in the middle of the text goes on correctly, a panel closed with Escape stays closed, and a result picked before the index answers leaves the box empty.
+The theme's `search.js` runs a query only when the text changes, and draws one list per run. `onSearch` cannot start a run. When the full list is ready, the wrapper puts the same text plus U+2060 (a word joiner, no width) into the box as typing would, answers from the list it already has, and then puts the reader's text back. No second combobox and no theme markup is copied. The committed browser check asserts that the text is as before, that a panel closed with Escape stays closed, and that a result picked before the index answers leaves the box empty. A hand-run probe, not committed, showed that the caret stays put and that typing in the middle of the text goes on correctly.
 
 **Known limit.** If the reader has moved down to a second matching error before the full-text results arrive, the active option goes back to the first one. A hand-run probe with a second error row added to the served script showed this (active 1 before, 0 after). The current table has one row, so it cannot happen yet; it can once 05-05 adds rows. The must-have asks only that the first match stays active.
 
@@ -223,6 +223,7 @@ See key-decisions.
 
 - The browser order case covers troubleshooting before other pages only. No Contributing page exists in this tree, so "Contributing last" has unit coverage only.
 - The advisor call before implementation timed out; the design was checked in the browser and reviewed after Task 1.
+- The first run of the extended browser check failed 6 of 29 cases. The causes were in the check: it read every result under the first group's title, a script rewritten by one case stayed in the browser cache, and the long paste was under 2,000 characters.
 
 ## Known Stubs
 
