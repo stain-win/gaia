@@ -16,12 +16,12 @@
     {
       "number": "3",
       "name": "Hero Deployment & Core-Value Proof",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "4",
       "name": "Language Reference Integrations",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "5",
@@ -46,8 +46,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (plan phase 3)",
-    "reason": "Phase 3 of 8 — needs a plan"
+    "label": "Advance to the next step",
+    "reason": "Phase 5 of 8 · 50% · planned"
   },
-  "updated_at": "2026-12-18T14:03:01.716Z"
+  "updated_at": "2026-12-29T01:02:00.961Z"
 }
