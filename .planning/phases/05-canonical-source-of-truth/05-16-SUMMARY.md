@@ -172,6 +172,7 @@ The pages say which version each statement is about.
 - Every part of it passes except one clause: it requires `Not implemented: calling it returns an error.` on the Rust page too.
 - The Rust page has no test server, because `lib.rs` does not declare `gaiatest`. A prose heading for it would be rejected, and the sentence was not placed elsewhere to satisfy the check.
 - With that clause narrowed to the JavaScript page, the command exits 0.
+- The Rust test server can be added later. That takes `mod gaiatest` in `lib.rs`, an updated `api.json`, the warning in `rust.md`, and a change to `TestClientsSection_CommittedPagesTellWhatDoesNotWork`, which refuses the word `gaiatest` on the Rust page.
 - The must-have "the two test servers ... are marked" holds for one of the two.
 
 **2. [Rule 3 - Blocking] Two comment changes in `libs/js/src/gaiatest.ts`** (not in the plan's list)
@@ -226,8 +227,13 @@ None.
 
 - Task 1 `<verify>`: exit 0 on the final state.
 - Task 2 `<verify>`: exit 1 as written (deviation 1); exit 0 with the last check narrowed.
-- `libs/js` `npm run lint` and `go vet ./internal/docgen/...` passed. `cargo test --locked --test api_snapshot` passed.
+- `libs/js` `npm run lint`, `go vet` and `golangci-lint run ./internal/docgen/...` (0 issues) passed.
+- `cargo test --locked` in `libs/rust` passed (2 integration tests are ignored), as did the 13 tests of `examples/nextjs`.
+- `urls:check-base -- a2076d7`: 71 URLs match the manifest and none was removed.
+- A throwaway test, removed afterwards, confirmed that `{:?}` of a `Secret` prints its value.
 - Not run: CI on GitHub (local Node is 26.7, CI uses 24), `make test` for all of `apps/gaia`, the guide runs, and the docs container.
+
+Stale results in CI: Jest failed on a hand-edited `api.json` without any flag. This plan adds no Rust test; the Rust page is held by the docgen tests, now uncached in CI, and by the drift check.
 
 ## Self-Check: PASSED
 
