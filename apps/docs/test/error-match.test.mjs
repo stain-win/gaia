@@ -92,6 +92,7 @@ test('the captured messages cover every program and situation', () => {
   assert.deepEqual(all('situation'), [
     'cli-box',
     'client-not-registered',
+    'client-revoked',
     'daemon-locked',
     'daemon-stopped',
     'doctor-output',
@@ -101,6 +102,16 @@ test('the captured messages cover every program and situation', () => {
     'wrong-ca',
     'wrong-cert-path',
   ])
+})
+
+test('a revoked client is covered for each client library, and for both Rust versions', () => {
+  const revoked = pasted.filter(
+    (fixture) => fixture.source.situation === 'client-revoked' && fixture.text.includes('client has been revoked'),
+  )
+  const versions = (program) =>
+    new Set(revoked.filter((fixture) => fixture.source.program === program).map((fixture) => fixture.source.version))
+  assert.deepEqual([versions('go').size, versions('js').size, versions('rust').size], [1, 1, 2])
+  assert.deepEqual(revoked.filter((fixture) => fixture.id !== 'client-revoked').map(named), [])
 })
 
 test('each captured message finds its row first', () => {
