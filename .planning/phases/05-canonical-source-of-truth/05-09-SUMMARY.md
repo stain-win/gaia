@@ -206,8 +206,9 @@ None.
 3. **No JavaScript row for a wrong path or an unreadable key.** Node prints its own `ENOENT` and `EACCES`, so no fixture exists for these two situations in JavaScript.
 4. **`gaia doctor --bundle` passes an unreadable key.** A key with mode 0000 shows `[pass]` for `cert.permissions`.
 5. **The generic `permission-denied` row shows as a lower match** for any gRPC `code = PermissionDenied`, because the matcher ignores spaces.
-6. **One browser case failed once.** "a match picked before the index answers leaves the box empty" failed in one run, made with a first attempt at the option fix that was not committed. It passed in every later run. The cause is not known.
+6. **One browser case of the shipped behaviour failed once, in 1 of 10 runs on this branch.** "a match picked before the index answers leaves the box empty" expects a closed panel after the index answers; it got an empty box with the panel shown and the matching error listed. The run used a first attempt at the option fix that was not committed, but this case has one match, so that attempt did nothing here and the path was the same as in the committed code. The cause is not known, and neither is whether it happened before this plan. The docs-site CI job runs this check, so it can fail there.
 7. **Firefox and Safari are unchecked** for the row outline (coverage D5). The UI specification holds a fallback rule if Safari paints none.
+8. **The width check is measured on macOS only.** The Cause column is 219px against a limit of 200px in macOS Chrome. CI runs the check in Linux Chrome with other fonts, so the margin may not hold there. The script grew from 31 to 83 checks and took 52s here; the CI job allows 20 minutes.
 
 ## Self-Check: PASSED
 
