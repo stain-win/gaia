@@ -374,6 +374,8 @@ const EMPTY_HINT = 'Try only the error message, or browse the table.'
 const ALL_ERRORS = `${ERRORS_PATH}#all-errors`
 // A query that is an error message and also words that pages hold.
 const BOTH = 'daemon is locked'
+// Two error messages match this one, and pages hold its words too.
+const TWO = 'failed to fetch secrets: daemon is locked'
 // Nothing on the site and no error message matches this. Pagefind shortens a word
 // it does not know until a prefix matches, so a Latin word finds any page that
 // names its first letter as a key. No page uses this script.
@@ -510,6 +512,24 @@ async function states(cdp, page, base) {
       expect('after the index answered', await panel(page), { value: BOTH, shown: false, text: '', active: -1 })
       await press(cdp, page, 'ArrowDown')
       await listed(page, 'full-text results in the reopened panel', (found) => found.some((o) => o.marked))
+    })
+  })
+
+  await check('a second match the reader moved to stays active when the pages join', async () => {
+    await withHeld(cdp, page, INDEX, async (release) => {
+      await fresh(page, `${base}/`)
+      await paste(cdp, page, TWO)
+      const rows = await listed(page, 'two matching errors', (all) => all.length === 2)
+      await press(cdp, page, 'ArrowDown')
+      await until('the second option to be active', async () => (await panel(page)).active === 1, TARGET_DEADLINE_MS)
+      await release()
+      await listed(page, 'full-text results below them', (found) => found.some((o) => o.marked))
+      await until('the text as the reader had it', async () => (await panel(page)).value === TWO, TARGET_DEADLINE_MS)
+      await sleep(500)
+      expect('the active option after the results joined', (await panel(page)).active, 1)
+      await pressEnter(cdp, page)
+      await until(`the address ${rows[1].href}`, async () =>
+        (await page.evaluate('location.pathname + location.hash')) === rows[1].href, TARGET_DEADLINE_MS)
     })
   })
 
