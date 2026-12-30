@@ -16,11 +16,11 @@ affects: [05-21, 05-23, 05-25]
 actuals:
   tokens: 45547
   tasks: 3
-  commits: 7
+  commits: 9
 
-commits: 7
+commits: 9
 plan_head_before: 2a82a366b3f9983166cd23ceebd54ad1a24c73e7
-plan_head_after: 6f10bd80dfc3c4a7ed02695a0224acb2b6d62a11
+plan_head_after: d1296577ce7fff3907da177fdb66eb4d4c5ebd9e
 
 tech-stack:
   added: []
@@ -120,7 +120,7 @@ completed: 2026-12-30
 status: complete
 ---
 
-# Phase 05 Plan 20: Contributing completed and the site summary updated
+# Phase 05 Plan 20: Contributing completed and the site summary updated Summary
 
 **Three Contributing pages (docs site with the accepted advisories, examples, harness overview behind a guard) and a new site summary in llms.txt and the default meta description. One planned verify command does not pass.**
 
@@ -131,11 +131,21 @@ status: complete
 - **Tasks:** 3 of 3
 - **Files:** 11 changed, plus this summary
 
+## Accomplishments
+
+- Working on the docs site, with the accepted advisories as its last section (D1, D2).
+- The Examples page (D3).
+- The harness overview page behind a guard, read once against the list of what stays off the site (D4, D5).
+- The new summary sentence in `llms.txt` and in the default meta description (D6).
+- The full sidebar and the long commands checked at desktop and phone width (D7).
+
 ## Task Commits
 
-1. **Task 1:** `02ad0cf` (docs); later corrections `2a600e7` (docs) and `6f10bd8` (fix)
+1. **Task 1:** `02ad0cf` (docs); later corrections `2a600e7` (docs), `6f10bd8` (fix) and `d129657` (fix)
 2. **Task 2:** `8e90e77` (test), `a7f0bbd` (feat)
 3. **Task 3:** `76532ac` (test), `1bd4602` (feat)
+
+`cbe40e3` is the first version of this summary.
 
 `2a600e7` was committed with one failing docs test, because my command chain did not stop on it. `6f10bd8` fixes it; the suite passes from there.
 
@@ -160,12 +170,12 @@ status: complete
 |---|---|
 | Gaia docs site (opening text) | docs-site: opening and "What is generated from what" |
 | Regenerate, build, preview | "Build and preview" |
-| Run locally | "Build and preview" (served site, settings, container, CSP, real host) and "The docs host" |
-| Docs host | "The docs host" |
+| Run locally | "Build and preview" (served site, settings, container, CSP, real host) and "The docs host". Dropped: the settings table as a table, `Vary: Accept` and that negotiation reads only `Accept`, the headers beyond the policy (`X-Content-Type-Options`), why the policy allows inline scripts and no `eval`, the writable `/tmp` |
+| Docs host | "The docs host". Dropped: the names of the code that resolves it and that an empty value keeps the compiled default. The release workflow's requirement is on the Releasing page |
 | URL scheme | table in "The URL contract". Dropped: the remark that the build variable is never a `GAIA_` name, a naming note with no step that depends on it |
 | The URL contract, Adding a page, Moving or removing a page | "The URL contract" and "Add a page". Dropped: the base without a manifest, line numbers in messages |
 | Content rules | "Content rules" |
-| Runnable guides | "Runnable guides" and "Add a reference integration" |
+| Runnable guides | "Runnable guides" and "Add a reference integration". Dropped: what the test pages `ansible-rerun` and `nextjs-leak-scan` do; that `gaia-linux` fails and names `--linux-binary` without a Linux binary; that `example/<name>` needs a `compose.gaia.yaml` and is not for `systemd`; why `.mdx` pages cannot run |
 | Published client and `libs/` | same heading |
 | Merging an intentional break | "Merge an intentional break" |
 | Moving a published pin after a release | same heading |
@@ -189,7 +199,8 @@ At 1280x800 and at 390x844 with the menu open, every section expanded: the sideb
 
 | Check | Result |
 |---|---|
-| Task 1 `<verify>`, final tree | exit 0; 793 tests, 791 pass, 0 fail, 2 skipped (`pwsh` not on PATH) |
+| Task 1 `<verify>`, on `6f10bd8` | exit 0; 793 tests, 791 pass, 0 fail, 2 skipped (`pwsh` not on PATH) |
+| Build and docs tests on `d129657` (two sentences changed) | exit 0; 791 pass, 0 fail, 2 skipped |
 | Task 2 `<verify>` | exit 0 |
 | Task 3 `<verify>` as written | **exit 1**: `out/index.html` does not hold the sentence |
 | The same with `out/404.html` | exit 0 |
@@ -206,7 +217,7 @@ At 1280x800 and at 390x844 with the menu open, every section expanded: the sideb
 **2. [Rule 1 - Bug] Statements that would have been wrong**
 - The plan says the guides' listings are checked against the example files. The guides hold no such listing: they download the folder, and the language skills' quotes are what a test compares. The page says that.
 - The README says every `next` advisory concerns Server Actions, `use cache`, Image Optimization, middleware or rewrites. Today's list is wider (the development server, script injection). The page states what `npm audit` showed on 2026-12-30.
-- My first draft of the examples page said the demos hide values and that two policies grant other services' secrets. Both were wrong and are corrected (`02ad0cf`, `2a600e7`).
+- My first draft of the examples page said the demos hide values and that two policies grant other services' secrets. Both were wrong and are corrected (`02ad0cf`, `2a600e7`). The warning about the read-only policy also advised a fix that would grant nothing (`d129657`).
 
 ## Issues Encountered
 
@@ -237,10 +248,11 @@ None.
 ## Next Phase Readiness
 
 - The pages of this plan are published; the client pages and integration guides are 05-17's.
+- The order test in `llms.test.mjs` lists the client pages by name, so it fails if 05-17 adds a page under `/reference/clients`.
 - `STATE.md`, `ROADMAP.md`, `REQUIREMENTS.md` and `WINDOWS.md` were not touched.
 - The container was stopped with `make docs-down`; the image `gaia-docs:local` stays in the Docker cache.
 - Not checked: CI on GitHub, the commands on Linux or Node 24, a real phone.
 
 ## Self-Check: PASSED
 
-The created files and the seven commits exist, and the coverage block parses. The Task 3 verify command still fails as described above.
+The created files and the task commits exist, and the coverage block parses. The Task 3 verify command still fails as described above.
