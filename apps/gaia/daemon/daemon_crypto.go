@@ -222,21 +222,34 @@ func (d *Daemon) resetUnlockAttempts() {
 // UnlockDB validates the passphrase, loads the decryption key, and loads the CA credentials.
 // It marks the daemon running, except while Start is still in progress: a starting
 // daemon stays in StatusStarting until Start has bound the listener.
+//
+// On a daemon that is already unlocked it checks the passphrase against the open
+// database, and a failure changes nothing: the daemon keeps serving. The database
+// is not opened again, because an ephemeral one is unlinked and would come back
+// empty.
 func (d *Daemon) UnlockDB(passphrase string) error {
 	d.dbLock.Lock()
 	defer d.dbLock.Unlock()
 
-	if d.db != nil {
+	wasUnlocked := !d.isLocked && d.db != nil && d.key != nil
+	closeUnlessUnlocked := func() {
+		if wasUnlocked || d.db == nil {
+			return
+		}
 		_ = d.db.Close()
+		d.db = nil
 	}
 
-	err := d.openDB()
-	if err != nil {
-		return fmt.Errorf("failed to open database: %w", err)
+	if !wasUnlocked {
+		closeUnlessUnlocked()
+		if err := d.openDB(); err != nil {
+			d.db = nil
+			return fmt.Errorf("failed to open database: %w", err)
+		}
 	}
 
 	var salt, storedHash []byte
-	err = d.db.View(func(tx *bbolt.Tx) error {
+	err := d.db.View(func(tx *bbolt.Tx) error {
 		b := tx.Bucket([]byte(secretsBucket))
 		if b == nil {
 			return gaiaerrors.ErrBucketNotFound
@@ -252,7 +265,7 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 		return nil
 	})
 	if err != nil {
-		_ = d.db.Close()
+		closeUnlessUnlocked()
 		return fmt.Errorf("failed to read database metadata: %w", err)
 	}
 
@@ -271,7 +284,7 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 		return nil
 	})
 	if err != nil {
-		_ = d.db.Close()
+		closeUnlessUnlocked()
 		return fmt.Errorf("failed to read derivation version: %w", err)
 	}
 
@@ -282,7 +295,7 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 
 	derivedKey, err := deriveFunc([]byte(passphrase), salt)
 	if err != nil {
-		_ = d.db.Close()
+		closeUnlessUnlocked()
 		return fmt.Errorf("failed to derive key: %w", err)
 	}
 
@@ -290,21 +303,21 @@ func (d *Daemon) UnlockDB(passphrase string) error {
 	// Hash the derived key and compare it to the stored hash.
 	derivedKeyHash := sha256.Sum256(derivedKey)
 	if subtle.ConstantTimeCompare(derivedKeyHash[:], storedHash) != 1 {
-		_ = d.db.Close()
+		closeUnlessUnlocked()
 		secutil.WipeBytes(derivedKey)
 		return gaiaerrors.ErrInvalidPassphrase
 	}
 
-	// If validation passes, store the key and proceed.
-	d.key = derivedKey
-
+	caCert, caKey := d.caCert, d.caKey
 	if err := d.loadCACredentials(); err != nil {
-		_ = d.db.Close()
-		d.db = nil
-		secutil.WipeBytes(d.key)
-		d.key = nil
+		d.caCert, d.caKey = caCert, caKey
+		secutil.WipeBytes(derivedKey)
+		closeUnlessUnlocked()
 		return fmt.Errorf("failed to load CA credentials: %w", err)
 	}
+
+	secutil.WipeBytes(d.key)
+	d.key = derivedKey
 
 	// Unlocking opened the database again: the internal audit backend still
 	// holds the closed handle.
