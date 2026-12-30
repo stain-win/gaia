@@ -219,3 +219,7 @@
 - From 05-20: human check: the menu drawer on a real phone
   status: open
   **What:** Touch scrolling inside it is not covered by a test.
+
+- From 05-21: `troubleshooting/cert.valid` has no section on an expired client certificate
+  status: open
+  **What:** whether `gaia certs create-client` can renew one for a registered name is not tested.
