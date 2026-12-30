@@ -264,3 +264,4 @@ secret loaded (34 characters)
 - Copy `main.go`, `startup.go`, `go.mod`, `go.sum`, `Dockerfile`, `.dockerignore` and `compose.gaia.yaml` from `examples/go-service`. Rename the service, the client and the `go-service` words in the messages together.
 - The only Gaia dependency is the published client, `github.com/stain-win/gaia/libs/go`, pinned in `go.mod`. You do not need a copy of the Gaia repository to build. The [Go client reference](/reference/clients/go) lists its types and methods.
 - `GAIA_ADDRESS` must use a name that the daemon's server certificate carries. In the Compose stack that name is `daemon`.
+- Keep the certificate bundle, which holds the private key of the service, outside your project folder, and never commit it. The `Dockerfile` copies the whole folder into its build stage, and neither `.gitignore` nor `.dockerignore` of the example excludes a bundle. `compose.gaia.yaml` mounts it from outside the folder, read-only.
