@@ -195,3 +195,27 @@
 - From 05-09: the Cause column of the error table is 219px against a 200px limit
   status: open
   **What:** Measured in Chrome on macOS only. Linux fonts in CI differ.
+
+- From 05-17: the examples ignore no certificate bundle
+  status: open
+  **What:** No `.gitignore` or `.dockerignore` of the three example services excludes one, and each `Dockerfile` runs `COPY . .` in its build stage. The guides warn about it; the skills do not.
+
+- From 05-20: one verify command of the plan cannot pass
+  status: open
+  **What:** It expects the new site description in `out/index.html`, but the landing page has had its own description since phase 2. The layout and `llms.txt` hold the new text. The orchestrator left the landing page as it is.
+
+- From 05-20: MEDIUM: `next@16.1.7` has open advisories, one group rated critical
+  status: open
+  **What:** `npm audit` offers 16.5.3, not a major upgrade. The site is a static export, so no Next.js server runs in production; `npm run dev` starts one. `/contributing/docs-site` records why they are accepted.
+
+- From 05-20: two example scripts print parts of secrets
+  status: open
+  **What:** `examples/exec-demo.py` and `examples/exec-demo.js` print the first 20 characters of a database URL and 10 of an API key.
+
+- From 05-20: four places point at the docs README that 05-25 shortens
+  status: open
+  **What:** `apps/docs/content/contributing/releasing.md`, `examples/README.md`, `deploy/docker/README.md` and `scripts/set-release-pins.sh`. The first should name `/contributing/docs-site#moving-a-published-pin-after-a-release`.
+
+- From 05-20: human check: the menu drawer on a real phone
+  status: open
+  **What:** Touch scrolling inside it is not covered by a test.
