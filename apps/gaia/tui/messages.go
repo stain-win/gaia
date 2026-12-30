@@ -2,12 +2,16 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stain-win/gaia/apps/gaia/certs"
 	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/internal/validation"
 	"github.com/stain-win/gaia/apps/gaia/policy"
 	pb "github.com/stain-win/gaia/apps/gaia/proto"
 )
@@ -298,9 +302,64 @@ func fetchSecretsForClientCmd(cfg *config.Config, clientName string) tea.Cmd {
 	}
 }
 
+// clientFilePaths returns where the certificate and the key of a client are saved.
+func clientFilePaths(dir, clientName string) (certPath, keyPath string) {
+	return filepath.Join(dir, clientName+".crt"), filepath.Join(dir, clientName+".key")
+}
+
+// checkClientFiles refuses a client name whose files already exist in dir. The
+// directory also holds the daemon's own ca.key and server.key, so a client named
+// "ca" or "server" would replace them. It must run before the RegisterClient
+// call: the daemon returns the private key once and refuses the name afterward.
+func checkClientFiles(dir, clientName string) error {
+	// The name becomes a file name, so check it before looking for the files.
+	if err := validation.ValidateName(clientName); err != nil {
+		return fmt.Errorf("invalid client name: %w", err)
+	}
+	certPath, keyPath := clientFilePaths(dir, clientName)
+	for _, path := range []string{certPath, keyPath} {
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("%s already exists; choose another client name", path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("failed to check for an existing file: %w", err)
+		}
+	}
+	return nil
+}
+
+// writeClientFiles saves the certificate and the key of a new client in dir. It
+// never replaces an existing file.
+func writeClientFiles(dir, clientName, cert, key string) (certPath, keyPath string, err error) {
+	if err := checkClientFiles(dir, clientName); err != nil {
+		return "", "", err
+	}
+	certPath, keyPath = clientFilePaths(dir, clientName)
+	if err := writeNewFile(certPath, cert, 0o644); err != nil {
+		return "", "", err
+	}
+	if err := writeNewFile(keyPath, key, 0o600); err != nil {
+		return "", "", err
+	}
+	return certPath, keyPath, nil
+}
+
+// writeNewFile creates path with the given content and fails if it exists.
+func writeNewFile(path, content string, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.WriteString(content)
+	return errors.Join(writeErr, f.Close())
+}
+
 // registerClientCmd makes the gRPC call to register a client and save the certificates.
 func registerClientCmd(cfg *config.Config, clientName string) tea.Cmd {
 	return func() tea.Msg {
+		if err := checkClientFiles(cfg.TLS.CertsDirectory, clientName); err != nil {
+			return clientRegisteredMsg{clientName: clientName, err: err}
+		}
+
 		conn, err := getAdminClientConn(cfg)
 		if err != nil {
 			return clientRegisteredMsg{clientName: clientName, err: err}
@@ -317,13 +376,8 @@ func registerClientCmd(cfg *config.Config, clientName string) tea.Cmd {
 		}
 
 		// Save certificate and key to disk
-		certPath := cfg.TLS.CertsDirectory + "/" + clientName + ".crt"
-		keyPath := cfg.TLS.CertsDirectory + "/" + clientName + ".key"
-
-		if err := os.WriteFile(certPath, []byte(res.Certificate), 0644); err != nil {
-			return clientRegisteredMsg{clientName: clientName, err: err}
-		}
-		if err := os.WriteFile(keyPath, []byte(res.PrivateKey), 0600); err != nil {
+		certPath, keyPath, err := writeClientFiles(cfg.TLS.CertsDirectory, clientName, res.Certificate, res.PrivateKey)
+		if err != nil {
 			return clientRegisteredMsg{clientName: clientName, err: err}
 		}
 		// Best-effort: if cfg.TLS.CertsDirectory has an operator-configured default

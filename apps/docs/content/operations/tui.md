@@ -12,7 +12,6 @@ The TUI is the terminal interface for the administrator of Gaia. With it you unl
 - The [Records](#records) screen shows secret values in clear text.
 - Saving a value there turns it into one line, even if you changed nothing.
 - [Create Policy](#create-policy) replaces a client's policy without asking.
-- A client named `ca` or `server`, registered from [Register Client](#register-client), overwrites the daemon's own certificate files.
 
 ## Start the TUI
 
@@ -127,7 +126,7 @@ The form works once in each run of the TUI. Opening it again submits the same an
 
 Enter a name for the application and press `Enter`. The daemon registers the client and gives it the default policy: `read` and `list` on `common/*` and on its own names. The TUI writes `<name>.crt` and `<name>.key` into the certificates directory. The application also needs `ca.crt` from that directory.
 
-**Never enter `ca` or `server` as the name.** The daemon accepts both, and the TUI then overwrites `ca.crt` and `ca.key`, or `server.crt` and `server.key`, without asking. With `ca`, the authority's private key is lost, and the TUI and the CLI can no longer connect. With `server`, no client can connect after the daemon restarts.
+The TUI refuses a name whose `.crt` or `.key` file already exists in that directory, before it asks the daemon. `ca` and `server` are therefore refused where the daemon keeps its own certificates. The message is `already exists; choose another client name`, with the path of the file in front.
 
 A name that is already registered is refused, and so are `common`, `gaia`, `gaia_client` and the configured admin names. If the TUI cannot write the two files, the client is registered all the same and its key is lost, and the name cannot be registered again.
 
