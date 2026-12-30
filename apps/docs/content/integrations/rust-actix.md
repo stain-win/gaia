@@ -271,3 +271,4 @@ secret loaded (34 characters)
 - The only Gaia dependency is the published crate, `gaia-client`, pinned to one exact version in `Cargo.toml`. You do not need a copy of the Gaia repository to build. The [Rust client reference](/reference/clients/rust) lists its types and methods.
 - A route gets the secret as `web::Data<Secret>`. Its type has no `Debug` or `Display`, so it cannot be logged by accident; do not add them.
 - `GAIA_ADDRESS` must use a name that the daemon's server certificate carries. In the Compose stack that name is `daemon`.
+- Keep the certificate bundle, which holds the private key of the service, outside your project folder, and never commit it. The `Dockerfile` copies the whole folder into its build stage, and neither `.gitignore` nor `.dockerignore` of the example excludes a bundle. `compose.gaia.yaml` mounts it from outside the folder, read-only.

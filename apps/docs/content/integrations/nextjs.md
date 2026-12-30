@@ -288,3 +288,4 @@ curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters
 - Rename the client, the service and the `nextjs` words in the messages and in `lib/startup-error.ts` together, and set the namespace and secret name there.
 - A server component or route handler reads the value from `store.secret` in `lib/secret-store.ts`. The client needs Node.js, so keep the routes that use it on the Node.js runtime, which is the default.
 - `GAIA_ADDRESS` must use a name that the daemon's server certificate carries. In the Compose stack that name is `daemon`.
+- Keep the certificate bundle, which holds the private key of the service, outside your project folder, and never commit it. The `Dockerfile` copies the whole folder into its build stage, and neither `.gitignore` nor `.dockerignore` of the example excludes a bundle. `compose.gaia.yaml` mounts it from outside the folder, read-only.
