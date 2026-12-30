@@ -8,10 +8,14 @@ This ledger is what the user reviews before the untracked journal folder of the 
 
 | Outcome | Files |
 |---------|-------|
-| moved | 25 |
-| covered | 21 |
+| moved | 26 |
+| covered | 20 |
 | dropped | 54 |
 | total | 100 |
+
+## How far this was checked
+
+For the lines that name a page, what the line says about the page was compared with the page. The journal files behind those lines were compared by their headings and some of their sections, not read in full again. The dropped lines were not checked again after the pass that wrote them. So the list below holds what these checks found, and may not be complete.
 
 ## What is not on the site
 
@@ -101,7 +105,7 @@ Read these before approving. After the deletion they exist only in the archive.
 | `RUST_RELEASE_CHECKLIST.md` | moved | /contributing/releasing | A checklist for the first crate release; the steps that still apply, the repository secret, tagging and checking what was published, are on the page as the release workflow has them. |
 | `SECURE_PASSPHRASE_HANDLING.md` | moved | /concepts | A report on passphrase handling in memory; the ways to give a passphrase and what lock does to the key are on the page, limited to what was checked in the code. |
 | `TEST_FIXES_CONFIG_STRUCTURE.md` | dropped | - | A report of updating tests after the configuration structure changed, which is finished work. |
-| `TUI_ACTUAL_WORKING_FIXES.md` | covered | /operations/tui | A fix report for the daemon status polling; that the status and the menu follow the daemon without a restart is on the page. |
+| `TUI_ACTUAL_WORKING_FIXES.md` | moved | /operations/tui | A fix report for the daemon status polling; that the status and the menu follow the daemon without a restart is on the page. |
 | `TUI_CERT_PATH_FIX.md` | moved | /operations/tui | A fix note whose one user fact, that the TUI takes its admin certificate and key names from the configuration, is on the page, with the default names as the code has them. |
 | `TUI_CLEANUP.md` | moved | /operations/tui | A change report; the status indicator, the back keys and what client registration saves are on the page as the code has them now. |
 | `TUI_CLEANUP_CHECKLIST.md` | dropped | - | A completion checklist for the same change, with no statement of its own for a user. |
