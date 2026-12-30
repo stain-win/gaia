@@ -26,7 +26,7 @@ export const metadata = {
   // scripts/build-agent-surface.mjs, UI-SPEC R6); test/site-chrome.test.mjs
   // fails when the two differ. One plain string literal so the test can read it.
   description:
-    'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
+    'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, guides for installing and operating it, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, client library APIs, and troubleshooting for Gaia error messages and gaia doctor checks.'
 }
 
 export default async function RootLayout({ children }) {

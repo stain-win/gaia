@@ -16,7 +16,7 @@ import { checkStamp } from './lib/stamp.mjs'
 // The one sentence that says what the docs cover. `app/layout.jsx` reuses it
 // as the site's default meta description (UI-SPEC R6), so it lives here only.
 export const SUMMARY =
-  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
+  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, guides for installing and operating it, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, client library APIs, and troubleshooting for Gaia error messages and gaia doctor checks.'
 
 // Page URL -> path relative to out/, without extension. The root is `index`.
 const outBase = (url) => (url === '/' ? 'index' : url.slice(1))
