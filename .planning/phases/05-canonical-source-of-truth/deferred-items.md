@@ -155,3 +155,43 @@
 - From 05-29: `GaiaError.WithHint` has only a test as its caller
   status: open
   **What:** `apps/gaia/cmd/errors.go`.
+
+- From 05-19: `make release-pins` misses one link
+  status: open
+  **What:** It does not move the `blob/v<tag>/` link in `apps/docs/content/deployment/ansible.md`, so the docs tests fail on a pins commit. The releasing page has a manual step for it; remove that step once this is fixed.
+
+- From 05-19: a library release can be skipped silently
+  status: open
+  **What:** `check-libs-changes` in the release workflow compares with the previous tag even if that release failed.
+
+- From 05-19: unpinned tools in the release workflow
+  status: open
+  **What:** protoc, GoReleaser and the Go plugins.
+
+- From 05-09: Go caches test results across changes under `libs/`
+  status: open
+  **What:** The error table tests read the library sources, so `make test` can report an old pass. The drift job catches it. `-count=1` would fix it.
+
+- From 05-09: the published JavaScript client 0.0.2 cannot connect to an IP address
+  status: open
+  **What:** `127.0.0.1` ends in a deadline error, `localhost` works.
+
+- From 05-09: JavaScript file errors have no row in the error table
+  status: open
+  **What:** A wrong path prints `ENOENT` and an unreadable key `EACCES`.
+
+- From 05-09: `gaia doctor --bundle` passes a key nobody can read
+  status: open
+  **What:** `cert.permissions` shows `[pass]` for mode 0000.
+
+- From 05-09: the generic `permission-denied` row is a lower match for every gRPC `PermissionDenied`
+  status: open
+  **What:** The specific row comes first.
+
+- From 05-09: MEDIUM: one browser check of the search fails now and then
+  status: open
+  **What:** "a match picked before the index answers leaves the box empty" failed in 1 of 10 runs, cause unknown. The docs-site CI job runs it.
+
+- From 05-09: the Cause column of the error table is 219px against a 200px limit
+  status: open
+  **What:** Measured in Chrome on macOS only. Linux fonts in CI differ.
