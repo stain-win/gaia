@@ -21,7 +21,7 @@
 // (`Input.insertText`), which is what a paste does to an input. The system
 // clipboard is never read or written.
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -41,6 +41,13 @@ const LINKING_PAGE = '/troubleshooting'
 const COMMAND_DEADLINE_MS = 15_000
 const WAIT_DEADLINE_MS = 20_000
 const TARGET_DEADLINE_MS = 5_000
+
+// What real programs printed, with the row each of them has to find.
+const CAPTURED = JSON.parse(readFileSync(new URL('../test/fixtures/paste-errors.json', import.meta.url), 'utf8'))
+const NARROW = [390, 844]
+const DESKTOP = [1280, 900]
+// Under this a Cause or Fix column breaks its sentences after a word or two.
+const COLUMN_MIN = 200
 
 const CHROME_BY_PLATFORM = {
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -750,6 +757,154 @@ async function narrow(cdp, page, base) {
   }
 }
 
+// D-16: each captured message, pasted into the box, one line for each.
+async function captured(cdp, page, base) {
+  for (const [index, fixture] of CAPTURED.entries()) {
+    const { program, situation, version } = fixture.source
+    const name = `capture ${index + 1} of ${CAPTURED.length}, ${program} ${situation} (${version})`
+    try {
+      await fresh(page, `${base}/`)
+      await paste(cdp, page, fixture.text)
+      const [first] = await listed(page, 'any result', (all) => all.length > 0)
+      const [where, id] = first.href.split('#')
+      const found = where === ERRORS_PATH ? id : first.href
+      record(`${name} finds ${found}`, found === fixture.id ? undefined : `want ${fixture.id}`)
+    } catch (err) {
+      record(name, err.message)
+    }
+  }
+}
+
+// The rows of the error table in the order shown, each with its own background
+// and height while no row is linked.
+const ROWS = `[...document.querySelectorAll('article table tbody tr')].map((row) => ({
+  id: row.id,
+  background: getComputedStyle(row).backgroundColor,
+  height: row.getBoundingClientRect().height,
+}))`
+
+// What the linked row looks like, and where it is. The outline is drawn around
+// the row's own box, so that box has to hold every cell.
+const LINKED = `(() => {
+  const row = document.querySelector(':target')
+  if (!row) return null
+  const style = getComputedStyle(row)
+  const box = row.getBoundingClientRect()
+  const cells = [...row.children].map((cell) => cell.getBoundingClientRect())
+  const off = Math.max(
+    Math.abs(box.left - Math.min(...cells.map((cell) => cell.left))),
+    Math.abs(box.right - Math.max(...cells.map((cell) => cell.right))),
+    Math.abs(box.top - Math.min(...cells.map((cell) => cell.top))),
+    Math.abs(box.bottom - Math.max(...cells.map((cell) => cell.bottom))),
+  )
+  return {
+    id: row.id,
+    outline: style.outlineStyle + ' ' + style.outlineWidth,
+    background: style.backgroundColor,
+    aroundEveryCell: off <= 1,
+    inView: box.top >= 0 && box.top < innerHeight,
+    width: Math.round(box.width),
+  }
+})()`
+
+// The element around the error table that scrolls sideways, and the page.
+const SCROLLING = `(() => {
+  let box = document.querySelector('article table')
+  while (box && !(box.scrollWidth > box.clientWidth && /auto|scroll/.test(getComputedStyle(box).overflowX))) {
+    box = box.parentElement
+  }
+  return {
+    pageScrolls: document.documentElement.scrollWidth > innerWidth,
+    boxScrolls: Boolean(box) && box !== document.documentElement && box !== document.body,
+  }
+})()`
+
+async function linked(cdp, page, base, id) {
+  await fresh(page, `${base}${ERRORS_PATH}#${id}`)
+  return until(`the row ${id} to be linked and in view`, async () => {
+    const got = await page.evaluate(LINKED)
+    return got?.id === id && got.inView && got
+  }, TARGET_DEADLINE_MS)
+}
+
+// The linked row (UI-SPEC, Linked Row Highlight) and the width of the table.
+async function table(cdp, page, base) {
+  const size = ([width, height]) =>
+    cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, page.sessionId)
+  const scheme = (value) =>
+    cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }, page.sessionId)
+  const errorTable = async () => {
+    await fresh(page, `${base}${ERRORS_PATH}`)
+    return page.evaluate(ROWS)
+  }
+
+  try {
+    await size(DESKTOP)
+    for (const theme of ['light', 'dark']) {
+      await check(`the first, a striped and the last row are outlined from a direct load, in ${theme}`, async () => {
+        await scheme(theme)
+        const rows = await errorTable()
+        expect('the dark theme is on', await page.evaluate(`document.documentElement.classList.contains('dark')`), theme === 'dark')
+        const [first, striped, last] = [rows[0], rows[1], rows.at(-1)]
+        if (first.background === striped.background) return 'the second row is not striped, so no striped row is tested'
+        const seen = []
+        for (const row of [first, striped, last]) seen.push(await linked(cdp, page, base, row.id))
+        expect('the outlines', seen.map((got) => got.outline), Array(3).fill('solid 2px'))
+        expect('the outline is around every cell', seen.map((got) => got.aroundEveryCell), Array(3).fill(true))
+        expect('one background for all three', new Set(seen.map((got) => got.background)).size, 1)
+        if (seen[0].background === first.background) return 'the linked first row has the background of an unlinked one'
+        return undefined
+      })
+    }
+    await scheme('light')
+
+    await check('the tallest row, which wraps, is outlined around all of its lines', async () => {
+      const rows = await errorTable()
+      const tallest = rows.reduce((a, b) => (b.height > a.height ? b : a))
+      if (tallest.height < 3 * Math.min(...rows.map((row) => row.height)) / 2) return 'no row of the table wraps'
+      const got = await linked(cdp, page, base, tallest.id)
+      expect(tallest.id, [got.outline, got.aroundEveryCell], ['solid 2px', true])
+      return undefined
+    })
+
+    await check(`at ${DESKTOP[0]}px the longest message leaves Cause and Fix ${COLUMN_MIN}px each`, async () => {
+      await errorTable()
+      const columns = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('article table thead th')]
+        .map((cell) => [cell.innerText.trim().toLowerCase(), Math.round(cell.getBoundingClientRect().width)]))`)
+      console.log(`  columns at ${DESKTOP[0]}px: ${JSON.stringify(columns)}`)
+      const narrow = ['cause', 'fix'].filter((name) => !(columns[name] >= COLUMN_MIN))
+      return narrow.length === 0 ? undefined : `the columns are ${JSON.stringify(columns)}`
+    })
+
+    await check(`at ${NARROW[0]}px the table scrolls in its own box and the page does not`, async () => {
+      await size(NARROW)
+      await errorTable()
+      expect('what scrolls sideways', await page.evaluate(SCROLLING), { pageScrolls: false, boxScrolls: true })
+      return undefined
+    })
+
+    await check(`at ${NARROW[0]}px the outline stays as wide as the row after the table was scrolled sideways`, async () => {
+      await size(NARROW)
+      const rows = await errorTable()
+      const before = await linked(cdp, page, base, rows[1].id)
+      const scrolled = await page.evaluate(`(() => {
+        let box = document.querySelector('article table')
+        while (box && !(box.scrollWidth > box.clientWidth)) box = box.parentElement
+        box.scrollLeft = box.scrollWidth
+        return box.scrollLeft
+      })()`)
+      if (!(scrolled > 0)) return 'the table did not scroll sideways'
+      const after = await page.evaluate(LINKED)
+      expect('the row after scrolling', [after.outline, after.aroundEveryCell, after.width], ['solid 2px', true, before.width])
+      if (!(after.width > NARROW[0])) return `the row is ${after.width}px wide, no wider than the screen`
+      return undefined
+    })
+  } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride', {}, page.sessionId)
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] }, page.sessionId)
+  }
+}
+
 async function run(cdp, base) {
   const page = await openPage(cdp)
   const host = new URL(base).host
@@ -885,6 +1040,8 @@ async function run(cdp, base) {
 
   await states(cdp, page, base)
   await narrow(cdp, page, base)
+  await table(cdp, page, base)
+  await captured(cdp, page, base)
 
   await check('the index was read, and every request went to the served site', async () => {
     if (!page.requests.some((url) => /\/_pagefind\/.*\.pf_(meta|index|fragment)$/.test(url))) {
