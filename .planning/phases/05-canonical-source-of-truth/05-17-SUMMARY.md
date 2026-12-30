@@ -16,11 +16,11 @@ actuals:
   tokens: 70806
   basis: touched
   tasks: 2
-  commits: 2
+  commits: 4
 
-commits: 2
+commits: 4
 plan_head_before: 2a82a366b3f9983166cd23ceebd54ad1a24c73e7
-plan_head_after: 66e16b09964703612816d5e52990f42f7e011140
+plan_head_after: 41aa7fe9e4331abf82f8c4a3a556738af0a146ee
 
 key-files:
   created:
@@ -31,7 +31,7 @@ key-files:
     - apps/docs/content/integrations/nextjs.md
 
 key-decisions:
-  - "One fact of the journal was missing from the site, the bundle staying out of the project; it went into all three guides, not only the Actix one, because all three examples build the same way"
+  - "The one point of the journal the site lacked was never to commit the certificate bundle; the guides also say to keep it outside the project folder, unlike the journal, because each example build copies that folder. It went into all three guides because all three build the same way"
   - "Retry with backoff, the lock check before a fetch and the list-then-fallback lookup were not migrated: they need removed methods or code the tested example does not have"
   - "No client page changed, so apps/docs/data/clients and the generated pages are as they were"
 
@@ -65,7 +65,7 @@ coverage:
         status: pass
     human_judgment: false
 
-duration: about 8min
+duration: about 13min
 completed: 2026-12-30
 status: complete
 ---
@@ -76,8 +76,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 8 min, not counting the reading of the workflow references
-- **Completed:** 2026-12-30
+- **Duration:** about 13 min from the recorded start, which came after reading the workflow references
+- **Started:** 2026-12-30T20:26:04Z
+- **Completed:** 2026-12-30T20:38:11Z
 - **Tasks:** 2 of 2
 - **Files:** 4, plus this summary
 
@@ -91,6 +92,8 @@ status: complete
 
 1. **Task 1: eleven client files of the journal** - `5aef34f` (docs)
 2. **Task 2: bundle advice in the three guides** - `66e16b0` (docs)
+
+After a review of the first summary (`732ba68`), `41aa7fe` (docs) restated two ledger reasons to match the journal.
 
 ## The whole ledger
 
@@ -133,7 +136,7 @@ No skill holds the text this plan added, and no skill was edited.
 ## Verification
 
 - Task 1 `<verify>`: exit 0.
-- Task 2 `<verify>`: every clause ran and exit 0, with `GOWORK=off`, before the guide commit. No generated file changed.
+- Task 2 `<verify>`: exit 0 with `GOWORK=off`, run before the guide commit and again on `41aa7fe` with a clean tree. The drift check prints nothing on a clean run (`scripts/check-docs-drift.sh`); run again on its own it exited 0, and `git status` stayed empty.
 - Build: 74 pages clean, 74 published URLs match the manifest. Docs tests: 785 pass, 0 fail, 2 skipped.
 - No code sample was added.
 - Not run: the guide runs, the docs container (05-20 owns it) and CI.
