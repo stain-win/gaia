@@ -3,5 +3,6 @@ export default {
   building: 'Building from source',
   releasing: 'Releasing and publishing',
   'docs-site': 'Working on the docs site',
-  examples: 'Examples'
+  examples: 'Examples',
+  'core-value-harness': 'Core-value harness'
 }

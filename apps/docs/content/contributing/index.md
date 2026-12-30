@@ -11,3 +11,4 @@ These pages are for people changing Gaia itself. To add Gaia to a service, start
 - [Releasing and publishing](/contributing/releasing): release Gaia from a version tag, check the result and handle a failed job.
 - [Working on the docs site](/contributing/docs-site): add a page, a guide spec or an error row, and know what the build and CI check.
 - [Examples](/contributing/examples): what each example shows, how to start it and which guide it belongs to.
+- [Core-value harness](/contributing/core-value-harness): what the harness is and how to run it.
