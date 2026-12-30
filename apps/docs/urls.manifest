@@ -6,6 +6,9 @@
 /concepts
 /contributing
 /contributing/building
+/contributing/core-value-harness
+/contributing/docs-site
+/contributing/examples
 /contributing/releasing
 /deployment
 /deployment/ansible

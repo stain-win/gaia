@@ -3,7 +3,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { buildAgentSurface, SUMMARY } from '../scripts/build-agent-surface.mjs'
+import { listPages } from '../scripts/lib/pages.mjs'
 import { SKILLS, sourceOf } from '../scripts/lib/skills.mjs'
 
 const HOST = 'https://docs.example.test'
@@ -11,7 +13,7 @@ const VERSION = 'v1.2.3'
 const COMMIT = '0123456789abcdef'
 
 const WANTED_SUMMARY =
-  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, and troubleshooting for gaia doctor checks.'
+  'Documentation for Gaia, a self-hosted secrets management daemon: a quickstart, concepts, guides for installing and operating it, deployment guides for Docker Compose, systemd and Ansible, integrations for Go, Rust/Actix and Next.js, the consuming-gaia-secrets agent skill and its language skills, CLI commands and flags, gRPC services, configuration keys and environment variables, client library APIs, and troubleshooting for Gaia error messages and gaia doctor checks.'
 
 const front = (title, description) => `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\n---\n`
 
@@ -318,4 +320,75 @@ test('D-17: a skill header without a quoted x.y.z version fails the build naming
     await writeFile(path.join(fx.skillsRoot, sourceOf(SKILLS[0])), skillFile(SKILLS[0].name, header), 'utf8')
     await assert.rejects(build(fx), /consuming-gaia-secrets\/SKILL\.md: .*metadata\.version/, JSON.stringify(header))
   }
+})
+
+// The order of the whole site (UI-SPEC "Page Map"), read from its real content.
+test('llms.txt lists the sections and their pages in the order of the site', async (t) => {
+  const docsDir = fileURLToPath(new URL('..', import.meta.url))
+  const outDir = await mkdtemp(path.join(tmpdir(), 'gaia-docs-order-'))
+  t.after(() => rm(outDir, { recursive: true, force: true }))
+  for (const page of await listPages(docsDir)) {
+    const html = path.join(outDir, `${page.url === '/' ? 'index' : page.url.slice(1)}.html`)
+    await mkdir(path.dirname(html), { recursive: true })
+    await writeFile(html, '', 'utf8')
+  }
+  await buildAgentSurface({ docsDir, outDir, host: HOST, version: VERSION, commit: COMMIT })
+
+  const sections = new Map()
+  let pages
+  for (const line of (await readFile(path.join(outDir, 'llms.txt'), 'utf8')).split('\n')) {
+    if (line.startsWith('## ')) sections.set(line.slice(3), (pages = []))
+    const url = /\]\(https:\/\/docs\.example\.test(\/[^)]*)\.md\)/.exec(line)?.[1]
+    if (url && pages) pages.push(url)
+  }
+
+  assert.deepEqual([...sections.keys()], [
+    'Overview',
+    'Quickstart',
+    'Concepts',
+    'Deployment',
+    'Integrations',
+    'Skills',
+    'Operations',
+    'Reference',
+    'Troubleshooting',
+    'Contributing',
+    'Optional'
+  ])
+  assert.deepEqual(sections.get('Operations'), [
+    '/operations',
+    '/operations/install',
+    '/operations/secrets',
+    '/operations/tui',
+    '/operations/audit-logging'
+  ])
+  const reference = sections.get('Reference')
+  assert.deepEqual([...new Set(reference.map((url) => url.split('/').slice(0, 3).join('/')))], [
+    '/reference',
+    '/reference/cli',
+    '/reference/grpc',
+    '/reference/config',
+    '/reference/clients'
+  ])
+  assert.deepEqual(
+    reference.filter((url) => url.startsWith('/reference/clients')),
+    ['/reference/clients', '/reference/clients/go', '/reference/clients/rust', '/reference/clients/javascript']
+  )
+  assert.deepEqual(sections.get('Troubleshooting'), [
+    '/troubleshooting',
+    '/troubleshooting/errors',
+    '/troubleshooting/daemon.reachable',
+    '/troubleshooting/database.unlocked',
+    '/troubleshooting/cert.valid',
+    '/troubleshooting/cert.permissions',
+    '/troubleshooting/policy.access'
+  ])
+  assert.deepEqual(sections.get('Contributing'), [
+    '/contributing',
+    '/contributing/building',
+    '/contributing/releasing',
+    '/contributing/docs-site',
+    '/contributing/examples',
+    '/contributing/core-value-harness'
+  ])
 })

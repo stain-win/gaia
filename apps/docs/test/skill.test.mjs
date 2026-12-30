@@ -193,7 +193,7 @@ test('the summary sentence names the new sections and still ends with the troubl
   for (const word of ['quickstart', 'concepts', 'Docker Compose, systemd and Ansible', 'integrations for Go, Rust/Actix and Next.js', 'consuming-gaia-secrets agent skill']) {
     assert.ok(surface.SUMMARY.includes(word), `${word}: ${surface.SUMMARY}`)
   }
-  assert.ok(surface.SUMMARY.endsWith('and troubleshooting for gaia doctor checks.'), surface.SUMMARY)
+  assert.ok(surface.SUMMARY.endsWith('and troubleshooting for Gaia error messages and gaia doctor checks.'), surface.SUMMARY)
 })
 
 // --- the committed skill and its page (D-21, D-22) ---
