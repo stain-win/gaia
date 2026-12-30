@@ -1,5 +1,7 @@
 export default {
   index: 'Overview',
   building: 'Building from source',
-  releasing: 'Releasing and publishing'
+  releasing: 'Releasing and publishing',
+  'docs-site': 'Working on the docs site',
+  examples: 'Examples'
 }

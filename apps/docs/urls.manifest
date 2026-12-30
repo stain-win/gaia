@@ -6,6 +6,8 @@
 /concepts
 /contributing
 /contributing/building
+/contributing/docs-site
+/contributing/examples
 /contributing/releasing
 /deployment
 /deployment/ansible
