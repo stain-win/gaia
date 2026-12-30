@@ -51,7 +51,7 @@ A policy file is loaded with `gaia policy set <client-name> <policy-file>`, and 
 >
 > `examples/policy-readonly.json` does not work. Its paths begin with `*/` and end with `*`, and such a path matches no secret. The daemon accepts the file without a message. To grant what it describes, name each client at the start of a path.
 
-The first two files also have rules for the secrets of other services, such as `shared-service/production/*`. In general such a rule grants nothing: see [Other clients' secrets](/operations/secrets#other-clients-secrets). The `write` and `delete` capabilities in these files have no effect today: the API that applications call only reads.
+The first two files also have rules for the secrets of other services, such as the `production` secrets of `shared-service`. In general such a rule grants nothing: see [Other clients' secrets](/operations/secrets#other-clients-secrets). The `write` and `delete` capabilities in these files have no effect today: the API that applications call only reads.
 
 ## Programs for gaia exec
 
