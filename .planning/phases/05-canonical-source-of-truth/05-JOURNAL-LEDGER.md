@@ -13,13 +13,15 @@ This ledger is what the user reviews before the untracked journal folder of the 
 | dropped | 54 |
 | total | 100 |
 
+Approved by the user on 2026-12-30, after this ledger was shown. Archive: `gaia-journal-2026-12-30.tar.gz`, 100 files, SHA-256 `a988dc2fe0d669c9f59545046ad437d6653ee0be00057c76a96512a8f568bf56`. The archive was extracted and compared with the folder, without a difference, and the folder was deleted the same day.
+
 ## How far this was checked
 
 For the lines that name a page, what the line says about the page was compared with the page. The journal files behind those lines were compared by their headings and some of their sections, not read in full again. The dropped lines were not checked again after the pass that wrote them. So the list below holds what these checks found, and may not be complete.
 
 ## What is not on the site
 
-Read these before approving. After the deletion they exist only in the archive.
+These exist only in the archive now.
 
 - Encrypting an export with gpg, and importing such a file again (`BULK_IMPORT_EXPORT_FEATURE.md`, `IMPORT_EXPORT_QUICK_REF.md`). Not tried against the code.
 - Publishing a client library by hand when the release workflow cannot (`NPM_PUBLISHING_SETUP.md`, `RUST_CRATE_PUBLISHING_SETUP.md`).
