@@ -188,7 +188,7 @@ node apps/docs/scripts/run-guide.mjs --list --json
 node apps/docs/scripts/run-guide.mjs --matrix --json
 ```
 
-These run on a Linux host; elsewhere, give the host binary to `--binary` and the Linux one to `--linux-binary`. The last line of a run is `PASS <spec>` or `FAIL <spec>: <reason>`.
+`make guide-binary` builds for your own system and names the file after it; the commands above name the file of a 64-bit x86 Linux host. Add `--linux-binary <path>` when the host is not Linux and the page needs a Linux binary. The last line of a run is `PASS <spec>` or `FAIL <spec>: <reason>`.
 
 ### Release pins
 
