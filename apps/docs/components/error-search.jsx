@@ -96,7 +96,7 @@ const respond = (list) => ({ results: list.map((page) => ({ data: async () => pa
 // matching errors, the box is made to ask again: the same text with a word
 // joiner, which takes no room, and then the text as the reader had it.
 const AGAIN = '\u2060'
-let again // { box, query, list }, while the theme is being asked a second time
+let again // { box, query, list, moved }, while the theme is being asked a second time
 let waiting // watches a closed panel until it opens
 
 const boxes = () => [...document.querySelectorAll(`input[aria-label="${LABEL}"]`)]
@@ -115,6 +115,40 @@ function stopWaiting() {
   waiting = undefined
 }
 
+// How many options below the first the reader's is.
+function stepsDown(box) {
+  const active = box.getAttribute('aria-activedescendant')
+  return Math.max(0, [...document.querySelectorAll('[role=option]')].findIndex((option) => option.id === active))
+}
+
+// The theme takes the options away while it asks the index, and the first one is
+// active when they are back. Then this goes down again to the reader's: the
+// matching errors it was among stay on top. When the options are never taken
+// away, the reader's option stays active by itself.
+function keepOption(box, query, turn, steps) {
+  if (!steps) return
+  let gone = false
+  const observer = new MutationObserver(() => {
+    if (!document.querySelector('[role=option]')) {
+      gone = true
+      return
+    }
+    if (!gone) return
+    stop()
+    if (turn !== latest || box.value !== query || !isOpen(box)) return
+    for (let step = 0; step < steps; step++) {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    }
+  })
+  let timer
+  const stop = () => {
+    observer.disconnect()
+    clearTimeout(timer)
+  }
+  observer.observe(document.body, { childList: true, subtree: true })
+  timer = setTimeout(stop, 2000)
+}
+
 function deliverAgain(query, turn, list) {
   stopWaiting()
   const box = boxes().find((el) => el.value === query)
@@ -127,7 +161,7 @@ function deliverAgain(query, turn, list) {
     waiting.observe(box, { attributeFilter: ['aria-expanded'] })
     return
   }
-  again = { box, query, list }
+  again = { box, query, list, moved: stepsDown(box) }
   type(box, query + AGAIN)
 }
 
@@ -135,7 +169,7 @@ function deliverAgain(query, turn, list) {
 // query, otherwise results whose data() gives a page and its matching places.
 async function debouncedSearch(value, options) {
   if (again) {
-    const { box, query, list } = again
+    const { box, query, list, moved } = again
     if (value === query + AGAIN) {
       setTimeout(() => {
         if (box.value === value) type(box, query)
@@ -143,7 +177,10 @@ async function debouncedSearch(value, options) {
       return respond(list)
     }
     again = undefined
-    if (value === query) return respond(list)
+    if (value === query) {
+      keepOption(box, query, latest, moved)
+      return respond(list)
+    }
   }
 
   const turn = ++latest
