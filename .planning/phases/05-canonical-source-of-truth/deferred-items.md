@@ -33,11 +33,11 @@
   **What:** the TUI's read-only template and `examples/policy-readonly.json` match no secret, and neither do the cross-client rules in the other example policy files.
 
 - From 05-12: CRITICAL: registering a client named `ca` or `server` in the TUI overwrites the daemon's own keys
-  status: open
+  status: resolved by 422aa1a
   **What:** `registerClientCmd` in `apps/gaia/tui/messages.go` writes `<name>.crt` and `<name>.key` into the configured certificates directory without looking for existing files, and neither name is in `reservedClientNames`. `ca` replaces the CA key, `server` the server key. The CLI refuses to overwrite without `--force`.
 
 - From 05-13: HIGH: a wrong passphrase on an unlocked daemon breaks it
-  status: open
+  status: resolved by fff1617
   **What:** `UnlockDB` in `apps/gaia/daemon/daemon_crypto.go` closes the open database first and returns on a mismatch without reopening it or marking the daemon locked. Status stays `unlocked` and `gaia secrets export` fails with an internal error. Only an admin certificate can call it. Recovery by a correct unlock is not tested.
 
 - From 05-12: HIGH: the TUI record editor changes multi-line values
@@ -137,7 +137,7 @@
   **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default; the user has not decided.
 
 - From 05-18: HIGH: `make clean` deletes hand-written source
-  status: open
+  status: resolved by 83ca8a6
   **What:** The target removes `libs/rust` and `libs/js` with `rm -rf`, and `libs/go/proto`. Uncommitted work there is lost. Its text calls this a removal of build artifacts.
 
 - From 05-18: make targets that fail
