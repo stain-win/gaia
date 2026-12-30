@@ -31,7 +31,7 @@ On a [systemd install](/deployment/systemd), run it as the service user, `sudo -
 
 The TUI does not start the daemon. It connects to a running one as an administrator, with `ca.crt`, `gaia_client.crt` and `gaia_client.key` from the certificates directory. The configuration keys `gaia_client_cert_file` and `gaia_client_key_file` set other file names.
 
-The right end of the header shows the daemon's state. It is checked every two seconds, or as often as `gaia_tui_tick_interval` says.
+The right end of the header shows the daemon's state. It is checked every two seconds, or as often as `gaia_tui_tick_interval` says. The main menu changes with it, without a restart of the TUI.
 
 | State | Meaning |
 |-------|---------|
