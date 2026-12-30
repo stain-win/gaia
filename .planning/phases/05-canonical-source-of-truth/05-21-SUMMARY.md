@@ -17,9 +17,9 @@ actuals:
   tokens: 98000
   basis: touched
   tasks: 2
-  commits: 3
+  commits: 5
 plan_head_before: f48e8c5203eda50cfa55bf9409d93f1cff0265b3
-plan_head_after: 5747fa7b248953fec39bde9145b9dbbdea0b9820
+plan_head_after: 4254a3b59dc146d8d68b709363f59bad5dc59c8b
 
 tech-stack:
   added: []
@@ -36,7 +36,7 @@ key-files:
 
 key-decisions:
   - "The ledger lists above its table what is on no page of the site, so that the approval of the deletion sees it"
-  - "No outcome and no page changed; nine reasons were restated where they said more than the pages hold"
+  - "One outcome changed, from covered to moved, and no page a line names; nine reasons were restated"
   - "The journal-link finder does not match the end of a longer folder name, and reads the target of a symlink"
 
 patterns-established: []
@@ -77,7 +77,7 @@ status: complete
 
 # Phase 5 Plan 21: The journal ledger and the link test Summary
 
-**One ledger of 100 checked lines (25 moved, 21 covered, 54 dropped) is ready for the user's review, and a docs test now keeps tracked files free of links to the journal.**
+**One ledger of 100 checked lines (26 moved, 20 covered, 54 dropped) is ready for the user's review, and a docs test now keeps tracked files free of links to the journal.**
 
 ## Performance
 
@@ -99,6 +99,8 @@ status: complete
 2. **Task 2, RED: the link test** - `b95e7fa` (test)
 3. **Task 2, GREEN: stop tracking the IDE state file** - `5747fa7` (fix)
 
+After the first summary (`4003318`), `4254a3b` (docs) wrote into the ledger how far it was checked and relabelled one line.
+
 ## Deleted from the index
 
 All under `.planning/phases/05-canonical-source-of-truth/journal-ledger/`, joined into the ledger (`dc4589b`):
@@ -117,7 +119,7 @@ All under `.planning/phases/05-canonical-source-of-truth/journal-ledger/`, joine
 
 ## Lines corrected
 
-No outcome and no page changed.
+`TUI_ACTUAL_WORKING_FIXES.md` went from `covered` to `moved`, because its page gained a sentence in this plan (below). No line names another page than before. Nine reasons were restated.
 
 | File | What was wrong in the reason |
 |------|------------------------------|
@@ -132,6 +134,10 @@ No outcome and no page changed.
 | `RUST_RELEASE_CHECKLIST.md` | written as work still to do |
 
 One page was corrected for `TUI_ACTUAL_WORKING_FIXES.md`: its line says that the status **and the menu** follow the daemon without a restart, and `operations/tui.md` said so only of the status. The sentence added there was checked in `apps/gaia/tui/update.go` (a status update rebuilds the main menu), not on a running TUI.
+
+## The three defects fixed since the older lines
+
+No ledger line names 422aa1a, fff1617 or 83ca8a6, and a search for their subjects (the TUI overwriting files, a wrong passphrase, `make clean`) finds no line that rests on the old behaviour.
 
 ## Value found nowhere on the site
 
