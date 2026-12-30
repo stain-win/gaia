@@ -43,15 +43,15 @@ A policy file is loaded with `gaia policy set <client-name> <policy-file>`, and 
 
 | File | Client name | What it grants |
 |------|-------------|----------------|
-| [`examples/policy-example.json`](https://github.com/stain-win/gaia/blob/main/examples/policy-example.json) | `example-app` | the shared secrets, its own secrets and the `production` secrets of `shared-service` |
-| [`examples/policy-microservices.json`](https://github.com/stain-win/gaia/blob/main/examples/policy-microservices.json) | `api-gateway` | the shared secrets, its own secrets and the `production` secrets of three other services |
+| [`examples/policy-example.json`](https://github.com/stain-win/gaia/blob/main/examples/policy-example.json) | `example-app` | the shared secrets and its own secrets |
+| [`examples/policy-microservices.json`](https://github.com/stain-win/gaia/blob/main/examples/policy-microservices.json) | `api-gateway` | the shared secrets and its own secrets |
 | [`examples/policy-readonly.json`](https://github.com/stain-win/gaia/blob/main/examples/policy-readonly.json) | `monitoring-service` | **nothing** |
 
 > [!WARNING]
 >
 > `examples/policy-readonly.json` does not work. Its paths begin with `*/` and end with `*`, and such a path matches no secret. The daemon accepts the file without a message. To grant what it describes, name each client at the start of a path.
 
-The `write` and `delete` capabilities in these files have no effect today: the API that applications call only reads.
+The first two files also have rules for the secrets of other services, such as `shared-service/production/*`. In general such a rule grants nothing: see [Other clients' secrets](/operations/secrets#other-clients-secrets). The `write` and `delete` capabilities in these files have no effect today: the API that applications call only reads.
 
 ## Programs for gaia exec
 
