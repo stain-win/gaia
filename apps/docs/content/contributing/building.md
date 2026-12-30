@@ -53,9 +53,7 @@ To build for another system, set `GOOS` and `GOARCH`:
 
 Do not use `make cross-build` for this: in a fresh clone it stops with `no required module provides package`. Released binaries are built by GoReleaser from [.goreleaser.yaml](https://github.com/stain-win/gaia/blob/main/.goreleaser.yaml).
 
-> [!WARNING]
->
-> Do not run `make clean`. Besides the binaries, it deletes `libs/rust`, `libs/js`, `libs/go/proto` and the generated files under `apps/gaia/proto`, including source files that are not generated.
+`make clean` deletes the binaries, the build output of the Rust and JavaScript libraries, and the generated files under `apps/gaia/proto`. Run `make all` afterward to generate those files again.
 
 ## Test
 

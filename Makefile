@@ -261,15 +261,15 @@ cross-build: protoc
 		done; \
 	done
 
-# Clean up build artifacts
+# Clean up build artifacts. Only build output: libs/rust and libs/js hold
+# hand-written source, and libs/go/proto is committed.
 clean:
 	@echo "Cleaning up build artifacts..."
 	rm -f $(GO_BIN_DIR)/$(GAIA_BIN_NAME)
 	rm -rf $(GO_BIN_DIR)/cross-build
 	rm -rf $(APP_DIR)/proto/*.pb.go
-	rm -rf $(LIBS_DIR)/go/proto
-	rm -rf $(LIBS_DIR)/rust
-	rm -rf $(LIBS_DIR)/js
+	rm -rf $(LIBS_DIR)/rust/target
+	rm -rf $(LIBS_DIR)/js/dist
 
 debug_build:
 	@echo "Building Gaia with debug flags..."
