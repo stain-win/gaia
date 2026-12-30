@@ -11,7 +11,11 @@ import (
 const (
 	errorsFile = "apps/gaia/internal/errors/errors.go"
 	statusFile = "apps/gaia/daemon/grpc.go"
+	doctorFile = "apps/gaia/daemon/doctor.go"
 	cmdFile    = "apps/gaia/cmd/run.go"
+	goFile     = "libs/go/client/client.go"
+	rustFile   = "libs/rust/src/error.rs"
+	jsFile     = "libs/js/src/client.ts"
 )
 
 // syntheticTree writes a source tree that holds the scanned packages, each empty
@@ -24,6 +28,9 @@ func syntheticTree(t *testing.T, files map[string]string) string {
 		"apps/gaia/daemon/doc.go":              "package daemon\n",
 		"apps/gaia/cmd/doc.go":                 "package cmd\n",
 		"apps/gaia/internal/grpcclient/doc.go": "package grpcclient\n",
+		"libs/go/client/doc.go":                "package client\n",
+		"libs/rust/src/lib.rs":                 "",
+		"libs/js/src/index.ts":                 "",
 	}
 	for name, content := range files {
 		tree[name] = content
@@ -197,9 +204,9 @@ func TestSyntheticDeadRow(t *testing.T) {
 		row("other-surface", "daemon", "failed to read the policy file"),
 		row("one-surface-of-two", "daemon,cli", "failed to read the policy file"),
 		row("value-for-a-verb", "cli", "cannot open /tmp/x"),
-		row("no-source-yet", "rust", "client not found"),
+		row("not-in-the-library", "rust", "client not found"),
 	)
-	want := []string{"gone", "out-of-order", "only-slots", "other-surface", "one-surface-of-two", "value-for-a-verb", "no-source-yet"}
+	want := []string{"gone", "out-of-order", "only-slots", "other-surface", "one-surface-of-two", "value-for-a-verb", "not-in-the-library"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Dead = %v, want %v", got, want)
 	}
@@ -244,5 +251,175 @@ func TestSyntheticCheckSources(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %s:\n%v", want, err)
 		}
+	}
+}
+
+// librarySources holds one of every form in which a client library or a doctor
+// check writes a message, and the places where the same words are not one.
+func librarySources() map[string]string {
+	return map[string]string{
+		goFile: `package client
+
+import (
+	"errors"
+	"fmt"
+)
+
+var errClosed = errors.New("the client is closed")
+
+func f(err error, name string) {
+	_ = fmt.Errorf("failed to set %s: %w", name, err)
+	_ = fmt.Errorf("%w", err)
+}
+`,
+		rustFile: `// #[error("in a line comment")]
+/* #[error("in a /* nested */ block comment")] */
+const EXAMPLE: &str = r#"#[error("in a raw string")]"#;
+fn quote() -> char { '"' }
+fn keep<'a>(x: &'a str) -> &'a str { x }
+#[derive(Debug, Error)]
+pub enum E {
+    #[error("plain rust message")]
+    A,
+    #[error(
+        "secret {0} in {name:?}: {{braces}}"
+    )]
+    B(String),
+    #[error("takes an argument: {}", .0.len())]
+    C(String),
+}
+`,
+		jsFile: "// new Error(\"in a line comment\")\n" +
+			"/* new Error(\"in a block comment\") */\n" +
+			"const a = \"new Error('in a string')\";\n" +
+			"const re = /new Error\\(\"in a regex '`/g;\n" +
+			"export function f(id: string, error: Error) {\n" +
+			"  throw new Error(\n" +
+			"    \"a message on the next line\",\n" +
+			"  );\n" +
+			"  reject(new Error(`cannot read ${id}: ${error ? `${error.message}` : \"}\"}`));\n" +
+			"  throw new Error('part one ' +\n" +
+			"    'and part two');\n" +
+			"  throw Error(\"without new\");\n" +
+			"  throw new TypeError(`bad id ${id}`);\n" +
+			"}\n",
+		doctorFile: `package daemon
+
+import "fmt"
+
+const reasonNoDaemon = "daemon unreachable"
+
+func g(dir, path string, err error) {
+	_ = CheckResult{Status: CheckPass, Message: "all is well"}
+	_ = CheckResult{Status: CheckSkipped, Message: reasonNoDaemon}
+	_ = CheckResult{Status: CheckFail, Message: withRegisteredNote(fmt.Sprintf("no certificate at %s", path))}
+	_ = &bundleProblem{message: "no folder at " + dir}
+	_ = &bundleProblem{message: dir + " is 100% not a folder"}
+	msg := fmt.Sprintf("could not parse %s", path)
+	msg = fmt.Sprintf("%s: %v", msg, err)
+	result := CheckResult{Status: CheckFail, Message: msg}
+	result.Message = fmt.Sprintf("%s; and a note: see %s", result.Message, path)
+}
+`,
+	}
+}
+
+func TestSyntheticLibraryErrors(t *testing.T) {
+	got, err := DefinedErrors(syntheticTree(t, librarySources()))
+	if err != nil {
+		t.Fatalf("DefinedErrors: %v", err)
+	}
+	want := []Defined{
+		{Surface: "doctor", File: doctorFile, Line: 9, Text: "daemon unreachable"},
+		{Surface: "doctor", File: doctorFile, Line: 10, Text: "no certificate at %s"},
+		{Surface: "doctor", File: doctorFile, Line: 11, Text: "no folder at %v"},
+		{Surface: "doctor", File: doctorFile, Line: 12, Text: "%v is 100%% not a folder"},
+		{Surface: "doctor", File: doctorFile, Line: 13, Text: "could not parse %s"},
+		{Surface: "go", File: goFile, Line: 8, Text: "the client is closed"},
+		{Surface: "go", File: goFile, Line: 11, Text: "failed to set %s: %w"},
+		{Surface: "js", File: jsFile, Line: 6, Text: "a message on the next line"},
+		{Surface: "js", File: jsFile, Line: 9, Text: "cannot read ${id}: ${error ? `${error.message}` : \"}\"}"},
+		{Surface: "js", File: jsFile, Line: 10, Text: "part one and part two"},
+		{Surface: "js", File: jsFile, Line: 12, Text: "without new"},
+		{Surface: "js", File: jsFile, Line: 13, Text: "bad id ${id}"},
+		{Surface: "rust", File: rustFile, Line: 8, Text: "plain rust message"},
+		{Surface: "rust", File: rustFile, Line: 10, Text: "secret {0} in {name:?}: {{braces}}"},
+		{Surface: "rust", File: rustFile, Line: 14, Text: "takes an argument: {}"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("DefinedErrors =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// A <name> slot stands for a Go verb, a Rust {..} and a JavaScript ${..}, and a
+// row is found in the source of its own language.
+func TestSyntheticLibrarySlots(t *testing.T) {
+	root := syntheticTree(t, librarySources())
+	rows := []Entry{
+		row("unreachable", "doctor", "daemon unreachable"),
+		row("no-certificate", "doctor", "no certificate at <path>"),
+		row("no-folder", "doctor", "no folder at <path>"),
+		row("not-a-folder", "doctor", "<path> is 100% not a folder"),
+		row("unparsed", "doctor", "could not parse <path>"),
+		row("closed", "go", "the client is closed"),
+		row("set", "go", "failed to set <name>: <error>"),
+		row("next-line", "js", "a message on the next line"),
+		row("cannot-read", "js", "cannot read <id>: <reason>"),
+		row("two-parts", "js", "part one and part two"),
+		row("without-new", "js", "without new"),
+		row("bad-id", "js", "bad id <id>"),
+		row("plain", "rust", "plain rust message"),
+		row("braces", "rust", "secret <id> in <name>: {braces}"),
+		row("argument", "rust", "takes an argument: <count>"),
+	}
+	if got := unlisted(t, root, rows...); len(got) != 0 {
+		t.Errorf("Unlisted = %+v, want none", got)
+	}
+	if got := dead(t, root, rows...); len(got) != 0 {
+		t.Errorf("Dead = %v, want none", got)
+	}
+
+	got := dead(t, root,
+		row("commented-rust", "rust", "in a line comment"),
+		row("commented-js", "js", "in a block comment"),
+		row("go-words-for-rust", "rust", "the client is closed"),
+	)
+	if want := []string{"commented-rust", "commented-js", "go-words-for-rust"}; !slices.Equal(got, want) {
+		t.Errorf("Dead = %v, want %v", got, want)
+	}
+}
+
+// A form of a library or doctor message that the scanner does not know is an
+// error that names the place, never a silent skip.
+func TestSyntheticUnreadableLibrarySources(t *testing.T) {
+	doctor := func(statement string) map[string]string {
+		return map[string]string{doctorFile: "package daemon\n\nfunc g(err error) {\n\tvar msg string\n\t" + statement +
+			"\n\t_ = CheckResult{Status: CheckFail, Message: msg}\n}\n"}
+	}
+	for name, tt := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"go message from a variable":   {map[string]string{goFile: "package client\n\nimport \"fmt\"\n\nfunc f(s string) error { return fmt.Errorf(s) }\n"}, goFile + ":5"},
+		"rust transparent error":       {map[string]string{rustFile: "#[error(transparent)]\n"}, rustFile + ":1"},
+		"rust error under cfg_attr":    {map[string]string{rustFile: "\n#[cfg_attr(feature = \"x\", error(\"y\"))]\n"}, rustFile + ":2"},
+		"rust string without an end":   {map[string]string{rustFile: "const X: &str = \"abc\n"}, rustFile + ":1"},
+		"rust comment without an end":  {map[string]string{rustFile: "/* abc\n"}, rustFile + ":1"},
+		"js message from a variable":   {map[string]string{jsFile: "throw new Error(message);\n"}, jsFile + ":1"},
+		"js message chosen at runtime": {map[string]string{jsFile: "throw new Error(\"a\" + (x ? \"b\" : \"c\"));\n"}, jsFile + ":1"},
+		"js message with a condition":  {map[string]string{jsFile: "throw new Error(\"a\" === x ? \"b\" : \"c\");\n"}, jsFile + ":1"},
+		"js error class of its own":    {map[string]string{jsFile: "class GaiaError extends Error {}\n"}, jsFile + ":1"},
+		"js template without an end":   {map[string]string{jsFile: "const x = `abc\n"}, jsFile + ":1"},
+		"js string without an end":     {map[string]string{jsFile: "const x = 'abc\n';\n"}, jsFile + ":1"},
+		"doctor message from a call":   {doctor("msg = describe(err)"), doctorFile + ":5"},
+		"doctor message appended to":   {doctor("msg += \" again\""), doctorFile + ":5"},
+		"doctor result without keys":   {doctor("_ = CheckResult{\"id\", CheckFail, msg, nil}"), doctorFile + ":5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := DefinedErrors(syntheticTree(t, tt.files))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want one that names %s", err, tt.want)
+			}
+		})
 	}
 }

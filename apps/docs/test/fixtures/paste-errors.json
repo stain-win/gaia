@@ -1,0 +1,452 @@
+[
+  {
+    "id": "daemon-locked",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "daemon-locked"
+    },
+    "text": "failed to verify connection to Gaia daemon: rpc error: code = FailedPrecondition desc = daemon is locked",
+    "partial": "desc = daemon is locked"
+  },
+  {
+    "id": "client-not-registered",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "client-not-registered"
+    },
+    "text": "failed to verify connection to Gaia daemon: rpc error: code = PermissionDenied desc = client is not registered",
+    "partial": "desc = client is not registered"
+  },
+  {
+    "id": "secret-not-found",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "unknown-secret"
+    },
+    "text": "rpc error: code = NotFound desc = secret not found: common/common/missing_token",
+    "partial": "desc = secret not found: common/common/missing_token"
+  },
+  {
+    "id": "permission-denied",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "policy-denied"
+    },
+    "text": "rpc error: code = PermissionDenied desc = permission denied: client paste-reader cannot read paste-reader/production/database_url",
+    "partial": "desc = permission denied: client paste-reader cannot read"
+  },
+  {
+    "id": "go-verify-connection",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "daemon-stopped"
+    },
+    "text": "failed to verify connection to Gaia daemon: rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:62628: connect: connection refused\"",
+    "partial": "failed to verify connection to Gaia daemon: rpc error: code = Unavailable"
+  },
+  {
+    "id": "go-verify-connection",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "wrong-ca"
+    },
+    "text": "failed to verify connection to Gaia daemon: rpc error: code = Unavailable desc = connection error: desc = \"transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority\"",
+    "partial": "failed to verify connection to Gaia daemon: rpc error: code = Unavailable"
+  },
+  {
+    "id": "go-client-certificate-load",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "unreadable-key"
+    },
+    "text": "failed to load client certificate: open /home/app/creds-unreadable/paste-reader.key: permission denied",
+    "partial": "failed to load client certificate: open"
+  },
+  {
+    "id": "go-ca-certificate-read",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "wrong-cert-path"
+    },
+    "text": "failed to read CA certificate: open /home/app/creds-typo/ca.crt: no such file or directory",
+    "partial": "failed to read CA certificate: open"
+  },
+  {
+    "id": "daemon-locked",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "daemon-locked"
+    },
+    "text": "gRPC status error: status: FailedPrecondition, message: \"daemon is locked\", details: [], metadata: MetadataMap { headers: {\"content-type\": \"application/grpc\"} }",
+    "partial": "message: \"daemon is locked\""
+  },
+  {
+    "id": "client-not-registered",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "client-not-registered"
+    },
+    "text": "gRPC status error: status: PermissionDenied, message: \"client is not registered\", details: [], metadata: MetadataMap { headers: {\"content-type\": \"application/grpc\"} }",
+    "partial": "message: \"client is not registered\""
+  },
+  {
+    "id": "secret-not-found",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "unknown-secret"
+    },
+    "text": "gRPC status error: status: NotFound, message: \"secret not found: common/common/missing_token\", details: [], metadata: MetadataMap { headers: {\"content-type\": \"application/grpc\"} }",
+    "partial": "message: \"secret not found: common/common/missing_token\""
+  },
+  {
+    "id": "permission-denied",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "policy-denied"
+    },
+    "text": "gRPC status error: status: PermissionDenied, message: \"permission denied: client paste-reader cannot read paste-reader/production/database_url\", details: [], metadata: MetadataMap { headers: {\"content-type\": \"application/grpc\"} }",
+    "partial": "message: \"permission denied: client paste-reader cannot read"
+  },
+  {
+    "id": "rust-transport",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "daemon-stopped"
+    },
+    "text": "gRPC transport error: transport error",
+    "noPartial": "the line is the row and nothing else"
+  },
+  {
+    "id": "rust-transport",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "wrong-ca"
+    },
+    "text": "gRPC transport error: transport error",
+    "noPartial": "the line is the row and nothing else"
+  },
+  {
+    "id": "rust-certificate-file",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "unreadable-key"
+    },
+    "text": "failed to read certificate file: Permission denied (os error 13)",
+    "partial": "failed to read certificate file:"
+  },
+  {
+    "id": "rust-certificate-file",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "wrong-cert-path"
+    },
+    "text": "failed to read certificate file: No such file or directory (os error 2)",
+    "partial": "failed to read certificate file:"
+  },
+  {
+    "id": "daemon-locked",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "daemon-locked"
+    },
+    "text": "gRPC status error: code: 'The system is not in a state required for the operation's execution', message: \"daemon is locked\"",
+    "partial": "message: \"daemon is locked\""
+  },
+  {
+    "id": "client-not-registered",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "client-not-registered"
+    },
+    "text": "gRPC status error: code: 'The caller does not have permission to execute the specified operation', message: \"client is not registered\"",
+    "partial": "message: \"client is not registered\""
+  },
+  {
+    "id": "secret-not-found",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "unknown-secret"
+    },
+    "text": "gRPC status error: code: 'Some requested entity was not found', message: \"secret not found: common/common/missing_token\"",
+    "partial": "message: \"secret not found: common/common/missing_token\""
+  },
+  {
+    "id": "permission-denied",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "policy-denied"
+    },
+    "text": "gRPC status error: code: 'The caller does not have permission to execute the specified operation', message: \"permission denied: client paste-reader cannot read paste-reader/production/database_url\"",
+    "partial": "message: \"permission denied: client paste-reader cannot read"
+  },
+  {
+    "id": "rust-transport",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "daemon-stopped"
+    },
+    "text": "gRPC transport error: transport error",
+    "noPartial": "the line is the row and nothing else"
+  },
+  {
+    "id": "rust-transport",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "wrong-ca"
+    },
+    "text": "gRPC transport error: transport error",
+    "noPartial": "the line is the row and nothing else"
+  },
+  {
+    "id": "rust-certificate-file",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "unreadable-key"
+    },
+    "text": "failed to read certificate file: Permission denied (os error 13)",
+    "partial": "failed to read certificate file:"
+  },
+  {
+    "id": "rust-certificate-file",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "wrong-cert-path"
+    },
+    "text": "failed to read certificate file: No such file or directory (os error 2)",
+    "partial": "failed to read certificate file:"
+  },
+  {
+    "id": "daemon-locked",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "daemon-locked"
+    },
+    "text": "Error: 9 FAILED_PRECONDITION: daemon is locked",
+    "partial": "FAILED_PRECONDITION: daemon is locked"
+  },
+  {
+    "id": "client-not-registered",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "client-not-registered"
+    },
+    "text": "Error: 7 PERMISSION_DENIED: client is not registered",
+    "partial": "PERMISSION_DENIED: client is not registered"
+  },
+  {
+    "id": "secret-not-found",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "unknown-secret"
+    },
+    "text": "Error: 5 NOT_FOUND: secret not found: common/common/missing_token",
+    "partial": "NOT_FOUND: secret not found: common/common/missing_token"
+  },
+  {
+    "id": "permission-denied",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "policy-denied"
+    },
+    "text": "Error: 7 PERMISSION_DENIED: permission denied: client paste-reader cannot read paste-reader/production/database_url",
+    "partial": "7 PERMISSION_DENIED: permission denied:"
+  },
+  {
+    "id": "permission-denied",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "policy-denied"
+    },
+    "text": "Error: 7 PERMISSION_DENIED: permission denied: client paste-reader cannot read paste-reader/production/database_url\n    at callErrorFromStatus (/home/app/clients/js/node_modules/@grpc/grpc-js/build/src/call.js:32:19)\n    at Object.onReceiveStatus (/home/app/clients/js/node_modules/@grpc/grpc-js/build/src/client.js:193:76)\n    at Object.onReceiveStatus (/home/app/clients/js/node_modules/@grpc/grpc-js/build/src/client-interceptors.js:367:141)\n    at Object.onReceiveStatus (/home/app/clients/js/node_modules/@grpc/grpc-js/build/src/client-interceptors.js:327:181)\n    at /home/app/clients/js/node_modules/@grpc/grpc-js/build/src/resolving-call.js:155:78\n    at process.processTicksAndRejections (node:internal/process/task_queues:85:11)\nfor call at\n    at ServiceClientImpl.makeUnaryRequest (/home/app/clients/js/node_modules/@grpc/grpc-js/build/src/client.js:161:32)\n    at ServiceClientImpl.<anonymous> (/home/app/clients/js/node_modules/@grpc/grpc-js/build/src/make-client.js:105:19)\n    at /home/app/clients/js/node_modules/@stain-win/gaia-client/dist/client.js:146:25\n    at new Promise (<anonymous>)\n    at GaiaClient.getSecret (/home/app/clients/js/node_modules/@stain-win/gaia-client/dist/client.js:145:16)\n    at main (/home/app/clients/js/read.js:10:30) {\n  code: 7,\n  details: 'permission denied: client paste-reader cannot read paste-reader/production/database_url',\n  metadata: Metadata {\n    internalRepr: Map(1) { 'content-type' => [Array] },\n    options: {}\n  }\n}",
+    "partial": "details: 'permission denied: client paste-reader cannot read"
+  },
+  {
+    "id": "js-connect-failed",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "daemon-stopped"
+    },
+    "text": "Error: Failed to connect to Gaia daemon: Failed to connect before the deadline",
+    "partial": "Failed to connect to Gaia daemon:"
+  },
+  {
+    "id": "js-connect-failed",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "wrong-ca"
+    },
+    "text": "Error: Failed to connect to Gaia daemon: Failed to connect before the deadline",
+    "partial": "Failed to connect to Gaia daemon:"
+  },
+  {
+    "id": "cli-daemon-locked",
+    "source": {
+      "program": "cli",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "cli-box"
+    },
+    "text": "                                                          \n╭────────────────────────────────────────────────────────╮\n│                                                        │\n│  ❌ Error [DAEMON_LOCKED]                              │\n│                                                        │\n│  Gaia daemon is locked - secrets are not accessible    │\n│                                                        │\n│  💡 To fix this:                                       │\n│                    1. Unlock it with gaia unlock.      │\n│     2. Choose Unlock Gaia in the TUI that gaia opens.  │\n│                                                        │\n│                                                        │\n╰────────────────────────────────────────────────────────╯\nError: daemon is locked\nUsage:\n  gaia exec -- <command> [args...] [flags]\n\nFlags:\n      --address string     Override Gaia daemon address (host:port)\n      --dry-run            Preview injected variable names without running the command\n  -h, --help               help for exec\n  -n, --namespace string   Only inject secrets from this namespace\n      --no-namespace       Leave the namespace out of variable names\n      --strip-prefix       Remove the GAIA_ prefix from variable names\n\nGlobal Flags:\n  -c, --config string   config file path (default: searches standard locations)\n\ndaemon is locked",
+    "partial": "Gaia daemon is locked - secrets are not accessible"
+  },
+  {
+    "id": "cli-daemon-offline",
+    "source": {
+      "program": "cli",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "cli-box"
+    },
+    "text": "                                                              \n╭────────────────────────────────────────────────────────────╮\n│                                                            │\n│  ❌ Error [DAEMON_OFFLINE]                                 │\n│                                                            │\n│  Cannot connect to Gaia daemon - it appears to be offline  │\n│                                                            │\n│  💡 To fix this:                                           │\n│                    1. Start the daemon with gaia start.    │\n│     2. Check its state with gaia status.                   │\n│                                                            │\n│                                                            │\n╰────────────────────────────────────────────────────────────╯\nError: daemon is not reachable\nUsage:\n  gaia exec -- <command> [args...] [flags]\n\nFlags:\n      --address string     Override Gaia daemon address (host:port)\n      --dry-run            Preview injected variable names without running the command\n  -h, --help               help for exec\n  -n, --namespace string   Only inject secrets from this namespace\n      --no-namespace       Leave the namespace out of variable names\n      --strip-prefix       Remove the GAIA_ prefix from variable names\n\nGlobal Flags:\n  -c, --config string   config file path (default: searches standard locations)\n\ndaemon is not reachable",
+    "partial": "Cannot connect to Gaia daemon - it appears to be offline"
+  },
+  {
+    "id": "client-not-registered",
+    "source": {
+      "program": "cli",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "client-not-registered"
+    },
+    "text": "Error: failed to fetch secrets: rpc error: code = PermissionDenied desc = client is not registered\nUsage:\n  gaia exec -- <command> [args...] [flags]\n\nFlags:\n      --address string     Override Gaia daemon address (host:port)\n      --dry-run            Preview injected variable names without running the command\n  -h, --help               help for exec\n  -n, --namespace string   Only inject secrets from this namespace\n      --no-namespace       Leave the namespace out of variable names\n      --strip-prefix       Remove the GAIA_ prefix from variable names\n\nGlobal Flags:\n  -c, --config string   config file path (default: searches standard locations)\n\nfailed to fetch secrets: rpc error: code = PermissionDenied desc = client is not registered",
+    "partial": "desc = client is not registered"
+  },
+  {
+    "id": "cli-client-certificate-load",
+    "source": {
+      "program": "cli",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "unreadable-key"
+    },
+    "text": "Error: failed to connect to Gaia daemon (127.0.0.1:62628): failed to load client certificate from '/home/app/creds-unreadable/paste-reader.crt' and '/home/app/creds-unreadable/paste-reader.key': open /home/app/creds-unreadable/paste-reader.key: permission denied\nUsage:\n  gaia exec -- <command> [args...] [flags]\n\nFlags:\n      --address string     Override Gaia daemon address (host:port)\n      --dry-run            Preview injected variable names without running the command\n  -h, --help               help for exec\n  -n, --namespace string   Only inject secrets from this namespace\n      --no-namespace       Leave the namespace out of variable names\n      --strip-prefix       Remove the GAIA_ prefix from variable names\n\nGlobal Flags:\n  -c, --config string   config file path (default: searches standard locations)\n\nfailed to connect to Gaia daemon (127.0.0.1:62628): failed to load client certificate from '/home/app/creds-unreadable/paste-reader.crt' and '/home/app/creds-unreadable/paste-reader.key': open /home/app/creds-unreadable/paste-reader.key: permission denied",
+    "partial": "failed to load client certificate from '/home/app/creds-unreadable/paste-reader.crt' and '/home/app/creds-unreadable/paste-reader.key': open /home/app/creds-unreadable/paste-reader.key: permission denied"
+  },
+  {
+    "id": "doctor-database-locked",
+    "source": {
+      "program": "doctor",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "doctor-output"
+    },
+    "text": "[pass]  daemon.reachable   daemon reachable at 127.0.0.1:62628\n[fail]  database.unlocked  database is locked\n                             GAIA_PASSPHRASE_FILE=<0600-file> gaia start   # non-interactive; or: gaia unlock\n[pass]  cert.valid         certificate at /home/app/data/certs/gaia_client.crt is valid until 2027-12-29\n[pass]  cert.permissions   key file /home/app/data/certs/gaia_client.key has mode 0600\n[skip]  policy.access      policy access cannot be evaluated: database is locked",
+    "partial": "[fail]  database.unlocked  database is locked"
+  },
+  {
+    "id": "doctor-daemon-unreachable-at",
+    "source": {
+      "program": "doctor",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "doctor-output"
+    },
+    "text": "[fail]  daemon.reachable   could not reach the daemon at 127.0.0.1:62628: rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:62628: connect: connection refused\"\n                             gaia start\n[skip]  database.unlocked  daemon unreachable\n[pass]  cert.valid         certificate at /home/app/creds-paste-reader/paste-reader.crt is valid until 2027-12-29\n[pass]  cert.permissions   key file /home/app/creds-paste-reader/paste-reader.key has mode 0600\n[skip]  policy.access      daemon unreachable",
+    "partial": "could not reach the daemon at 127.0.0.1:62628: rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:62628: connect: connection refused\""
+  },
+  {
+    "id": "admin-not-authorized",
+    "source": {
+      "program": "doctor",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "doctor-output"
+    },
+    "text": "[fail]  daemon.reachable   could not reach the daemon at 127.0.0.1:62628: rpc error: code = PermissionDenied desc = caller is not authorized for admin operations\n                             gaia start\n[skip]  database.unlocked  daemon unreachable\n[pass]  cert.valid         certificate at /home/app/creds-paste-reader/paste-reader.crt is valid until 2027-12-29\n[pass]  cert.permissions   key file /home/app/creds-paste-reader/paste-reader.key has mode 0600\n[skip]  policy.access      daemon unreachable",
+    "partial": "desc = caller is not authorized for admin operations"
+  },
+  {
+    "id": "doctor-no-client-certificate",
+    "source": {
+      "program": "doctor",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "doctor-output"
+    },
+    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[fail]  cert.valid         no client certificate in /home/app/creds-empty: the folder is empty; a name that is already registered cannot be registered again, so ask the operator first: see https://docs.gaia.dev/troubleshooting/cert.valid\n                             gaia clients register <name> -o /home/app/creds-empty\n[fail]  cert.permissions   no client certificate in /home/app/creds-empty: the folder is empty; a name that is already registered cannot be registered again, so ask the operator first: see https://docs.gaia.dev/troubleshooting/cert.valid\n                             gaia clients register <name> -o /home/app/creds-empty\n[skip]  policy.access      not checked with --bundle",
+    "partial": "no client certificate in /home/app/creds-empty:"
+  },
+  {
+    "id": "doctor-key-mode",
+    "source": {
+      "program": "doctor",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "doctor-output"
+    },
+    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[pass]  cert.valid         certificate at /home/app/creds-loose/paste-reader.crt is valid until 2027-12-29\n[fail]  cert.permissions   key file /home/app/creds-loose/paste-reader.key has mode 0644; expected owner-only (0600)\n                             chmod 600 /home/app/creds-loose/paste-reader.key\n[skip]  policy.access      not checked with --bundle",
+    "partial": "key file /home/app/creds-loose/paste-reader.key has mode 0644; expected owner-only (0600)"
+  },
+  {
+    "id": "doctor-no-key-in-bundle",
+    "source": {
+      "program": "doctor",
+      "version": "gaia v0.0.2-328-g0e9d442",
+      "situation": "doctor-output"
+    },
+    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[pass]  cert.valid         certificate at /home/app/creds-nokey/paste-reader.crt is valid until 2027-12-29\n[fail]  cert.permissions   no key file at /home/app/creds-nokey/paste-reader.key; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see https://docs.gaia.dev/troubleshooting/cert.valid\n                             gaia clients register <name> -o <new-certs-dir>\n[skip]  policy.access      not checked with --bundle",
+    "partial": "no key file at /home/app/creds-nokey/paste-reader.key; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see https://docs.gaia.dev/troubleshooting/cert.valid"
+  },
+  {
+    "id": "client-revoked",
+    "source": {
+      "program": "go",
+      "version": "github.com/stain-win/gaia/libs/go v0.0.0-20261223150011-ac493a6bf89c",
+      "situation": "client-revoked"
+    },
+    "text": "failed to verify connection to Gaia daemon: rpc error: code = PermissionDenied desc = client has been revoked",
+    "partial": "desc = client has been revoked"
+  },
+  {
+    "id": "client-revoked",
+    "source": {
+      "program": "js",
+      "version": "@stain-win/gaia-client 0.0.2 (npm)",
+      "situation": "client-revoked"
+    },
+    "text": "Error: 7 PERMISSION_DENIED: client has been revoked",
+    "partial": "PERMISSION_DENIED: client has been revoked"
+  },
+  {
+    "id": "client-revoked",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.0.2 (crates.io, tonic 0.11.0)",
+      "situation": "client-revoked"
+    },
+    "text": "gRPC status error: status: PermissionDenied, message: \"client has been revoked\", details: [], metadata: MetadataMap { headers: {\"content-type\": \"application/grpc\"} }",
+    "partial": "message: \"client has been revoked\""
+  },
+  {
+    "id": "client-revoked",
+    "source": {
+      "program": "rust",
+      "version": "gaia-client 0.1.0 (libs/rust at 0e9d442, tonic 0.14.11)",
+      "situation": "client-revoked"
+    },
+    "text": "gRPC status error: code: 'The caller does not have permission to execute the specified operation', message: \"client has been revoked\"",
+    "partial": "message: \"client has been revoked\""
+  }
+]

@@ -99,7 +99,9 @@ const PROSE = new Map([
   ['gaia binary at', 'the Compose file and guide say where "the Linux gaia binary at bin/gaia" goes'],
   ['gaia binary and nothing else', 'a guide comment that says the build context holds "the gaia binary and nothing else"'],
   ['gaia subcommand fits your situation', 'the generated root help says "Which gaia subcommand fits your situation"; the reference index page carries it (mirrors hintAllowlist in apps/gaia/cmd/hints_test.go)'],
-  ['gaia policy not found for client', 'the error table quotes the daemon message "policy not found for client" as it is printed']
+  ['gaia policy not found for client', 'the error table quotes the daemon message "policy not found for client" as it is printed'],
+  ['gaia policy access cannot be evaluated', 'the error table quotes the doctor message "policy access cannot be evaluated" as it is printed'],
+  ['gaia policy access for', 'the error table quotes the doctor message "policy access for <client> could not be verified" as it is printed']
 ])
 
 const FORBIDDEN = [

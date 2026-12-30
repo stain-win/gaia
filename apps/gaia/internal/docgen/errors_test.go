@@ -176,7 +176,7 @@ func TestTroubleshootingSection_ChecksTheTableAgainstTheSources(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	for _, dir := range []string{"apps/gaia/internal/errors", "apps/gaia/internal/grpcclient", "apps/gaia/config", "apps/gaia/daemon", "apps/gaia/cmd", "libs/go"} {
+	for _, dir := range []string{"apps/gaia/internal/errors", "apps/gaia/internal/grpcclient", "apps/gaia/config", "apps/gaia/daemon", "apps/gaia/cmd", "libs/go", "libs/rust/src", "libs/js/src"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}

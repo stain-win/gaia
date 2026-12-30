@@ -565,7 +565,7 @@
     - "Read the text after the colon and look it up on this page."
   docs: /troubleshooting/daemon.reachable
 - id: cli-exec-fetch
-  surfaces: [cli]
+  surfaces: [cli, go]
   message: "failed to fetch secrets: <error>"
   cause: "The daemon did not return the secrets, and the text after the colon says why."
   fix:
@@ -754,3 +754,318 @@
   fix:
     - "Update with the tool that installed the binary, or with elevated permissions: `sudo <executable> update --install --yes`."
     - "Use Ansible instead on a server that it manages: `ansible-playbook -i inventories/production/hosts.yml update.yml --extra-vars \"gaia_version=<version>\"`."
+
+# gaia doctor: the messages of checks that do not pass. A fix links the check's
+# page and does not repeat its commands.
+- id: doctor-not-checked-with-bundle
+  surfaces: [doctor]
+  message: "not checked with --bundle"
+  cause: "A run of gaia doctor on a certificate folder does not contact the daemon, so it skips this check."
+  fix:
+    - "Run `gaia doctor` without `--bundle` on a machine that can reach the daemon."
+  docs: /troubleshooting/cert.valid
+- id: doctor-no-certificate
+  surfaces: [doctor]
+  message: "no certificate at <path>"
+  cause: "Gaia doctor finds no client certificate at the path that it looks at."
+  fix:
+    - "Follow the steps of the check page, and ask the operator first if the name was ever registered."
+  docs: /troubleshooting/cert.valid
+- id: doctor-certificate-unparsable
+  surfaces: [doctor]
+  message: "certificate at <path> could not be parsed"
+  cause: "The file is not a PEM certificate, or it is damaged."
+  fix:
+    - "Replace it with the certificate of the bundle, following the steps of the check page."
+  docs: /troubleshooting/cert.valid
+- id: doctor-certificate-expired
+  surfaces: [doctor]
+  message: "certificate at <path> expired on <date>"
+  cause: "The client certificate is past its end date."
+  fix:
+    - "Get a new bundle by following the steps of the check page."
+  docs: /troubleshooting/cert.valid
+- id: doctor-certificate-unreadable
+  surfaces: [doctor]
+  message: "could not read the certificate: <error>"
+  cause: "The certificate in the folder belongs to another user, so gaia doctor may not read it."
+  fix:
+    - "Run gaia doctor as the user that owns the bundle of the service."
+  docs: /troubleshooting/cert.valid
+- id: doctor-permission-check-skipped
+  surfaces: [doctor]
+  message: "permission check skipped for <path>: this operating system does not enforce owner-only file modes (golang/go#70524)"
+  cause: "Windows cannot express owner-only file modes, so the check does not judge the key."
+  fix:
+    - "Check in the file permissions of Windows that only your user can read the key."
+  docs: /troubleshooting/cert.permissions
+- id: doctor-key-uninspectable
+  surfaces: [doctor]
+  message: "could not inspect key file <path>: <error>"
+  cause: "The key file cannot be examined, usually because a folder on its path is closed to your user."
+  fix:
+    - "Run gaia doctor as the user that owns the bundle, or give that user access to the folder."
+  docs: /troubleshooting/cert.permissions
+- id: doctor-no-key-file
+  surfaces: [doctor]
+  message: "no key file at <path>"
+  cause: "The private key is not at the path that gaia doctor looks at."
+  fix:
+    - "Follow the steps of the check page, and ask the operator first if the name was ever registered."
+  docs: /troubleshooting/cert.permissions
+- id: doctor-no-key-in-bundle
+  surfaces: [doctor]
+  message: "no key file at <path>; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see <url>"
+  cause: "The folder of the service holds its certificate but not its private key."
+  fix:
+    - "Copy the key from the folder that the bundle was written to."
+    - "Ask the operator before you register a new name."
+  docs: /troubleshooting/cert.valid
+- id: doctor-key-mode
+  surfaces: [doctor]
+  message: "key file <path> has mode <mode>; expected owner-only (0600)"
+  cause: "Other users of the machine can read or change the private key."
+  fix:
+    - "Restrict the key to its owner with the command that gaia doctor prints."
+  docs: /troubleshooting/cert.permissions
+- id: doctor-no-folder
+  surfaces: [doctor]
+  message: "no folder at <path>"
+  cause: "The folder given to --bundle does not exist."
+  fix:
+    - "Point `--bundle` at the folder that holds the certificate and key of the service."
+  docs: /troubleshooting/cert.valid
+- id: doctor-not-a-folder
+  surfaces: [doctor]
+  message: "<path> is not a folder; --bundle takes the folder that holds the certificate and the key"
+  cause: "The path given to --bundle is a file."
+  fix:
+    - "Pass `--bundle` the folder instead of a file in it."
+  docs: /troubleshooting/cert.valid
+- id: doctor-folder-uninspectable
+  surfaces: [doctor]
+  message: "could not inspect <path>: <error>"
+  cause: "The folder given to --bundle cannot be examined, usually because a folder above it is closed to your user."
+  fix:
+    - "Run gaia doctor as the user that owns the folder, or give that user access to it."
+  docs: /troubleshooting/cert.valid
+- id: doctor-folder-unreadable
+  surfaces: [doctor]
+  message: "could not read the folder <path>: <error>"
+  cause: "Your user may not list the folder given to --bundle."
+  fix:
+    - "Run gaia doctor as the user that owns the folder."
+  docs: /troubleshooting/cert.valid
+- id: doctor-folder-name-unprintable
+  surfaces: [doctor]
+  message: "the folder path <path> holds a control or non-printable character; rename the folder"
+  cause: "The path given to --bundle holds characters that cannot go into a report as they are."
+  fix:
+    - "Rename the folder."
+- id: doctor-certificate-name-unprintable
+  surfaces: [doctor]
+  message: "the certificate <name> in <path> has a control or non-printable character in its name; rename it and its key"
+  cause: "A certificate name in the folder holds characters that cannot go into a report as they are."
+  fix:
+    - "Rename the certificate and its key to the same plain name."
+- id: doctor-no-client-certificate
+  surfaces: [doctor]
+  message: "no client certificate in <path>: <content>"
+  cause: "The folder given to --bundle holds no certificate besides the CA certificate."
+  fix:
+    - "Point `--bundle` at the folder that holds the bundle of the service, and ask the operator first if the name was ever registered."
+  docs: /troubleshooting/cert.valid
+- id: doctor-several-client-certificates
+  surfaces: [doctor]
+  message: "<count> client certificates in <path> (<names>); --bundle checks one service, so give it that service's own folder"
+  cause: "The folder holds the certificates of more than one client."
+  fix:
+    - "Move each service's certificate and key into a folder of its own, then check that folder."
+  docs: /troubleshooting/cert.valid
+- id: doctor-daemon-unreachable-at
+  surfaces: [doctor]
+  message: "could not reach the daemon at <address>: <error>"
+  cause: "Gaia doctor gets no answer from a daemon at the configured address."
+  fix:
+    - "Follow the steps of the check page."
+  docs: /troubleshooting/daemon.reachable
+- id: doctor-daemon-unreachable
+  surfaces: [doctor]
+  message: "daemon unreachable"
+  cause: "Gaia doctor skips this check because it cannot reach the daemon."
+  fix:
+    - "Fix the daemon.reachable check first, then run gaia doctor again."
+  docs: /troubleshooting/daemon.reachable
+- id: doctor-database-locked
+  surfaces: [doctor]
+  message: "database is locked"
+  cause: "The daemon answers but has not been unlocked."
+  fix:
+    - "Follow the steps of the check page."
+  docs: /troubleshooting/database.unlocked
+- id: doctor-unexpected-status
+  surfaces: [doctor]
+  message: "unexpected daemon status <status>"
+  cause: "The daemon reports a state that this version of gaia doctor does not know."
+  fix:
+    - "Check that the command and the daemon are the same version with `gaia version`, and read the log of the daemon."
+  docs: /troubleshooting/database.unlocked
+- id: doctor-policy-not-evaluated
+  surfaces: [doctor]
+  message: "policy access cannot be evaluated: database is <status>"
+  cause: "Gaia doctor skips the policy check while the daemon is not unlocked."
+  fix:
+    - "Fix the database.unlocked check first, then run gaia doctor again."
+  docs: /troubleshooting/database.unlocked
+- id: doctor-identity-unknown
+  surfaces: [doctor]
+  message: "could not determine the caller's own identity: <error>"
+  cause: "Gaia doctor cannot read the client certificate that names who is asking."
+  fix:
+    - "Fix the cert.valid check first, or name the client with `--client`."
+  docs: /troubleshooting/policy.access
+- id: doctor-no-policy
+  surfaces: [doctor]
+  message: "no policy found for <client>"
+  cause: "The client has no policy, which is so on every new deployment for the administrator identity gaia_client."
+  fix:
+    - "Follow the steps of the check page if this client has to read secrets."
+  docs: /troubleshooting/policy.access
+- id: doctor-policy-unverified
+  surfaces: [doctor]
+  message: "policy access for <client> could not be verified: <error>"
+  cause: "The daemon did not return the policy, and the text after the colon says why."
+  fix:
+    - "Look up the text after the colon on this page."
+  docs: /troubleshooting/policy.access
+- id: doctor-no-list-capability
+  surfaces: [doctor]
+  message: "<client> has a policy but no rule grants the 'list' capability"
+  cause: "The policy of the client does not let it list its secrets."
+  fix:
+    - "Follow the steps of the check page."
+  docs: /troubleshooting/policy.access
+
+# The client libraries. Where a library passes on what the daemon answers, the
+# daemon's row is the one that helps; these rows are what a library itself says.
+- id: library-address-invalid
+  surfaces: [go, rust]
+  message: "failed to connect to Gaia daemon: <error>"
+  cause: "The client cannot set up its connection, because the daemon address in its settings cannot be used."
+  fix:
+    - "Give the client the address as host and port, such as `localhost:50051`, without a scheme."
+- id: go-ca-certificate-read
+  surfaces: [go]
+  message: "failed to read CA certificate: <error>"
+  cause: "The Go client cannot read the CA certificate file that its settings name."
+  fix:
+    - "Point `CACertFile` at the `ca.crt` of the client bundle, and let the user that runs the program read it."
+  docs: /troubleshooting/cert.valid
+- id: go-ca-certificate-invalid
+  surfaces: [go]
+  message: "failed to append CA certificate"
+  cause: "The file given as CA certificate holds no PEM certificate."
+  fix:
+    - "Point `CACertFile` at the `ca.crt` of the client bundle, unchanged."
+  docs: /troubleshooting/cert.valid
+- id: go-client-certificate-load
+  surfaces: [go]
+  message: "failed to load client certificate: <error>"
+  cause: "The Go client cannot read the certificate or the key, or they do not belong together."
+  fix:
+    - "Point `ClientCertFile` and `ClientKeyFile` at the certificate and key of one client bundle, and let the user that runs the program read both."
+  docs: /troubleshooting/cert.valid
+- id: go-verify-connection
+  surfaces: [go]
+  message: "failed to verify connection to Gaia daemon: <error>"
+  cause: "The first request of the Go client fails, and the text after the colon says why."
+  fix:
+    - "Look up the text after `desc =` on this page."
+    - "Check that the daemon runs at the configured address and that the certificates come from its CA when the text names the connection."
+  docs: /troubleshooting/daemon.reachable
+- id: go-set-env
+  surfaces: [go]
+  message: "failed to set env var <name>: <error>"
+  cause: "LoadEnv cannot set an environment variable, for example because the secret value holds a NUL byte."
+  fix:
+    - "Remove the character that the text after the colon refuses from the secret, then import it again."
+- id: go-test-server-unreachable
+  surfaces: [go]
+  message: "address <address> not reachable after <timeout>"
+  cause: "The daemon that the gaiatest package started for a test did not accept connections in time."
+  fix:
+    - "Check that the `gaia` binary the test starts is current, and run the test again."
+- id: rust-certificate-file
+  surfaces: [rust]
+  message: "failed to read certificate file: <error>"
+  cause: "The Rust client cannot read the CA certificate, certificate or key file."
+  fix:
+    - "Check the three paths in the client settings, and let the user that runs the program read the files."
+  docs: /troubleshooting/cert.valid
+- id: rust-tls-settings
+  surfaces: [rust]
+  message: "failed to load TLS certificates: <error>"
+  cause: "The CA certificate, certificate or key that the Rust client read cannot be used for TLS."
+  fix:
+    - "Point the client at the `ca.crt`, certificate and key of one client bundle, unchanged."
+  docs: /troubleshooting/cert.valid
+- id: rust-transport
+  surfaces: [rust]
+  message: "gRPC transport error: <error>"
+  cause: "The connection to the daemon fails before any request, because nothing answers at the address or the TLS handshake fails."
+  fix:
+    - "Check that the daemon runs at the address, and that the CA certificate of the client is the one of that daemon."
+  docs: /troubleshooting/daemon.reachable
+- id: rust-status
+  surfaces: [rust]
+  message: "gRPC status error: <error>"
+  cause: "The daemon or the connection answers a request of the Rust client with an error."
+  fix:
+    - "Look up the text that follows `message:` on this page."
+- id: rust-secret-not-found
+  surfaces: [rust]
+  message: "secret not found: namespace='<namespace>', id='<id>'"
+  cause: "The client does not currently return this."
+  fix:
+    - "Look up `secret not found`, which reaches a Rust service inside a `gRPC status error`."
+- id: rust-invalid-configuration
+  surfaces: [rust]
+  message: "invalid configuration: <reason>"
+  cause: "The client does not currently return this."
+  fix:
+    - "Check the values given to the client settings."
+- id: rust-daemon-locked
+  surfaces: [rust]
+  message: "daemon is locked, unlock it first"
+  cause: "The client does not currently return this."
+  fix:
+    - "Unlock the daemon with `gaia unlock`; a locked daemon reaches a Rust service as a `gRPC status error`."
+  docs: /troubleshooting/database.unlocked
+- id: rust-daemon-offline
+  surfaces: [rust]
+  message: "daemon is offline or unreachable"
+  cause: "The client does not currently return this."
+  fix:
+    - "Start the daemon with `gaia start`; an offline daemon reaches a Rust service as a `gRPC transport error`."
+  docs: /troubleshooting/daemon.reachable
+- id: js-certificates-required
+  surfaces: [js]
+  message: "For secure connections, caCertFile, clientCertFile, and clientKeyFile are required"
+  cause: "The JavaScript client was created without one of its three certificate paths."
+  fix:
+    - "Set `caCertFile`, `clientCertFile` and `clientKeyFile` to the files of the client bundle."
+  docs: /troubleshooting/cert.valid
+- id: js-connect-failed
+  surfaces: [js]
+  message: "Failed to connect to Gaia daemon: <error>"
+  cause: "The JavaScript client gets no usable connection in time, because nothing answers at the address or the TLS handshake fails."
+  fix:
+    - "Check that the daemon runs at the address and is reachable from the program."
+    - "Check that the certificates come from the CA of that daemon."
+  docs: /troubleshooting/daemon.reachable
+- id: js-test-server-stub
+  surfaces: [js]
+  message: "GaiaTestServer.start() is not yet implemented. Use the Go gaiatest package (libs/go/gaiatest) for integration tests."
+  cause: "The test server of the JavaScript package is a placeholder."
+  fix:
+    - "Run the daemon for your tests with `gaia start`, or use the Go gaiatest package."
