@@ -938,7 +938,7 @@ async function run(cdp, base) {
   await check('the search box has its placeholder and accessible name', async () => {
     await visit(page, `${base}/`)
     const got = await page.evaluate(`[(${BOX}).placeholder, (${BOX}).getAttribute('aria-label')]`)
-    const want = ['Search or paste an error…', 'Search documentation']
+    const want = ['Search or paste an error', 'Search documentation']
     return JSON.stringify(got) === JSON.stringify(want) ? undefined : `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`
   })
 
