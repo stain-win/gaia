@@ -4,11 +4,11 @@ milestone: v1.0
 current_phase: 05
 current_phase_name: Canonical Source of Truth
 status: executing
-stopped_at: Phase 5 UI-SPEC approved
-last_updated: "2026-12-29T01:18:02.968Z"
+stopped_at: "Phase 05: 25/29 plans done; 05-23 waits for the docs host"
+last_updated: "2026-12-31T12:47:34.649Z"
 last_activity: 2026-12-29
 last_activity_desc: Phase 05 execution started
-state_head: 4cb247e9ccb2f77b4380531b6c61b4e0c93f2a10
+state_head: 39d7aebc04bd2f399b5560695575acc9ab6db722
 progress:
   total_phases: 8
   completed_phases: 4
@@ -134,6 +134,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-12-28T22:19:16.352Z
-Stopped at: Phase 5 UI-SPEC approved
-Resume file: .planning/phases/05-canonical-source-of-truth/05-UI-SPEC.md
+Last session: 2026-12-31T12:47:34.091Z
+Stopped at: Phase 05: 25/29 plans done; 05-23 waits for the docs host
+Resume file: .planning/phases/05-canonical-source-of-truth/.continue-here.md
