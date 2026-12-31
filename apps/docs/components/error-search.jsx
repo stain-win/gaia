@@ -254,7 +254,7 @@ export default function ErrorSearch() {
   // only for a blank query, which shows nothing.
   return (
     <Search
-      placeholder="Search or paste an error…"
+      placeholder="Search or paste an error"
       aria-label={LABEL}
       errorText="Search is unavailable."
       emptyResult={null}

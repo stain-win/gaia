@@ -171,7 +171,7 @@ Sidebar order, also `llms.txt` and previous/next order:
 | Item | Contract |
 |------|----------|
 | Where | Navbar, right side. Below `md`, at the top of the menu drawer. The theme mounts it twice; the wrapper must work with two instances |
-| Placeholder | `Search or paste an error…` (25 characters; default text is 21) |
+| Placeholder | `Search or paste an error` (24 characters; default text is 21). Without the ellipsis since 2026-12-31: with the fonts of Linux it ran 0.04px under the key badge at md width |
 | Accessible name | `aria-label="Search documentation"` |
 | Keys | `/` and `⌘K` / `Ctrl+K` focus; arrows move (not yet verified); Enter opens the active result; Escape closes and keeps the text. The first result is active |
 | Paste | A multi-line pasted message, box-drawing characters included, must match. The input is single-line, so the matcher must not depend on line breaks surviving: compare with box-drawing characters and all whitespace removed. The D-16 browser test pastes the text; it does not type it |
