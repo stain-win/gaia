@@ -225,5 +225,6 @@
   **What:** whether `gaia certs create-client` can renew one for a registered name is not tested.
 
 - From the Next.js update: the "Last updated" date of the docs pages is unreliable
-  status: open
+  status: resolved 2027-01-01 (apps/docs/scripts/lib/page-dates.mjs)
   **What:** a build from a fresh clone gives 76 of 77 pages one date, and not the same one in every build. Next.js 16.1.7 and 16.5.3 both do it. Nextra's loader (`getLastCommitTime`) asks the git library for the date of each page.
+  **Cause:** Nextra compiles all pages with one cached compiler that keeps the date of the page compiled first. The container image showed no dates at all, as its build has no git history.

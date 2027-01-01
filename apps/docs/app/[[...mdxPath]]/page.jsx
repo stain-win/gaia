@@ -20,12 +20,15 @@ export async function generateMetadata(props) {
 
 const Wrapper = getMDXComponents().wrapper
 
+// Nextra's own date is that of another page (scripts/lib/page-dates.mjs).
+const pageDates = JSON.parse(process.env.DOCS_PAGE_DATES)
+
 export default async function Page(props) {
   const params = await props.params
   const result = await importPage(params.mdxPath)
   const { default: MDXContent, toc, metadata, sourceCode } = result
   return (
-    <Wrapper toc={toc} metadata={metadata} sourceCode={sourceCode}>
+    <Wrapper toc={toc} metadata={{ ...metadata, timestamp: pageDates[metadata.filePath] }} sourceCode={sourceCode}>
       <MDXContent {...props} params={params} />
     </Wrapper>
   )
