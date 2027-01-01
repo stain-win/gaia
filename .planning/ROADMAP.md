@@ -431,7 +431,7 @@ Non-negotiables from research and user decisions that phase planning must honor:
 - **Onboarding fixes must not weaken security.** Every Phase 1 plan carries an explicit "does not weaken the model" check against the CLAUDE.md Security Boundaries table; ONBRD-07 is the regression guard on the phase that touches `daemon.go`.
 - **Reference integrations show only secure secret injection.** Docker secrets / systemd `LoadCredential=` / mounted 0400 file — never a plaintext `environment:` value, because the example is the default users copy.
 - **Anything mechanically derivable is generated.** Hand-written prose links to generated reference; it never restates a flag, RPC signature, or config key. One exception (user, 2026-12-29): the base skill `consuming-gaia-secrets` gives `gaia doctor --bundle <dir>` once, held to the generated flag table by a test (Phase 5 D-21).
-- **Nextra 4.6.x pins to Next.js 16.1.x.** Do not drift to 16.2.x until Nextra publishes support. This applies to the docs site; the Phase 4 Next.js example is pinned separately (04-CONTEXT D-28).
+- **The docs site holds Next.js at one exact pin, 16.5.3 since 2027-01-01.** The user replaced the earlier rule (stay on 16.1.x until Nextra publishes support) because of the open advisories. Nextra is still 4.6.1, so every upgrade needs the build, the docs tests and the browser checks. This applies to the docs site; the Phase 4 Next.js example is pinned separately (04-CONTEXT D-28).
 
 ---
 *Roadmap created: 2026-08-08*

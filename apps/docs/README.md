@@ -441,12 +441,10 @@ Nx wraps the same commands as the `docs` project: `nx run docs:generate`,
 Dependencies are exact-pinned and `package-lock.json` is committed. No `npm audit`
 gate is part of any script, because these advisories are accepted on purpose:
 
-- **next@16.1.7.** `npm audit` lists advisories against this version. Every one
-  concerns a runtime-server feature: Server Actions, `use cache`, Image
-  Optimization, middleware or rewrites. This site is `output: 'export'` with
-  `images.unoptimized`, served as static files; none of those code paths exist in
-  production. Accepted; the version was confirmed with the maintainer before the
-  first install.
+- **next@16.5.3.** No open advisory. Nextra 4.6.1 has had no release since this
+  version, so the pair was tested here. This site is `output: 'export'` with
+  `images.unoptimized`, served as static files: no Next.js server runs in
+  production, only under `npm run dev`.
 - **zod 4.1.13 (forced through `overrides`).** `nextra` and `nextra-theme-docs`
   4.6.1 declare `zod ^4.1.12`, but zod 4.4 and later make every page fail to
   prerender (Nextra's `Layout` validation rejects the props), so the build only
@@ -454,6 +452,6 @@ gate is part of any script, because these advisories are accepted on purpose:
   (memory exhaustion when validating oversized collections). The only input zod
   parses here is this repository's own layout props at build time, never
   untrusted data. Accepted; revisit when Nextra fixes the schema.
-- Build-time-only tooling (`postcss`, `katex`, `minimatch`, and similar) processes
+- Build-time-only tooling (`katex`, `minimatch`, and similar) processes
   trusted repository content only. `sharp`'s install script is skipped by
   `--ignore-scripts` and is not needed with unoptimized images.

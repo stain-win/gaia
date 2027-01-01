@@ -40,15 +40,15 @@ test('every dependency, devDependency and override version is exact', async () =
   }
 })
 
-test('next is 16.1.7 and the zod override is 4.1.13', async () => {
+test('next is 16.5.3 and the zod override is 4.1.13', async () => {
   const pkg = await readJson('../package.json')
-  assert.equal(pkg.dependencies.next, '16.1.7')
+  assert.equal(pkg.dependencies.next, '16.5.3')
   assert.equal(pkg.overrides.zod, '4.1.13')
 })
 
 test('the lockfile resolves next and zod to the pinned versions', async () => {
   const lock = await readJson('../package-lock.json')
-  assert.equal(lock.packages['node_modules/next'].version, '16.1.7')
+  assert.equal(lock.packages['node_modules/next'].version, '16.5.3')
   assert.equal(lock.packages['node_modules/zod'].version, '4.1.13')
 })
 
