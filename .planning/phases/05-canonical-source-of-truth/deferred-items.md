@@ -205,7 +205,7 @@
   **What:** It expects the new site description in `out/index.html`, but the landing page has had its own description since phase 2. The layout and `llms.txt` hold the new text. The orchestrator left the landing page as it is.
 
 - From 05-20: MEDIUM: `next@16.1.7` has open advisories, one group rated critical
-  status: open
+  status: resolved by the update to 16.5.3 (2027-01-01)
   **What:** `npm audit` offers 16.5.3, not a major upgrade. The site is a static export, so no Next.js server runs in production; `npm run dev` starts one. `/contributing/docs-site` records why they are accepted.
 
 - From 05-20: two example scripts print parts of secrets
@@ -223,3 +223,7 @@
 - From 05-21: `troubleshooting/cert.valid` has no section on an expired client certificate
   status: open
   **What:** whether `gaia certs create-client` can renew one for a registered name is not tested.
+
+- From the Next.js update: the "Last updated" date of the docs pages is unreliable
+  status: open
+  **What:** a build from a fresh clone gives 76 of 77 pages one date, and not the same one in every build. Next.js 16.1.7 and 16.5.3 both do it. Nextra's loader (`getLastCommitTime`) asks the git library for the date of each page.
