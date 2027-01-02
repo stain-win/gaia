@@ -104,14 +104,15 @@ help:
 	@echo "  make guide-binary     - Build bin/guide/gaia-<os>-<arch> stamped with the tag in apps/docs/data/release.yaml (the binary the guide runner substitutes for the download step)"
 	@echo ""
 	@echo "Release:"
-	@echo "  make release-pins VERSION=x.y.z - Point the guides and the Ansible inventories at a release, before tagging it"
+	@echo "  make release-pins VERSION=x.y.z - Before tagging a release, point the guides, example downloads, skills and Ansible inventories at it"
 	@echo ""
 	@echo "Other:"
 	@echo "  make debug_build      - Build with debug flags"
 	@echo ""
 
-# Point the guides, the Ansible inventories and apps/docs/data/release.yaml at the
-# release you are about to tag. VERSION has no leading "v".
+# Point the guides, the example downloads, the Ansible inventories and
+# apps/docs/data/release.yaml at the release you are about to tag. A language
+# skill that changes gets a new patch version. VERSION has no leading "v".
 release-pins:
 	@bash scripts/set-release-pins.sh "$(VERSION)"
 

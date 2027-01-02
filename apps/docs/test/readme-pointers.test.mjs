@@ -19,6 +19,16 @@ const PUBLISHED = new Set(
     .map((line) => HOST + line)
 )
 
+/** A pointer that holds the title and one sentence naming the page it moved to. */
+const moved = (file, title, page, route) => ({
+  file,
+  headings: [title],
+  codeBlocks: 0,
+  images: [],
+  paragraph: `This documentation moved to [${page}](${HOST}${route}).`,
+  links: [[page, route]]
+})
+
 // `headings` are all the headings the file may hold, in order. `images` are all
 // its images, in order, so a badge is one too many. `links` are the text and the
 // published path of each docs link. `command`, on a row that has one, is all that
@@ -75,7 +85,12 @@ const REDUCED = [
     images: [],
     paragraph: `This documentation moved to [Gaia documentation](${HOST}/).`,
     links: [['Gaia documentation', '/']]
-  }
+  },
+  moved('deploy/docker/README.md', '# Gaia Docker Environment Setup', 'Deploy with Docker Compose', '/deployment/docker-compose'),
+  moved('deploy/ansible/README.md', '# Gaia Ansible Deployment', 'Deploy with Ansible', '/deployment/ansible'),
+  moved('examples/README.md', '# Examples', 'Examples', '/contributing/examples'),
+  moved('libs/rust/proto/README.md', '# Protocol Buffer Definitions', 'Building from source', '/contributing/building'),
+  moved('apps/docs/README.md', '# Gaia docs site', 'Working on the docs site', '/contributing/docs-site')
 ]
 
 /** The headings and code blocks of a Markdown file, the text of its fenced blocks and its lines outside code. */
@@ -167,6 +182,15 @@ for (const spec of REDUCED) {
     assert.equal(problems(await readFile(path.join(REPO_ROOT, spec.file), 'utf8'), spec).join('\n'), '')
   })
 }
+
+// The harness README stays long, as its grading rules are only in the repository,
+// so it has no row above. Its links into the site are still checked.
+test('the docs links of the harness README are published pages', async () => {
+  const text = await readFile(path.join(REPO_ROOT, 'harness/core-value/README.md'), 'utf8')
+  const links = targets(text, /\]\((https?:\/\/[^)\s]+)/g)
+  assert.ok(links.includes(`${HOST}/contributing/core-value-harness`), 'the link to the overview page')
+  assert.equal(links.filter((url) => !PUBLISHED.has(url)).join('\n'), '')
+})
 
 // A pointer with one command and one guide link, to show what the checks refuse.
 const SAMPLE = {

@@ -154,7 +154,7 @@ The versions in the repository stay as they are. Do not edit them for a release.
 
 ## After the release
 
-- Move the client versions that the examples and pages use. A commit cannot name its own Go version, so this is a second change: follow "Moving a published pin after a release" in [`apps/docs/README.md`](https://github.com/stain-win/gaia/blob/main/apps/docs/README.md).
+- Move the client versions that the examples and pages use. A commit cannot name its own Go version, so this is a second change: follow [Moving a published pin after a release](/contributing/docs-site#moving-a-published-pin-after-a-release).
 - Build and deploy the docs site again.
 
 ## When a job fails
