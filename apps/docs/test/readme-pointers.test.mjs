@@ -19,6 +19,16 @@ const PUBLISHED = new Set(
     .map((line) => HOST + line)
 )
 
+/** A pointer that holds the title and one sentence naming the page it moved to. */
+const moved = (file, title, page, route) => ({
+  file,
+  headings: [title],
+  codeBlocks: 0,
+  images: [],
+  paragraph: `This documentation moved to [${page}](${HOST}${route}).`,
+  links: [[page, route]]
+})
+
 // `headings` are all the headings the file may hold, in order. `images` are all
 // its images, in order, so a badge is one too many. `links` are the text and the
 // published path of each docs link. `command`, on a row that has one, is all that
@@ -75,7 +85,9 @@ const REDUCED = [
     images: [],
     paragraph: `This documentation moved to [Gaia documentation](${HOST}/).`,
     links: [['Gaia documentation', '/']]
-  }
+  },
+  moved('deploy/docker/README.md', '# Gaia Docker Environment Setup', 'Deploy with Docker Compose', '/deployment/docker-compose'),
+  moved('deploy/ansible/README.md', '# Gaia Ansible Deployment', 'Deploy with Ansible', '/deployment/ansible')
 ]
 
 /** The headings and code blocks of a Markdown file, the text of its fenced blocks and its lines outside code. */
