@@ -219,7 +219,7 @@ Server is a temporary Gaia daemon started for testing.
 
 > [!WARNING]
 >
-> In version 0.0.2 a client cannot connect to this server: `CertDir` stays empty, and `WithSecrets` and `ClientConfig` do not exist. Each run leaves a folder `gaia-ephemeral-*` with private keys in the system's temporary folder. Use a later version.
+> In version 0.0.2 a client cannot connect to this server: `CertDir` stays empty, and `WithSecrets` and `ClientConfig` do not exist. Each run leaves a folder `gaia-ephemeral-*` with private keys in the system's temporary folder. While 0.0.2 is the newest version, start a daemon with [`gaia dev`](/reference/cli/dev) and register a client for your tests yourself.
 
 The certificate in `CertDir` belongs to a registered client named `gaiatest` with the default policy, so a test reads secrets as your service does.
 

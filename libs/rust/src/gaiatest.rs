@@ -189,7 +189,7 @@ fn start(opts: GaiaTestServerOptions) -> Result<GaiaTestServer, GaiaTestServerEr
         .spawn()
         .map_err(|err| match err.kind() {
             io::ErrorKind::NotFound => GaiaTestServerError(
-                "gaiatest: gaia binary not found: put gaia in PATH or set GAIA_BIN to its path"
+                "gaiatest: cannot find the Gaia binary: put it in PATH or set GAIA_BIN to its path"
                     .to_string(),
             ),
             _ => failed(format!("start {bin}"))(err),
@@ -262,7 +262,7 @@ fn run(cmd: &mut Command) -> Result<(), GaiaTestServerError> {
         return Ok(());
     }
     Err(GaiaTestServerError(format!(
-        "gaiatest: a gaia command failed: {cmd:?}: {}\n{}{}",
+        "gaiatest: a command of Gaia failed: {cmd:?}: {}\n{}{}",
         out.status,
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)

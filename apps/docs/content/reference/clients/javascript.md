@@ -287,7 +287,7 @@ A temporary Gaia daemon process for use in tests.
 
 > [!WARNING]
 >
-> In version 0.0.2 it is a placeholder: `start` rejects with an error that says so, and the import path `@stain-win/gaia-client/gaiatest` does not resolve. Use a later version.
+> In version 0.0.2 it is a placeholder: `start` rejects with an error that says so, and the import path `@stain-win/gaia-client/gaiatest` does not resolve. While 0.0.2 is the newest version, start a daemon with [`gaia dev`](/reference/cli/dev) and register a client for your tests yourself.
 
 It runs a real daemon in unsafe mode, which is for tests only, on a loopback port:
 

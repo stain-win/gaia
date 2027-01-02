@@ -222,7 +222,7 @@ function startGuard(daemonPid: number, dir: string): ChildProcess {
 
 function startError(bin: string, err: NodeJS.ErrnoException): Error {
   return err.code === 'ENOENT'
-    ? new Error('gaiatest: gaia binary not found: put gaia in PATH or set GAIA_BIN to its path')
+    ? new Error('gaiatest: cannot find the Gaia binary: put it in PATH or set GAIA_BIN to its path')
     : new Error(`gaiatest: start ${bin}: ${err.message}`);
 }
 
@@ -243,7 +243,7 @@ async function runGaia(bin: string, args: string[]): Promise<void> {
     const { message, stdout = '' } = err as Error & { stdout?: string };
     // The message has the command and its stderr.
     const detail = `${message}\n${stdout}`;
-    throw new Error(`gaiatest: a gaia command failed: ${detail}`);
+    throw new Error(`gaiatest: a command of Gaia failed: ${detail}`);
   }
 }
 

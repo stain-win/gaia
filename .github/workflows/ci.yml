@@ -131,9 +131,11 @@ jobs:
 
       - name: Test the Rust client
         working-directory: libs/rust
-        run: |
-          cargo check --locked
-          cargo test --locked --features gaiatest
+        run: cargo test --locked
+
+      - name: Test the Rust client's test server
+        working-directory: libs/rust
+        run: cargo test --locked --features gaiatest
 
       - name: Install the JavaScript client's dependencies
         working-directory: libs/js

@@ -263,7 +263,7 @@ func runGaia(bin string, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = cleanEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("gaiatest: a gaia command failed: %s", fmt.Sprintf("%s: %v\n%s", strings.Join(args, " "), err, out))
+		return fmt.Errorf("gaiatest: a command of Gaia failed: %s", fmt.Sprintf("%s: %v\n%s", strings.Join(args, " "), err, out))
 	}
 	return nil
 }
@@ -302,7 +302,7 @@ func resolveBin(explicit string) (string, error) {
 	}
 	path, err := exec.LookPath(bin)
 	if err != nil {
-		return "", errors.New("gaiatest: gaia binary not found: put gaia in PATH or set GAIA_BIN to its path")
+		return "", errors.New("gaiatest: cannot find the Gaia binary: put it in PATH or set GAIA_BIN to its path")
 	}
 	// The daemon runs in another directory.
 	return filepath.Abs(path)

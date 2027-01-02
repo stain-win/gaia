@@ -1034,7 +1034,7 @@
     - "Remove the character that the text after the colon refuses from the secret, then import it again."
 - id: test-server-no-binary
   surfaces: [go, rust, js]
-  message: "gaiatest: gaia binary not found: put gaia in PATH or set GAIA_BIN to its path"
+  message: "gaiatest: cannot find the Gaia binary: put it in PATH or set GAIA_BIN to its path"
   cause: "The test server starts the gaia program, and there is none where it looks."
   fix:
     - "Install Gaia, or set `GAIA_BIN` to the path of the `gaia` binary when you run the tests."
@@ -1060,7 +1060,7 @@
     - "Check that the file is the `gaia` binary for this computer, and that you may run it."
 - id: test-server-command
   surfaces: [go, js]
-  message: "gaiatest: a gaia command failed: <error>"
+  message: "gaiatest: a command of Gaia failed: <error>"
   cause: "The test server could not register its client or store a secret. The rest of the message is the output of gaia."
   fix:
     - "Fix what the output names. Often a namespace or a secret name has a character that Gaia does not allow."

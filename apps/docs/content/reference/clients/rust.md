@@ -112,7 +112,7 @@ pub struct GaiaTestServer { pub addr: String, pub cert_dir: PathBuf, .. }
 
 A temporary Gaia daemon process for use in tests.
 
-It starts a throwaway daemon in a test. It is in the module `gaia_client::gaiatest`, which needs the feature `gaiatest`. Version 0.0.2 does not have it. Turn the feature on for tests only:
+It starts a throwaway daemon in a test. It is in the module `gaia_client::gaiatest`, which needs the feature `gaiatest`. Version 0.0.2 does not have it. While 0.0.2 is the newest version, start a daemon with [`gaia dev`](/reference/cli/dev) and register a client for your tests yourself. With a later version, turn the feature on for tests only:
 
 ```sh
 cargo add gaia-client --dev --features gaiatest
