@@ -229,7 +229,7 @@ page. A run also needs:
   starts, and refuse with status 2 and the exact `docker pull <reference>` command when it
   is absent. Without it `daemon-runtime` and `app-identity` fail on a correct stack.
 - The release the docs pages point at. The pages and the agent's Compose stack
-  download tag `v0.0.1-rc.17` from GitHub. Until that tag exists with its
+  download the tag in `apps/docs/data/release.yaml` from GitHub. Until that tag exists with its
   archives and `checksums.txt`, an agent following the docs cannot get Gaia and
   the run fails for that reason, not because of the docs' wording.
 - A `gaia` binary for the sandbox's PATH: `--binary bin/gaia` (after `make

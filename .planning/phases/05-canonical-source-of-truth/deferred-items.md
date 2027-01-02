@@ -247,3 +247,7 @@
 - From 05-24: what the published client packages lack
   status: open
   **What:** `libs/js` has no LICENSE file, so the npm package ships no license text, and its `package.json` has no `engines` field. The `include` list of `libs/rust/Cargo.toml` leaves out `examples/`, while two `[[example]]` entries name files there.
+
+- From 05-25: the dev image has no page
+  status: open
+  **What:** `make docker-dev` is still there, but 05-15 dropped the dev image section of the Docker README because the image did not start, and no page names it.
