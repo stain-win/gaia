@@ -55,3 +55,8 @@ dist/
 
 # Binaries built by `make guide-binary` for the docs guide runner
 /bin/guide/
+
+# Local daemon data: holds private keys and a database
+gaia-dev/
+gaia_audit.log
+/apps/gaia/gaia
