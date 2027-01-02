@@ -78,7 +78,9 @@ test('the Security rules section keeps the sentences that go with the tables', (
       'The unsafe flag must **never** disable mTLS, skip certificate generation, or remove memory wiping. Those features must remain fully active.',
       '**There is no migration path from unsafe to safe.** If a developer needs a production database they must run `gaia init` fresh (without `--unsafe`).',
       'No config file or environment variable may enable unsafe mode',
-      'Do not invent new crypto parameters'
+      'Do not invent new crypto parameters',
+      'are created with mode 0700',
+      'It never tries both.'
     ]),
     ''
   )

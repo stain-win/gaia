@@ -89,6 +89,8 @@ production database they must run `gaia init` fresh (without `--unsafe`).
 - The daemon starts locked, keeps the master key only in memory, and serves only mTLS connections. The admin service needs an admin certificate.
 - Unsafe mode is entered only from the command line (`--unsafe`, or `gaia dev`). No config file or environment variable may enable unsafe mode, and it must not change any code path that did not opt in.
 - Every unsafe start prints the warning banner to stderr.
+- The unsafe directory and its `certs/` are created with mode 0700.
+- Unlock picks the key derivation from the version stored in the database. It never tries both.
 - The cryptography stays AES-256-GCM and scrypt. Unsafe mode reuses the existing `encrypt.DeriveKeyLegacy`. Do not invent new crypto parameters.
 
 ---
