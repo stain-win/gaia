@@ -354,7 +354,7 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 - **Threading:** Single gRPC server goroutine per daemon (no worker pools). Concurrent requests handled by gRPC's built-in goroutine-per-request model.
 - **Global state:** `Daemon` struct holds mutable state: `key` (master key in memory), `isLocked`, `db` connection, `server`. All guarded by `dbLock` (RWMutex) for DB access.
 - **Circular imports:** None detected. Clear dependency hierarchy: CLI → gRPC → Daemon → Crypto/Storage.
-- **Memory of secrets:** Master key wiped after stop; individual secret operations use `secutil.Wipe()` to zero sensitive buffers immediately after use.
+- **Memory of secrets:** Master key wiped after stop; individual secret operations use `secutil.WipeBytes()` to zero sensitive buffers immediately after use.
 - **Database locks:** `dbLock` is held during DB operations; generally brief. No deadlock patterns observed due to single-threaded daemon model.
 - **Timeout enforcement:** gRPC keepalive policy at server layer; individual operation timeouts configurable via `config.Daemon.Timeout`.
 

@@ -15,6 +15,8 @@ npm install @stain-win/gaia-client
 
 This installs 0.0.2, the version that npm tags as latest. This page is generated from `libs/js` in the Gaia repository, which differs from 0.0.2 in one export: its entry point also exports the type `LoadEnvOptions`. With 0.0.2, pass the options of `loadEnv` as an object literal.
 
+It needs Node.js 16 or later.
+
 The package is built as CommonJS, so `require('@stain-win/gaia-client')` works as well as `import`.
 
 npm also lists a version 0.1.0. It is older than 0.0.2 and has no `listSecrets`, so do not ask for it.
@@ -22,6 +24,53 @@ npm also lists a version 0.1.0. It is older than 0.0.2 and has no `listSecrets`,
 ## Connect
 
 The [Next.js integration guide](/integrations/nextjs) registers a client, mounts its certificates and runs an app that reads one secret. `createClient` makes a `GaiaClient` and connects it. Give it the daemon's address as `host:port` and three files of a registered client: the CA certificate, the client certificate and the client key. The client reads no environment variable for its configuration.
+
+### Read a secret in an Express app
+
+Read the secret once, before the app listens, and keep it in memory. The paths and the address come from the environment variables that the [Next.js integration guide](/integrations/nextjs) sets. Change `production` and `database_url` to your namespace and secret.
+
+```ts
+import { createClient } from '@stain-win/gaia-client'
+import express from 'express'
+
+function variable(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set`)
+  return value
+}
+
+async function readSecret(): Promise<string> {
+  const client = await createClient({
+    address: variable('GAIA_ADDRESS'),
+    caCertFile: variable('GAIA_CA_CERT'),
+    clientCertFile: variable('GAIA_CLIENT_CERT'),
+    clientKeyFile: variable('GAIA_CLIENT_KEY'),
+  })
+  try {
+    return await client.getSecret('production', 'database_url')
+  } finally {
+    await client.close()
+  }
+}
+
+async function main(): Promise<void> {
+  const databaseUrl = await readSecret()
+  const app = express()
+
+  app.get('/health', (_request, response) => {
+    // Use databaseUrl here, for example to open a connection. Never send it in a response or log it.
+    response.json({ ready: databaseUrl !== '' })
+  })
+  app.listen(3000)
+}
+
+main().catch((error: unknown) => {
+  console.error('the server did not start:', error)
+  process.exit(1)
+})
+```
+
+Install `express` and, for TypeScript, `@types/express` and `@types/node` beside the client. When a variable is missing, the daemon cannot be reached or the daemon is locked, the app prints the error and exits with status 1, so a container with a restart policy tries again.
 
 ## Types and methods
 

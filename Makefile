@@ -1,7 +1,6 @@
 # Set the current directory for the application
 APP_DIR := apps/gaia
 LIBS_DIR := libs
-BUILD_DIR := build
 
 # Protobuf directories and files
 PROTO_DIR := proto
@@ -107,7 +106,7 @@ help:
 	@echo "  make release-pins VERSION=x.y.z - Before tagging a release, point the guides, example downloads, skills and Ansible inventories at it"
 	@echo ""
 	@echo "Other:"
-	@echo "  make debug_build      - Build with debug flags"
+	@echo "  make debug_build      - Build bin/gaia-debug for a debugger, without optimizations"
 	@echo ""
 
 # Point the guides, the example downloads, the Ansible inventories and
@@ -283,7 +282,7 @@ clean:
 
 debug_build:
 	@echo "Building Gaia with debug flags..."
-	cd $(BUILD_DIR) && ./build_gaia
+	cd $(APP_DIR) && go build -gcflags="all=-N -l" -o ../../$(GO_BIN_DIR)/$(GAIA_BIN_NAME)-debug ./main.go
 
 # Build and run the dev Docker image (unsafe mode, not for production)
 docker-dev:

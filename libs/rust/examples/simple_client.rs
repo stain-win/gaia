@@ -2,12 +2,12 @@ use gaia_client::{GaiaClient, GaiaClientConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Create configuration from environment variables or use defaults
+    // The daemon's address and the three files of a registered client
     let config = GaiaClientConfig::new(
-        "localhost:50051",
-        "/etc/gaia/certs/ca.crt",
-        "/etc/gaia/certs/client.crt",
-        "/etc/gaia/certs/client.key",
+        std::env::var("GAIA_ADDRESS")?,
+        std::env::var("GAIA_CA_CERT")?,
+        std::env::var("GAIA_CLIENT_CERT")?,
+        std::env::var("GAIA_CLIENT_KEY")?,
     );
 
     // Connect to the Gaia daemon

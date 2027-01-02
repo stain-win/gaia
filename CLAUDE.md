@@ -60,7 +60,7 @@ gaia/
 |---------|-----------|-------------|
 | AES-256-GCM encryption at rest | Yes | Yes (unchanged) |
 | mTLS transport | Yes | Yes (unchanged) |
-| Memory wiping (`secutil.Wipe`) | Yes | Yes (unchanged) |
+| Memory wiping (`secutil.WipeBytes`) | Yes | Yes (unchanged) |
 | Audit logging | Yes | Yes (unchanged) |
 | scrypt (key derivation) | `N=2^17` (strong) | `N=2^15` (faster, via `DeriveKeyLegacy`) |
 | Passphrase entropy check | Enforced | Bypassed |
@@ -298,6 +298,8 @@ Private utilities that must not be imported outside this module:
 
 ---
 
+
+A fresh checkout has no root `package.json`, so `nx` is not installed in it. There, use the Make targets above instead.
 
 <!-- nx configuration start-->
 <!-- Leave the start & end comments to automatically receive updates. -->
