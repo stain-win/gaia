@@ -33,6 +33,8 @@ make docs-down
 
 The container listens on `http://127.0.0.1:8080`, or on the port in `DOCS_PORT`, and on your own machine only. It runs as a user without rights, on a read-only file system, with no Linux capabilities and with the Caddy admin API off. It serves each page as HTML, as markdown at the page's URL with `.md` added, and as markdown when the request's `Accept` header asks for markdown. `make docs-verify-search` needs Chrome; `CHROME_PATH` names one outside the usual place.
 
+`make docs-image` builds the image alone, tagged `gaia-docs:local`, from `deploy/docker/Dockerfile.docs`, and `deploy/docker/docker-compose.docs.yml` runs it. The image is no part of a Gaia deployment and holds no secrets.
+
 Every response carries a `Content-Security-Policy` that keeps scripts, styles, images, fonts and requests on the site and forbids framing. If you serve the export with another web server, copy the policy from [`Caddyfile.tmpl`](https://github.com/stain-win/gaia/blob/main/apps/docs/Caddyfile.tmpl). The pages repeat the policy in a meta tag, without the framing rule, for a host that sends no such header.
 
 ### Where the site is published
@@ -156,7 +158,7 @@ A guide page is its own test. The runner executes the page's commands in an empt
 
 **What runs.** Every fenced `sh` block of the page, in order, each in a new `bash -euo pipefail` with `HOME` set to the sandbox. Nothing carries from one block to the next: an exported variable is gone in the next block.
 
-**Block rules.** Line 1 of every block is its `cd` command and line 2 is `# Requires:` with comma-separated paths and commands, or `none`; the runner fails a block when one of them is missing. In the integration guides and the skills, a block of several commands also wraps them in a subshell that starts with `set -eu` and the same `cd`, so that a pasted block stops at the first failure.
+**Block rules.** Line 1 of every block is its `cd` command and line 2 is `# Requires:` with comma-separated paths and commands, or `none`; the runner fails a block when one of them is missing. In the integration guides and the skills, a block of several commands also wraps them in a subshell that starts with `set -eu` and the same `cd`, so that a pasted block stops at the first failure. An `export` stays above the subshell, so that it stays set in the reader's shell.
 
 **Expected output.** A `text` block directly after an `sh` block is its expected output: every non-blank line must appear. The last `sh` block of a page needs one. Runnable pages are `.md`, not `.mdx`.
 
@@ -200,7 +202,7 @@ node apps/docs/scripts/run-guide.mjs --matrix --json
 
 ### Release pins
 
-`apps/docs/data/release.yaml` holds the release tag that the guides are written for, and a test fails when a page states another version. `make release-pins` moves the tag, the guides, the Ansible inventories and the `REF=` line of each example download; see [Releasing and publishing](/contributing/releasing). All example downloads say `REF=main`, or all say the release tag. It does not move client versions.
+`apps/docs/data/release.yaml` holds the release tag that the guides are written for, and a test fails when a page states another version. `make guide-binary` stamps the binary with that tag. `make release-pins VERSION=x.y.z` moves the tag, the guides, the Ansible inventories and the `REF=` line of each example download; see [Releasing and publishing](/contributing/releasing). All example downloads say `REF=main`, or all say the release tag; when they disagree, nothing is changed. It does not move client versions.
 
 ## Published client and `libs/`
 
@@ -213,7 +215,7 @@ So a daemon or `.proto` change that breaks either client fails the build.
 
 The swap happens as soon as the project named by `client.dir` is complete. Go gets a copy of `libs/go` as a module replacement, Rust a copy of `libs/rust` that patches the crate (the host needs `cargo`), JavaScript a packed copy of `libs/js`. The repository is not changed.
 
-After the last block, the runner builds the `build` stage of the project's Dockerfile and asks which client it holds. A local run also checks the image that ran. **Name the Compose service after the client folder**, so that `go-service` runs as the service `go-service`: the runner looks the image up by that name, and refuses one that was not built after the swap.
+After the last block, the runner builds the `build` stage of the project's Dockerfile and asks which client it holds. A published run must show the pinned version and a local run the copy from `libs/`; anything else fails. A local run also checks the image that ran. **Name the Compose service after the client folder**, so that `go-service` runs as the service `go-service`: the runner looks the image up by that name, and refuses one that was not built after the swap.
 
 ### Add a reference integration
 
@@ -292,6 +294,6 @@ A new spec enters CI without a change to the workflow, and a test fails if a con
 
 Dependencies are pinned to exact versions and `package-lock.json` is committed. No script gates on `npm audit`, because these advisories are accepted on purpose. Checked with `npm audit` on 2027-01-01.
 
-- **next@16.5.3** has no open advisory. Nextra 4.6.1 accepts every Next.js from 14 on but has had no release since this one, so the pair was tested here: the build, the docs tests and the browser checks. Most Next.js advisories concern a running server. The site is built with `output: 'export'` and `images.unoptimized` and served as static files, so no Next.js server runs in production. `npm run dev` does start one: use it only on a network you trust. Run the same checks at every Next.js upgrade.
-- **zod@4.1.13**, forced through `overrides`. `nextra` and `nextra-theme-docs` 4.6.1 declare `zod ^4.1.12`, but with zod 4.4 and later every page failed to prerender, so the build works on 4.1.13 to 4.3.6. That range has a published advisory: memory exhaustion when validating oversized collections. Here zod reads only this repository's own content and settings, at build time, never data from a visitor. Look again when Nextra has a release after 4.6.1.
+- **next@16.5.3** has no open advisory. Nextra 4.6.1 accepts every Next.js from 14 on but has had no release since this one, so the pair was tested here: the build, the docs tests and the browser checks. Most Next.js advisories concern a running server. The site is built with `output: 'export'` and `images.unoptimized` and served as static files, so no Next.js server runs in production. With unoptimized images the site does not need `sharp`, an optional dependency of Next.js. `npm run dev` does start one: use it only on a network you trust. Run the same checks at every Next.js upgrade.
+- **zod@4.1.13**, forced through `overrides`. `nextra` and `nextra-theme-docs` 4.6.1 declare `zod ^4.1.12`, but with zod 4.4 and later every page failed to prerender, because Nextra's `Layout` validation rejects the props, so the build works on 4.1.13 to 4.3.6. That range has a published advisory: memory exhaustion when validating oversized collections. Here zod reads only this repository's own content and settings, at build time, never data from a visitor. Look again when Nextra has a release after 4.6.1.
 - **Build tools** under Nextra: `katex@0.16.47`, `mermaid@11.17.2`, `minimatch@10.2.6`, `ts-morph@27.0.2` and the packages that depend on them. They process trusted repository content at build time only. The site has no formulas and no diagrams. Look again before the first one, and at every Nextra upgrade.
