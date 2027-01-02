@@ -74,10 +74,12 @@
 
 - From 05-14: HIGH: Go `gaiatest.NewServer` cannot be used
   status: open
+  **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** `Server.CertDir` in `libs/go/gaiatest/server.go` points at `gaia-dev/certs`, but `gaia start --ephemeral` writes the certificates to its own temporary folder (`configureEphemeralMode` in `apps/gaia/cmd/daemon.go`). The Go page warns about it.
 
 - From 05-14: each `gaiatest.NewServer` run leaves private keys behind
   status: open
+  **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** `Cleanup` kills the daemon, so its `gaia-ephemeral-*` folder with `ca.key` and `gaia_client.key` stays in the system temp folder.
 
 - From 05-14: the tests of `libs/go` fail outside this repository
@@ -134,6 +136,7 @@
 
 - From 05-16: the Rust `gaiatest` is not on the Rust page
   status: open
+  **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default; the user has not decided.
 
 - From 05-18: HIGH: `make clean` deletes hand-written source

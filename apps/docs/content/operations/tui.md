@@ -43,7 +43,7 @@ The TUI needs a real terminal of at least 30 by 8 characters. Set `NO_MOTION=1` 
 
 ## Messages
 
-A colored bar above the key help at the bottom shows the result of what you did. The message stays until another one replaces it or you go back.
+A colored bar above the key help at the bottom shows the result of what you did. The message goes away when another one replaces it, when you go back and when you open some of the screens.
 
 | Sign | Meaning |
 |------|---------|
