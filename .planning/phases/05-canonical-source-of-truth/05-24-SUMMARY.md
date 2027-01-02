@@ -96,7 +96,7 @@ coverage:
     human_judgment: true
     rationale: "npm and crates.io take a new README only with the next release, and nothing was pushed or published"
 
-duration: 5 min
+duration: 4 min
 completed: 2027-01-02
 status: complete
 ---
@@ -107,7 +107,7 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 5 min from the recorded start, which was taken after most of the required reading
+- **Duration:** about 4 min from the recorded start, which was taken after most of the required reading
 - **Started:** 2027-01-02T11:37:21Z
 - **Completed:** 2027-01-02T11:41:27Z (measured before this summary)
 - **Tasks:** 2
@@ -130,7 +130,7 @@ Each ran on 2027-01-02 in a new, empty project in a temporary directory, which w
 | `cargo add gaia-client` (after `cargo init`) | 0 | `gaia-client = "0.0.2"` |
 | `npm install @stain-win/gaia-client` (after `npm init -y`) | 0 | `^0.0.2`, installed 0.0.2, not the older 0.1.0 |
 
-`go get` of the module adds only the `require` line. A program that imports `client` then fails to build with `missing go.sum entry` until `go mod tidy`; after `go mod tidy` it built. npm warned that the `postinstall` script of `protobufjs` is not yet in `allowScripts`.
+`go get` of the module adds only the `require` line. A program that imports `client` then fails to build with `missing go.sum entry` until `go mod tidy`; after `go mod tidy` it built. So "the command works as written" (D2) is met by the command itself, not by a build that follows it; `/reference/clients/go` shows the same command with no further step. npm warned that the `postinstall` script of `protobufjs` is not yet in `allowScripts`.
 
 ## TDD Gate Compliance
 
@@ -168,7 +168,7 @@ Not carried:
 - The sample programs (`libs/rust/examples`, `libs/js/examples/basic-usage.ts`): repository samples; the integration guides carry runnable examples.
 - From the quick start, "Certificate validation failed" is a message `libs/js/src` does not contain; the error table has the certificate rows.
 
-The Go README held nothing that was missing from the site. `apps/gaia/README.md` rests on the section table of 05-15; its ephemeral mode and dev image rows were already recorded there as not carried.
+The Go README held nothing that was missing from the site. `apps/gaia/README.md` rests on the section table of 05-15; its ephemeral mode and dev image rows were already recorded there as not carried. Of its Make targets, the site does not name `make build-js-client` (the contributing page builds that library with `npm run build`) or `make docker-dev` (the dev image 05-15 dropped).
 
 ## Command floor
 
