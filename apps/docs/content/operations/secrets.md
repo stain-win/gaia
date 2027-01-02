@@ -195,6 +195,8 @@ rm secrets.json
 
 The result has the same shape as the file above. It holds secrets only: no clients, certificates or policies.
 
+`gaia secrets export` drops every null character (U+0000) from a value and does not say so. A client that reads the value gets it as stored. Do not move such a value through an export and an import, because the import stores it without the character.
+
 > [!WARNING]
 >
 > An export is every selected secret in the clear. Write it to a new file that only you can read, and delete it as soon as you have used it.

@@ -2,9 +2,12 @@
 // file is copied into release archives and package pages, where it cannot be
 // edited later, so each link has to be the default docs host followed by a path
 // the site has published. A plan that reduces a README adds a row to REDUCED.
+// The last tests look at every tracked file for a link to a heading such a
+// README no longer has, or to a documentation file that was removed.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -261,4 +264,83 @@ test('a badge, a second code block and an API heading are refused', () => {
   for (const added of ['```go\nclient.New()\n```', '~~~\nx\n~~~', '<pre>x</pre>', '\n    indented code'])
     refused(added, /2 code blocks, not 1/)
   for (const added of ['## API', '#### API Reference', 'API\n---', '<h2>API</h2>']) refused(added, /headings are/)
+})
+
+// The repository's address, and the name of a README, are put together here so
+// that the cases below are not found by the scan of this file.
+const REPOSITORY = ['https://github.com', 'stain-win', 'gaia'].join('/')
+const NAME = 'README.md'
+
+// Documentation files that no longer exist.
+const REMOVED = new RegExp([['QUICK', 'START\\.md'], ['technical_', 'documentation'], ['security-and-deploy-', 'review']].map((parts) => parts.join('')).join('|'))
+
+// The anchor GitHub gives a heading.
+const anchorOf = (heading) =>
+  heading.replace(/^#+ /, '').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-')
+
+/** Whether `target`, written in the file `from`, names a heading a reduced README does not have. */
+function goneHeading(from, target) {
+  const [address, anchor] = target.split('#')
+  if (!anchor || !address) return false
+  const inRepository = address.startsWith(REPOSITORY)
+    ? address.slice(REPOSITORY.length).match(/^(?:\/(?:blob|tree)\/[^/]+)?(?:\/(.*?))?\/?$/)
+    : null
+  if (!inRepository && /^[a-z][a-z0-9+.-]*:/i.test(address)) return false
+
+  // A relative target is read from the file's folder, and from the root when
+  // there is nothing there.
+  const paths = inRepository
+    ? [inRepository[1] ?? '']
+    : [path.posix.join(path.posix.dirname(from), address), path.posix.normalize(address)]
+  const named = paths.find((p) => existsSync(path.join(REPO_ROOT, p)))
+  if (named === undefined) return false
+  const folder = !named.endsWith('.md')
+  const file = folder ? path.posix.join(named, NAME) : named
+  const row = REDUCED.find((spec) => spec.file === file)
+  if (!row) return false
+  // `#readme` on a folder or repository page is the README as a whole.
+  if (folder && anchor === 'readme') return false
+  return !row.headings.map(anchorOf).includes(anchor)
+}
+
+/** The numbers of the lines of `text`, a file at `from`, that send a reader to a heading or file that is gone. */
+function staleLines(from, text) {
+  return text.split('\n').flatMap((line, i) => {
+    const links = /\.mdx?$/.test(from)
+      ? targets(line, /\]\(\s*<?([^)\s>]+)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)|\bhref\s*=\s*["']([^"']*)["']/gi)
+      : []
+    const written = line.match(/(?:https:\/\/github\.com\/stain-win\/gaia[\w./-]*|[\w./-]*README\.md)#[\w-]+/g) ?? []
+    return REMOVED.test(line) || [...links, ...written].some((target) => goneHeading(from, target)) ? [i + 1] : []
+  })
+}
+
+test('a link to a heading that a reduced README no longer has is found', () => {
+  const stale = (from, text) => staleLines(from, text).length === 1
+  assert.ok(stale('CLAUDE.md', `See deploy/docker/${NAME}#certificates.`))
+  assert.ok(stale('deploy/systemd/notes.md', `[x](../docker/${NAME}#certificates)`))
+  assert.ok(stale('Makefile', `# ${REPOSITORY}#features`))
+  assert.ok(stale('package.json', `"${REPOSITORY}/blob/main/libs/js/${NAME}#api"`))
+  assert.ok(stale('docs.md', `[x](libs/rust#installation)`))
+  assert.ok(stale('docs.md', `[x](libs/js/${['QUICK', 'START.md'].join('')})`))
+
+  assert.ok(!stale('CLAUDE.md', `[x](${NAME}#license)`), 'a heading that is still there')
+  assert.ok(!stale('package.json', `"${REPOSITORY}#readme"`), 'the README as a whole')
+  assert.ok(!stale('harness/core-value/run.sh', `${NAME}#known-limits`), 'a README that was not reduced')
+  assert.ok(!stale('CLAUDE.md', `[x](https://example.com/${NAME}#api)`), 'another site')
+})
+
+test('no tracked file outside .planning/ sends a reader to a heading or a documentation file that is gone', async () => {
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    .split('\0')
+    .filter((file) => file && !file.startsWith('.planning/'))
+  assert.ok(tracked.includes(NAME), 'git listed no repository files')
+
+  const found = []
+  for (const file of tracked) {
+    const full = path.join(REPO_ROOT, file)
+    const stat = await lstat(full).catch(() => null)
+    if (!stat?.isFile()) continue
+    for (const line of staleLines(file, await readFile(full, 'utf8'))) found.push(`${file}:${line}`)
+  }
+  assert.equal(found.join('\n'), '')
 })

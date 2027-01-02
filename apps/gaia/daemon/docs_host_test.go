@@ -92,3 +92,22 @@ func TestDocsHostPatternMatchesBuildScripts(t *testing.T) {
 		t.Errorf("release.yml does not carry the docs host pattern %s", docsHostPattern)
 	}
 }
+
+// TestDocsHost covers the host that text outside docs_url names: the built-in
+// one, an injected valid one, and the default for one that is not a bare origin.
+func TestDocsHost(t *testing.T) {
+	saved := docsURLHost
+	t.Cleanup(func() { docsURLHost = saved })
+
+	for host, want := range map[string]string{
+		DefaultDocsHost:               DefaultDocsHost,
+		"https://docs.example.test":   "https://docs.example.test",
+		"https://docs.example.test/x": DefaultDocsHost,
+		"http://docs.example.test":    DefaultDocsHost,
+	} {
+		docsURLHost = host
+		if got := DocsHost(); got != want {
+			t.Errorf("DocsHost() with %q = %q, want %q", host, got, want)
+		}
+	}
+}

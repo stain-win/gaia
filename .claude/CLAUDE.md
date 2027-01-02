@@ -74,8 +74,8 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 - @grpc/grpc-js 1.9.0 — gRPC client for Node.js/browser
 - @grpc/proto-loader 0.7.10 — Dynamic proto loading (no code generation at runtime)
 - google-protobuf 3.21.0 — Protocol Buffers runtime
-- tonic 0.11 — gRPC client with TLS support
-- prost 0.12 — Protocol Buffers serialization
+- tonic 0.14 — gRPC client with TLS support
+- prost 0.14 — Protocol Buffers serialization
 - tokio 1.0 — Async runtime (multi-threaded)
 - thiserror 1.0 — Error type definitions
 - serde 1.0 + serde_json 1.0 — JSON serialization
