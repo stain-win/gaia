@@ -243,3 +243,7 @@
 - From 05-23: the README inside a release archive has broken images
   status: open
   **What:** `.goreleaser.yaml` packs `README.md` without the logo and `demo/`. It was so before the README was cut.
+
+- From 05-24: what the published client packages lack
+  status: open
+  **What:** `libs/js` has no LICENSE file, so the npm package ships no license text, and its `package.json` has no `engines` field. The `include` list of `libs/rust/Cargo.toml` leaves out `examples/`, while two `[[example]]` entries name files there.
