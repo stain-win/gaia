@@ -137,7 +137,7 @@
 - From 05-16: the Rust `gaiatest` is not on the Rust page
   status: open
   **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
-  **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default; the user has not decided.
+  **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default. See the decision above.
 
 - From 05-18: HIGH: `make clean` deletes hand-written source
   status: resolved by 83ca8a6
