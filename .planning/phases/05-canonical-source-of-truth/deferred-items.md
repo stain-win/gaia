@@ -41,11 +41,11 @@
   **What:** `UnlockDB` in `apps/gaia/daemon/daemon_crypto.go` closes the open database first and returns on a mismatch without reopening it or marking the daemon locked. Status stays `unlocked` and `gaia secrets export` fails with an internal error. Only an admin certificate can call it. Recovery by a correct unlock is not tested.
 
 - From 05-12: HIGH: the TUI record editor changes multi-line values
-  status: open
+  status: resolved by 168d6e7 (2027-01-02)
   **What:** Saving an unchanged multi-line value turns its line breaks and tabs into spaces.
 
 - From 05-12: HIGH: Create New Policy in the TUI replaces an existing policy without asking
-  status: open
+  status: resolved by 0e93d38 (2027-01-02)
   **What:** Seen on a scratch daemon.
 
 - From 05-12: smaller TUI defects
@@ -61,7 +61,7 @@
   **What:** `-n production` with the admin certificate injects nothing, although the help shows it. With a client certificate, `-n` leaves out shared secrets of that namespace. Two secrets that map to one variable name are resolved at random without `--no-namespace`.
 
 - From 05-11: `gaia secrets export` failures end up in the export
-  status: open
+  status: resolved by b6c14da and d95b6b3 (2027-01-02)
   **What:** A failed export writes a partial result and the error text to stdout (`reportError` in `apps/gaia/cmd/root.go`). The stream skips a secret it cannot decrypt and only warns in the daemon log. The help says the output works with `import`, but import reads JSON only.
 
 - From 05-13: the passphrase is held as a Go string
@@ -73,12 +73,12 @@
   **What:** It counts them (`apps/gaia/audit/logger.go`).
 
 - From 05-14: HIGH: Go `gaiatest.NewServer` cannot be used
-  status: open
+  status: resolved by 75adbea (2027-01-02)
   **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** `Server.CertDir` in `libs/go/gaiatest/server.go` points at `gaia-dev/certs`, but `gaia start --ephemeral` writes the certificates to its own temporary folder (`configureEphemeralMode` in `apps/gaia/cmd/daemon.go`). The Go page warns about it.
 
 - From 05-14: each `gaiatest.NewServer` run leaves private keys behind
-  status: open
+  status: resolved by 75adbea (2027-01-02)
   **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** `Cleanup` kills the daemon, so its `gaia-ephemeral-*` folder with `ca.key` and `gaia_client.key` stays in the system temp folder.
 
@@ -119,7 +119,7 @@
   **What:** npm already holds `0.1.0`, an older build without `listSecrets`, and `libs/js/package.json` says `0.1.0`.
 
 - From 05-16: the JavaScript test server points readers the wrong way
-  status: open
+  status: resolved by 75adbea (2027-01-02)
   **What:** The error of `GaiaTestServer.start` names the Go `gaiatest`, which cannot be used (05-14). The header of `libs/js/src/gaiatest.ts` shows an import path that does not resolve.
 
 - From 05-16: Rust `load_env` sets environment variables under a multi-threaded runtime
@@ -135,7 +135,7 @@
   **What:** `libs/rust/README.md` matches on one of them.
 
 - From 05-16: the Rust `gaiatest` is not on the Rust page
-  status: open
+  status: resolved by 75adbea (2027-01-02)
   **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default. See the decision above.
 
@@ -255,9 +255,21 @@
   **What:** `make docker-dev` is still there, but 05-15 dropped the dev image section of the Docker README because the image did not start, and no page names it.
 
 - From 05-26: `gaia secrets export` drops null characters without saying so
-  status: open
+  status: resolved by d95b6b3 (2027-01-02)
   **What:** `/operations/secrets` now says it. The command itself should warn or keep them.
 
 - From 05-26: small errors left in the repository's guides
   status: closed (2027-01-02)
   **What:** the name of the wipe function, `make debug_build`, the tonic version in STACK.md and the note on `nx` are corrected.
+
+- From the pull request after phase 05: the JavaScript client and IP addresses on Node.js 26
+  status: open
+  **What:** Node.js 26 refuses an IP address as TLS server name, which `@grpc/grpc-js` sets. `connect` then fails with "Failed to connect before the deadline". The JavaScript page tells to set `hostOverride`. The client could do it, or a newer `@grpc/grpc-js` may.
+
+- From the pull request after phase 05: only the export tells of secrets it cannot decrypt
+  status: open
+  **What:** `ListSecrets`, which the client libraries, `gaia exec` and the TUI use, still leaves such a secret out with no more than a line in the daemon's log.
+
+- From the pull request after phase 05: a killed Go or Rust test run leaves the test daemon running
+  status: open
+  **What:** The JavaScript test server has a guard process for this. The Go and Rust pages say that they have none.

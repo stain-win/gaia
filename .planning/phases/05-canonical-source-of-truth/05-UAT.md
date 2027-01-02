@@ -34,8 +34,8 @@ result: [pending]
 expected: The user's decision is recorded
 result: [pending]
 
-### 5. Truth 16.4: in the next pull request, check the implemented Rust test server, or record that it was not implemented
-expected: Each test server either works or is marked as not implemented
+### 5. Truth 16.4: the test servers of the Go, Rust and JavaScript clients work
+expected: Each starts a daemon, serves the secrets of the test and leaves nothing behind. CI runs their tests.
 result: [pending]
 
 ### 6. Review the 21 judgment-tier prohibitions
