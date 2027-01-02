@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -23,6 +24,7 @@ type fakeExportClient struct {
 	secrets map[string][]*pb.ListSecretsStreamResponse
 	// oldDaemon ignores report_unreadable, as a daemon before that field does.
 	oldDaemon bool
+	failure   error
 }
 
 func (f *fakeExportClient) ListClients(context.Context, *pb.ListClientsRequest, ...grpc.CallOption) (*pb.ListClientsResponse, error) {
@@ -34,6 +36,9 @@ func (f *fakeExportClient) ListClients(context.Context, *pb.ListClientsRequest, 
 }
 
 func (f *fakeExportClient) ListSecretsStream(_ context.Context, req *pb.ListSecretsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.ListSecretsStreamResponse], error) {
+	if f.failure != nil {
+		return nil, f.failure
+	}
 	s := &fakeExportStream{}
 	for _, r := range f.secrets[req.ClientName] {
 		if !r.Unreadable || (req.ReportUnreadable && !f.oldDaemon) {
@@ -184,4 +189,18 @@ func TestExportSecrets_TellsOfSkippedSecrets(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// What fails on the way must not end up in the exported file either.
+func TestExportSecrets_FailureStaysOutOfTheFile(t *testing.T) {
+	client := &fakeExportClient{clients: []string{"app"}, failure: errors.New("connection lost")}
+	var out, warn, stdout, stderr bytes.Buffer
+	err := exportSecrets(context.Background(), client, exportOptions{format: "json"}, &out, &warn)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	reportError(&stdout, &stderr, err)
+	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "connection lost") {
+		t.Errorf("stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
 }
