@@ -129,7 +129,7 @@ The service reads `production/database_url` once, before it listens, and keeps i
 
 If the service cannot read its secret, it prints one line that names the cause, the fix and a troubleshooting page, and exits with code 1. It does not retry. Compose restarts it up to three times, so the same line can appear up to four times in the logs.
 
-Each case below has a block that causes it on purpose and a block that fixes it, so you can see the message and check the fix on your own machine.
+Each case below has a block that causes it on purpose and a block that fixes it, so you can see the message and check the fix on your own machine. The fix stops the service first, so that no automatic restart is under way while you repair the cause.
 
 ### The daemon is locked
 
@@ -162,6 +162,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop go-service
 docker compose restart daemon
 docker compose up -d --wait go-service
 curl -fsS http://127.0.0.1:8081/
@@ -203,6 +204,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml, ./state/creds/go-service/go-service.crt.aside
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop go-service
 mv state/creds/go-service/go-service.crt.aside state/creds/go-service/go-service.crt
 docker compose up -d --wait go-service
 curl -fsS http://127.0.0.1:8081/
@@ -244,6 +246,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./go-service/compose.gaia.yaml, ./state/creds/go-service/go-service.key
 export COMPOSE_FILE=compose.yaml:go-service/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop go-service
 chmod 600 state/creds/go-service/go-service.key
 docker compose up -d --wait go-service
 curl -fsS http://127.0.0.1:8081/

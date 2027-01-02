@@ -135,7 +135,7 @@ Three things the code does itself, because the client does not:
 
 If the service cannot read its secret, it prints one line that names the cause, the fix and a troubleshooting page, and exits with code 1. It does not retry. Compose restarts it up to three times, so the same line can appear up to four times in the logs.
 
-Each case below has a block that causes it on purpose and a block that fixes it, so you can see the message and check the fix on your own machine.
+Each case below has a block that causes it on purpose and a block that fixes it, so you can see the message and check the fix on your own machine. The fix stops the service first, so that no automatic restart is under way while you repair the cause.
 
 ### The daemon is locked
 
@@ -168,6 +168,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop rust-actix
 docker compose restart daemon
 docker compose up -d --wait rust-actix
 curl -fsS http://127.0.0.1:8082/
@@ -209,6 +210,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml, ./state/creds/rust-actix/rust-actix.crt.aside
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop rust-actix
 mv state/creds/rust-actix/rust-actix.crt.aside state/creds/rust-actix/rust-actix.crt
 docker compose up -d --wait rust-actix
 curl -fsS http://127.0.0.1:8082/
@@ -250,6 +252,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./rust-actix/compose.gaia.yaml, ./state/creds/rust-actix/rust-actix.key
 export COMPOSE_FILE=compose.yaml:rust-actix/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop rust-actix
 chmod 600 state/creds/rust-actix/rust-actix.key
 docker compose up -d --wait rust-actix
 curl -fsS http://127.0.0.1:8082/
