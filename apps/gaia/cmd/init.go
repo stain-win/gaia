@@ -660,6 +660,16 @@ func initNextSteps() []string {
 	}
 }
 
+// initDocumentationLines says where the documentation is. The docs site is the
+// only place Gaia is documented.
+func initDocumentationLines() []string {
+	return []string{
+		"  Read the docs at " + daemon.DocsHost(),
+		"  Or list the commands:",
+		"     gaia --help",
+	}
+}
+
 func printSuccessSummary(cfg *config.Config, certState certsState) {
 	fmt.Println()
 	fmt.Println(titleStyle.Render("🎉 Gaia Initialization Complete!"))
@@ -712,8 +722,9 @@ func printSuccessSummary(cfg *config.Config, certState certsState) {
 
 	// Documentation
 	fmt.Println(stepStyle.Render("📚 Documentation"))
-	fmt.Println(infoStyle.Render("  For more information, see the README or run:"))
-	fmt.Println(infoStyle.Render("     gaia --help"))
+	for _, line := range initDocumentationLines() {
+		fmt.Println(infoStyle.Render(line))
+	}
 	fmt.Println()
 }
 

@@ -80,10 +80,21 @@ func docsURL(checkID string) string {
 // bare https origin is never used: the compiled default stands in, so
 // `gaia doctor` cannot print a URL whose host came from unvalidated input.
 func docsURLFor(host, checkID string) string {
+	return docsHostOrDefault(host) + "/troubleshooting/" + checkID
+}
+
+// DocsHost is the docs site this build points at: the host of
+// `remediation.docs_url`, for text that names the site itself.
+func DocsHost() string {
+	return docsHostOrDefault(docsURLHost)
+}
+
+// docsHostOrDefault keeps host when it is a bare https origin.
+func docsHostOrDefault(host string) string {
 	if !docsHostRE.MatchString(host) {
-		host = DefaultDocsHost
+		return DefaultDocsHost
 	}
-	return host + "/troubleshooting/" + checkID
+	return host
 }
 
 // Remediation is the copy-exact fix for a non-passing check: a command a
