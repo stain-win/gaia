@@ -251,3 +251,11 @@
 - From 05-25: the dev image has no page
   status: open
   **What:** `make docker-dev` is still there, but 05-15 dropped the dev image section of the Docker README because the image did not start, and no page names it.
+
+- From 05-26: `gaia secrets export` drops null characters without saying so
+  status: open
+  **What:** `/operations/secrets` now says it. The command itself should warn or keep them.
+
+- From 05-26: small errors left in the repository's guides
+  status: open
+  **What:** the Security Boundaries table in `CLAUDE.md` names `secutil.Wipe`, the functions are `WipeBytes` and `WipeString`. `make debug_build` points at an untracked `build/` folder. `.planning/codebase/STACK.md` says `tonic 0.11`, so generating `.claude/CLAUDE.md` again brings that back. The Nx section asks for `nx`, which a fresh checkout does not have.
