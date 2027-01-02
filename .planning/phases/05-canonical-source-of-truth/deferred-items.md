@@ -235,3 +235,11 @@
   **Seen:** in CI on pull request 16, and in repeat runs of that check with a slowed-down Chrome: 3 of 56 with Next.js 16.1.7, 8 of 51 with 16.5.3. Both have it; whether 16.5.3 has it more often is not settled.
   **Likely cause (not proven):** `use-transition.js` of Headless UI 2.2.10, which Nextra uses, skips its cleanup when an opening animation is interrupted by closing.
   **Fix:** the panel no longer fades. Repeat runs with a slowed-down Chrome: stuck in 17 of 41 before, 0 of 94 after. Look again at every Nextra upgrade: the build stops if the component changed.
+
+- From 05-23: parts of the old root README are not on the site
+  status: open
+  **What:** the Express.js example, the description of the TUI's status-message bar, and "Areas for Contribution". The user decides whether the site needs them; commit `2d60544` holds the old README.
+
+- From 05-23: the README inside a release archive has broken images
+  status: open
+  **What:** `.goreleaser.yaml` packs `README.md` without the logo and `demo/`. It was so before the README was cut.
