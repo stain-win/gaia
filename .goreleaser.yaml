@@ -53,7 +53,6 @@ archives:
     files:
       - LICENSE
       - README.md
-      - documentation/*
 
 checksum:
   name_template: 'checksums.txt'
