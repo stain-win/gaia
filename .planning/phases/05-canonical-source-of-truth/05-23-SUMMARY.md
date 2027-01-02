@@ -14,7 +14,7 @@ provides:
 affects: [05-24, 05-25]
 
 actuals:
-  tokens: 29000
+  tokens: 69000
   basis: touched
   tasks: 3
   commits: 2
@@ -123,9 +123,11 @@ Done on `main` by commit `18aa4f0` (pull request 19). Checked here:
 
 ## Task 3: the README
 
-Precondition: every `#`, `##` and `###` heading of the old README has a row in the 05-15 table. The table has no rows for its 39 `####` headings; each sits under a `###` row. The 17 rows marked "planned" have their pages now: `/contributing/building` (source build, tools, client library builds, sending a change, reporting issues, recording the demo) and `/reference/clients/*` with the integration guides. The "Express.js Integration" example has no counterpart on the site; it is framework wiring, not a fact about Gaia. "Areas for Contribution" is not carried.
+Precondition: every `#`, `##` and `###` heading of the old README has a row in the 05-15 table (`### Features` occurs twice and has one row key). The table has no rows for the 38 `####` headings; each sits under a `###` row. The 17 rows marked "planned" have their pages now: `/contributing/building` (source build, tools, client library builds, sending a change, reporting issues, recording the demo) and `/reference/clients/*` with the integration guides.
 
-The known errors of the old README (shared secrets under `common`, TUI masking, `gaia exec` replacing the process) and the wrong CLI list left with the sections that held them. The claims that remain were checked: the licence is MIT (`LICENSE`), the demo tape shows the CLI and the TUI, and the paragraph is the fixed copy of the UI contract. "Secrets encrypted at rest" refers to the values; names and policies are stored in clear, which `/concepts` states.
+The `####` content was sampled, not checked line by line. Seen on the site: the TUI's state display, menus, Settings screen and keys (`/operations/tui`), and the environment loading of the three client libraries (`/reference/clients/*`). Not found: the "Express.js Integration" example, which is framework wiring and not a fact about Gaia, and the TUI's bar for status messages. The others rest on the 05-15 row above them. "Areas for Contribution" is not carried.
+
+Three known errors of the old README (shared secrets under `common`, TUI masking, `gaia exec` replacing the process) left with the sections that held them. The fourth item of the note, the wrong CLI list, is in the root `CLAUDE.md`, not in the README: the old README names no `gaia secrets add`, `get`, `delete` or `list` and no `gaia clients list`. It still stands. The claims that remain were checked: the licence is MIT (`LICENSE`), the demo tape shows the CLI and the TUI, and the paragraph is the fixed copy of the UI contract. "Secrets encrypted at rest" refers to the values; names and policies are stored in clear, which `/concepts` states.
 
 ## TDD Gate Compliance
 
@@ -148,7 +150,10 @@ The known errors of the old README (shared secrets under `common`, TUI masking, 
 
 ## Deviations from Plan
 
-None in the files. Task 1's check passed only with `--static-host`, as described above.
+No change beyond the plan's files. Two criteria are met in a narrower form than written:
+
+- Task 1's check passed only with `--static-host`, as described above.
+- "Every heading of the old README is accounted for in 05-15-SUMMARY.md" holds for `#` to `###`. The 38 `####` headings have no row of their own.
 
 ## Issues Encountered
 
@@ -156,6 +161,10 @@ Found, not fixed, not part of this plan:
 
 1. The root `CLAUDE.md` command table is wrong: `gaia secrets` has only `import` and `export`, and there is no `gaia clients list`.
 2. The release archive packs `README.md` without `gaia_logo_transparent.png` or `demo/`, so both images are broken inside an archive. It was so before; the links are now absolute.
+
+## User Setup Required
+
+The plan's `user_setup` (a docs host that only the user can provide) is done: the user chose GitHub Pages in place of the plan's own-server setup, and the orchestrator set `DOCS_HOST` to `https://stain-win.github.io`. Nothing is left to configure for this plan. No `05-USER-SETUP.md` was written.
 
 ## Known Stubs
 
