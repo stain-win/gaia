@@ -1587,9 +1587,12 @@ type ListSecretsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of a registered client. ListSecrets validates it against the naming rules;
 	// ListSecretsStream does not.
-	ClientName    string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ClientName string `protobuf:"bytes,1,opt,name=client_name,json=clientName,proto3" json:"client_name,omitempty"`
+	// Only for ListSecretsStream: also name the secrets the daemon cannot decrypt, in messages
+	// with unreadable set. Without it they are left out, and only the daemon's log tells of them.
+	ReportUnreadable bool `protobuf:"varint,2,opt,name=report_unreadable,json=reportUnreadable,proto3" json:"report_unreadable,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListSecretsRequest) Reset() {
@@ -1629,13 +1632,23 @@ func (x *ListSecretsRequest) GetClientName() string {
 	return ""
 }
 
+func (x *ListSecretsRequest) GetReportUnreadable() bool {
+	if x != nil {
+		return x.ReportUnreadable
+	}
+	return false
+}
+
 // ListSecretsStreamResponse is one secret of a ListSecretsStream.
 type ListSecretsStreamResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Namespace the secret belongs to.
 	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// The secret, with its plaintext value.
-	Secret        *Secret `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
+	Secret *Secret `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
+	// The daemon could not decrypt this secret, so its value is empty. Sent only when the request
+	// sets report_unreadable.
+	Unreadable    bool `protobuf:"varint,3,opt,name=unreadable,proto3" json:"unreadable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1682,6 +1695,13 @@ func (x *ListSecretsStreamResponse) GetSecret() *Secret {
 		return x.Secret
 	}
 	return nil
+}
+
+func (x *ListSecretsStreamResponse) GetUnreadable() bool {
+	if x != nil {
+		return x.Unreadable
+	}
+	return false
 }
 
 // Policy is the access policy of one client: a list of path rules. A GetSecret call is allowed
@@ -2408,13 +2428,17 @@ const file_gaia_proto_rawDesc = "" +
 	"\x13ListSecretsResponse\x12/\n" +
 	"\n" +
 	"namespaces\x18\x01 \x03(\v2\x0f.gaia.NamespaceR\n" +
-	"namespaces\"5\n" +
+	"namespaces\"b\n" +
 	"\x12ListSecretsRequest\x12\x1f\n" +
 	"\vclient_name\x18\x01 \x01(\tR\n" +
-	"clientName\"_\n" +
+	"clientName\x12+\n" +
+	"\x11report_unreadable\x18\x02 \x01(\bR\x10reportUnreadable\"\x7f\n" +
 	"\x19ListSecretsStreamResponse\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12$\n" +
-	"\x06secret\x18\x02 \x01(\v2\f.gaia.SecretR\x06secret\"Q\n" +
+	"\x06secret\x18\x02 \x01(\v2\f.gaia.SecretR\x06secret\x12\x1e\n" +
+	"\n" +
+	"unreadable\x18\x03 \x01(\bR\n" +
+	"unreadable\"Q\n" +
 	"\x06Policy\x12\x1f\n" +
 	"\vclient_name\x18\x01 \x01(\tR\n" +
 	"clientName\x12&\n" +

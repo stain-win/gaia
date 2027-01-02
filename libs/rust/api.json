@@ -31,6 +31,27 @@
       "doc": "Errors that can occur when using the Gaia client."
     },
     {
+      "name": "GaiaTestServer",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GaiaTestServer { pub addr: String, pub cert_dir: PathBuf, .. }",
+      "doc": "A temporary Gaia daemon process for use in tests."
+    },
+    {
+      "name": "GaiaTestServerError",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GaiaTestServerError(_)",
+      "doc": "Why the test server did not start, with the output of the daemon."
+    },
+    {
+      "name": "GaiaTestServerOptions",
+      "kind": "type",
+      "parent": "",
+      "signature": "pub struct GaiaTestServerOptions { pub bin: Option<String>, pub passphrase: Option<String>, pub secrets: HashMap<String, HashMap<String, String>> }",
+      "doc": "Options for configuring the test server."
+    },
+    {
       "name": "GetSecretRequest",
       "kind": "type",
       "parent": "",
@@ -183,6 +204,34 @@
       "parent": "GaiaClientConfig",
       "signature": "pub fn with_domain_name<S: Into<String>>(self, domain_name: S) -> Self",
       "doc": "Sets a custom domain name for TLS verification."
+    },
+    {
+      "name": "client_config",
+      "kind": "method",
+      "parent": "GaiaTestServer",
+      "signature": "pub fn client_config(&self) -> GaiaClientConfig",
+      "doc": "Returns what [`GaiaClient::connect`](crate::GaiaClient::connect) needs to connect to the daemon."
+    },
+    {
+      "name": "start",
+      "kind": "method",
+      "parent": "GaiaTestServer",
+      "signature": "pub async fn start(opts: GaiaTestServerOptions) -> Result<Self, GaiaTestServerError>",
+      "doc": "Starts a temporary Gaia daemon."
+    },
+    {
+      "name": "stop",
+      "kind": "method",
+      "parent": "GaiaTestServer",
+      "signature": "pub async fn stop(self)",
+      "doc": "Stops the daemon and removes its files, private keys included."
+    },
+    {
+      "name": "with_secret",
+      "kind": "method",
+      "parent": "GaiaTestServerOptions",
+      "signature": "pub fn with_secret(self, namespace: impl Into<String>, id: impl Into<String>, value: impl Into<String>) -> Self",
+      "doc": "Adds one secret to store before `start` returns."
     },
     {
       "name": "new",

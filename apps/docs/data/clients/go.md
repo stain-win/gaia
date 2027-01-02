@@ -70,13 +70,26 @@ if err := gaiaClient.LoadEnv(ctx, opts); err != nil {
 
 ## `gaiatest.NewServer`
 
-It needs a `gaia` binary on `PATH`, or one named by `GAIA_BIN` or `WithBin`. It starts that binary in unsafe ephemeral mode, which is for tests only, on a loopback port, and stops it when the test ends. The passphrase is `gaiatest-dev` unless `WithPassphrase` sets another.
+It needs a `gaia` binary on `PATH`, or one named by `GAIA_BIN` or `WithBin`. It starts that binary in unsafe mode, which is for tests only, on a loopback port. When the test ends, it stops the daemon and removes its files. The passphrase is `gaiatest-dev` unless `WithPassphrase` sets another.
+
+`WithSecrets` stores the secrets your test reads:
+
+```go
+srv := gaiatest.NewServer(t, gaiatest.WithSecrets(map[string]map[string]string{
+    "app": {"db-password": "test"},
+}))
+gaiaClient, err := client.NewClient(srv.ClientConfig())
+```
+
+If the daemon does not start, the test fails with the daemon's own output. If the test run times out or is killed, the daemon is ended and its files are removed all the same. Windows is the exception: there the daemon keeps running, and its files with the private keys stay in the temporary folder.
 
 ## `gaiatest.Server`
 
 > [!WARNING]
 >
-> `CertDir` stays empty: the daemon writes its certificates to a temporary folder of its own, so a client cannot connect to this server. Each run leaves that folder, `gaia-ephemeral-*` with its private keys, in the system's temporary folder.
+> In version 0.0.2 a client cannot connect to this server: `CertDir` stays empty, and `WithSecrets` and `ClientConfig` do not exist. Each run leaves a folder `gaia-ephemeral-*` with private keys in the system's temporary folder. While 0.0.2 is the newest version, start a daemon with [`gaia dev`](/reference/cli/dev) and register a client for your tests yourself.
+
+The certificate in `CertDir` belongs to a registered client named `gaiatest` with the default policy, so a test reads secrets as your service does.
 
 ## Errors
 

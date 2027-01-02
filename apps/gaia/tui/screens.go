@@ -120,7 +120,7 @@ var screenSpecs = map[screen]screenSpec{
 		crumbs:    []string{"Home", "Data", "Add Record"},
 		title:     "Add Record",
 		meta:      func(*model) string { return "a new secret" },
-		help:      helpForm,
+		help:      append([]helpEntry{{"alt+enter", "new line"}}, helpForm...),
 		body:      func(m *model, _, _ int) string { return m.addRecordFormModel.View() },
 		update:    (*model).updateAddRecord,
 		textEntry: alwaysTextEntry,

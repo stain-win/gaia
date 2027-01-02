@@ -152,7 +152,7 @@ Requires the daemon to be unlocked. The order of namespaces and secrets is not s
 
 ListSecretsStream streams every secret of one client, one message per secret.
 
-Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client name is not validated. Failures end the stream with an error whose code is UNKNOWN, including when the daemon is locked or the client is not registered.
+Requires the daemon to be unlocked. Values are sent exactly as stored. A secret that the daemon cannot decrypt is left out, unless the request sets report\_unreadable. The client name is not validated. Failures end the stream with an error whose code is UNKNOWN, including when the daemon is locked or the client is not registered.
 
 - Request: `ListSecretsRequest`
 - Response: `ListSecretsStreamResponse`
@@ -424,6 +424,7 @@ ListSecretsRequest names the client whose secrets are listed.
 | Field | Number | Type | Description |
 | --- | --- | --- | --- |
 | `client_name` | 1 | `string` | Name of a registered client. ListSecrets validates it against the naming rules; ListSecretsStream does not. |
+| `report_unreadable` | 2 | `bool` | Only for ListSecretsStream: also name the secrets the daemon cannot decrypt, in messages with unreadable set. Without it they are left out, and only the daemon's log tells of them. |
 
 ### ListSecretsResponse
 
@@ -441,6 +442,7 @@ ListSecretsStreamResponse is one secret of a ListSecretsStream.
 | --- | --- | --- | --- |
 | `namespace` | 1 | `string` | Namespace the secret belongs to. |
 | `secret` | 2 | `Secret` | The secret, with its plaintext value. |
+| `unreadable` | 3 | `bool` | The daemon could not decrypt this secret, so its value is empty. Sent only when the request sets report\_unreadable. |
 
 ### LockRequest
 

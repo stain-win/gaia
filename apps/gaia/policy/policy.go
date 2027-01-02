@@ -5,6 +5,7 @@ package policy
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -76,6 +77,10 @@ func (s *Store) SetPolicy(policy Policy) error {
 	})
 }
 
+// ErrNotFound tells that a client has no policy. Any other error of GetPolicy
+// means that there may be one.
+var ErrNotFound = errors.New("policy not found for client")
+
 // GetPolicy retrieves a policy for a client.
 func (s *Store) GetPolicy(clientName string) (*Policy, error) {
 	var policy Policy
@@ -84,7 +89,7 @@ func (s *Store) GetPolicy(clientName string) (*Policy, error) {
 		bucket := tx.Bucket(policiesBucket)
 		data := bucket.Get([]byte(clientName))
 		if data == nil {
-			return fmt.Errorf("policy not found for client: %s", clientName)
+			return fmt.Errorf("%w: %s", ErrNotFound, clientName)
 		}
 		return json.Unmarshal(data, &policy)
 	})

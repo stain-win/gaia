@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"strings"
 
 	"github.com/stain-win/gaia/apps/gaia/encrypt"
 	gaiaerrors "github.com/stain-win/gaia/apps/gaia/internal/errors"
@@ -358,8 +357,10 @@ func (d *Daemon) secretsOf(tx *bbolt.Tx, clientName string, allowed func(namespa
 	return allSecrets, nil
 }
 
-// ListSecretsStream streams all secrets for a given client to the client.
-func (d *Daemon) ListSecretsStream(clientName string, stream pb.GaiaAdmin_ListSecretsStreamServer) error {
+// ListSecretsStream streams all secrets of a client, with their values exactly
+// as stored. A secret that cannot be decrypted is logged and left out; with
+// reportUnreadable it is also sent, by name and without a value.
+func (d *Daemon) ListSecretsStream(clientName string, reportUnreadable bool, stream pb.GaiaAdmin_ListSecretsStreamServer) error {
 	d.dbLock.RLock()
 	defer d.dbLock.RUnlock()
 
@@ -377,31 +378,24 @@ func (d *Daemon) ListSecretsStream(clientName string, stream pb.GaiaAdmin_ListSe
 		c := tx.Bucket([]byte(secretsBucket)).Cursor()
 
 		for k, v := c.Seek(prefix); k != nil && bytes.HasPrefix(k, prefix); k, v = c.Next() {
-			// Use bytes.SplitN instead of converting to string for better performance
-			parts := bytes.SplitN(k, nullByte, 3)
-			if len(parts) != 3 {
-				continue
+			namespace, secretKey, wellFormed := bytes.Cut(k[len(prefix):], nullByte)
+			resp := &pb.ListSecretsStreamResponse{
+				Namespace: string(namespace),
+				Secret:    &pb.Secret{Id: string(secretKey)},
 			}
 
-			namespace := string(parts[1])
-			secretKey := string(parts[2])
-
-			decryptedValue, err := encrypt.Decrypt(d.key, string(v))
-			if err != nil {
-				gaialog.Get().Warn("failed to decrypt secret, skipping", "key", string(k), "error", err)
-				continue
+			value, err := encrypt.Decrypt(d.key, string(v))
+			if err != nil || !wellFormed {
+				gaialog.Get().Warn("failed to read secret, skipping", "key", string(k), "error", err)
+				if !reportUnreadable {
+					continue
+				}
+				resp.Unreadable = true
+			} else {
+				resp.Secret.Value = string(value)
 			}
 
-			// Sanitize value to remove null bytes if present
-			val := strings.ReplaceAll(string(decryptedValue), "\x00", "")
-
-			if err := stream.Send(&pb.ListSecretsStreamResponse{
-				Namespace: namespace,
-				Secret: &pb.Secret{
-					Id:    secretKey,
-					Value: val,
-				},
-			}); err != nil {
+			if err := stream.Send(resp); err != nil {
 				return fmt.Errorf("failed to send secret to stream: %w", err)
 			}
 		}

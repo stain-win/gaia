@@ -152,7 +152,7 @@ Two things the code does itself, because the client does not:
 
 If the app cannot read its secret, it prints one line that names the cause, the fix and a troubleshooting page, and exits with code 1. It does not retry. Compose restarts it up to three times, so the same line can appear up to four times in the logs.
 
-Each case below has a block that causes it on purpose and a block that fixes it, so you can see the message and check the fix on your own machine.
+Each case below has a block that causes it on purpose and a block that fixes it, so you can see the message and check the fix on your own machine. The fix stops the service first, so that no automatic restart is under way while you repair the cause.
 
 ### The daemon is locked
 
@@ -185,6 +185,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop nextjs
 docker compose restart daemon
 docker compose up -d --wait nextjs
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
@@ -226,6 +227,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml, ./state/creds/nextjs/nextjs.crt.aside
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop nextjs
 mv state/creds/nextjs/nextjs.crt.aside state/creds/nextjs/nextjs.crt
 docker compose up -d --wait nextjs
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'
@@ -267,6 +269,7 @@ cd ~/gaia-compose
 # Requires: docker, curl, ./compose.yaml, ./.env, ./nextjs/compose.gaia.yaml, ./state/creds/nextjs/nextjs.key
 export COMPOSE_FILE=compose.yaml:nextjs/compose.gaia.yaml
 (set -eu; cd ~/gaia-compose
+docker compose stop nextjs
 chmod 600 state/creds/nextjs/nextjs.key
 docker compose up -d --wait nextjs
 curl -fsS http://127.0.0.1:8083/ | grep -o '<h1>Secret loaded ([0-9]* characters)</h1>'

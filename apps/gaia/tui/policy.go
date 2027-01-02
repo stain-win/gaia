@@ -475,6 +475,31 @@ func createClientSelector(clients []string, title string) *huh.Form {
 	)
 }
 
+// The answers to newExistingPolicyForm.
+const (
+	existingPolicyEdit    = "edit"
+	existingPolicyReplace = "replace"
+	existingPolicyCancel  = "cancel"
+)
+
+// newExistingPolicyForm asks what to do when a policy is to be created for a
+// client that has one. The first choice loses nothing.
+func newExistingPolicyForm(pol policy.Policy) *huh.Form {
+	return newForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Key("existing").
+				Title(fmt.Sprintf("'%s' already has a policy", pol.ClientName)).
+				Description(fmt.Sprintf("It has %s. A new policy replaces all of it when you save.", countLabel(len(pol.Rules), "rule", "rules"))).
+				Options(
+					huh.NewOption("Edit the existing policy", existingPolicyEdit),
+					huh.NewOption("Replace it with a new policy", existingPolicyReplace),
+					huh.NewOption("Cancel", existingPolicyCancel),
+				),
+		),
+	)
+}
+
 // guideLines is the height of the tallest template guide; every guide is
 // padded to it so the form does not move as the cursor changes template.
 var guideLines = func() int {

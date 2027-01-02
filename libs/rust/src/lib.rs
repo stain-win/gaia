@@ -43,6 +43,8 @@ pub mod proto {
 mod client;
 mod config;
 mod error;
+#[cfg(feature = "gaiatest")]
+pub mod gaiatest;
 mod tls;
 
 pub use client::{GaiaClient, LoadEnvOptions};

@@ -5,7 +5,7 @@ description: "Install the Gaia client library for JavaScript and look up its typ
 
 # JavaScript client
 
-The JavaScript client, the npm package `@stain-win/gaia-client`, reads secrets from the Gaia daemon over mTLS and ships TypeScript types. It runs in Node.js on a server, not in a browser: it reads certificate files and opens a gRPC connection. Its test server, `GaiaTestServer`, is not implemented.
+The JavaScript client, the npm package `@stain-win/gaia-client`, reads secrets from the Gaia daemon over mTLS and ships TypeScript types. It runs in Node.js on a server, not in a browser: it reads certificate files and opens a gRPC connection. `GaiaTestServer` starts a throwaway daemon in a test.
 
 ## Install
 
@@ -89,12 +89,13 @@ Install `express` and, for TypeScript, `@types/express` and `@types/node` beside
 | `GaiaClient.getSecret` | Fetches a single secret for the authenticated client from a specific namespace. |
 | `GaiaClient.listSecrets` | Lists all secrets for the authenticated client. |
 | `GaiaClient.loadEnv` | Fetches all accessible secrets and loads them into process.env. |
-| `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer` | GaiaTestServer manages an ephemeral Gaia daemon subprocess for testing. |
-| `@stain-win/gaia-client/dist/gaiatest.GaiaTestServerOptions` | Options of GaiaTestServer.start. |
-| `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer.addr` | gRPC address of the running daemon, e.g. "127.0.0.1:50123". |
-| `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer.certDir` | Directory containing ca.crt, gaia\_client.crt, gaia\_client.key. |
-| `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer.start` | Start an ephemeral Gaia daemon. |
-| `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer.stop` | Stop the daemon and clean up all temporary files. |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServer` | A temporary Gaia daemon process for use in tests. |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServerOptions` | Options of GaiaTestServer.start. |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServer.addr` | gRPC address of the running daemon, e.g. "127.0.0.1:50123". |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServer.certDir` | Directory containing ca.crt, gaia\_client.crt, gaia\_client.key. |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServer.clientConfig` | Returns what createClient needs to connect to the daemon. |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServer.start` | Start a temporary Gaia daemon. |
+| `@stain-win/gaia-client/gaiatest.GaiaTestServer.stop` | Stop the daemon and remove its files, private keys included. |
 
 ### GaiaClient
 
@@ -154,6 +155,8 @@ Configuration for connecting to the Gaia daemon.
 Leave `insecure` unset. It turns TLS off, and the daemon accepts only mutual TLS, so a connection with it fails.
 
 Set `hostOverride` when `address` uses a name that the daemon's server certificate does not carry. The certificate is then checked against `hostOverride`.
+
+On Node.js 26, set it also when `address` is an IP address, for example to `localhost` for a daemon on the same computer. Without it, `connect` fails with `Failed to connect before the deadline`, because that version of Node.js refuses an IP address as the name to check.
 
 `protoPath` replaces the path of `gaia-client.proto`, which is otherwise read from the package's `proto` folder. The [Next.js integration guide](/integrations/nextjs) configures the build so that the default works there.
 
@@ -274,32 +277,54 @@ Fetches all accessible secrets and loads them into process.env.
 
 It sets one variable in `process.env` for each secret that `listSecrets` returns, and overwrites a variable of the same name. The name is the secret id in upper case, with hyphens replaced by underscores. `prefix` and `useNamespace` put parts in front of it. Without `useNamespace`, two namespaces that hold the same id set the same variable, and which value stays is not defined. Processes that your service starts inherit these variables.
 
-### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer
+### @stain-win/gaia-client/gaiatest.GaiaTestServer
 
 ```ts
 class GaiaTestServer
 ```
 
-GaiaTestServer manages an ephemeral Gaia daemon subprocess for testing.
+A temporary Gaia daemon process for use in tests.
 
-It is a stub, and no instance of it can be made. The package's entry point does not export it. It can be imported from `@stain-win/gaia-client/dist/gaiatest`; the path `@stain-win/gaia-client/gaiatest` does not resolve.
+> [!WARNING]
+>
+> In version 0.0.2 it is a placeholder: `start` rejects with an error that says so, and the import path `@stain-win/gaia-client/gaiatest` does not resolve. While 0.0.2 is the newest version, start a daemon with [`gaia dev`](/reference/cli/dev) and register a client for your tests yourself.
 
-### @stain-win/gaia-client/dist/gaiatest.GaiaTestServerOptions
+It runs a real daemon in unsafe mode, which is for tests only, on a loopback port:
+
+```ts
+import { createClient } from '@stain-win/gaia-client'
+import { GaiaTestServer } from '@stain-win/gaia-client/gaiatest'
+
+const server = await GaiaTestServer.start({ secrets: { app: { 'db-password': 'test' } } })
+const client = await createClient(server.clientConfig())
+await client.getSecret('app', 'db-password') // 'test'
+await client.close()
+await server.stop()
+```
+
+The certificate in `certDir` belongs to a registered client named `gaiatest` with the default policy, so a test reads secrets as your service does.
+
+### @stain-win/gaia-client/gaiatest.GaiaTestServerOptions
 
 ```ts
 interface GaiaTestServerOptions {
     /** Path of the Gaia executable. Defaults to GAIA_BIN env var or PATH lookup. */
     bin?: string;
-    /** Master passphrase for the ephemeral daemon. Defaults to 'gaiatest-dev'. */
+    /** Master passphrase for the temporary daemon. Defaults to 'gaiatest-dev'. */
     passphrase?: string;
+    /**
+     * Secrets to store before start returns, as namespace, name and value.
+     * The namespace 'common' holds the secrets shared by all clients.
+     */
+    secrets?: SecretsMap;
 }
 ```
 
 Options of GaiaTestServer.start.
 
-`start` uses none of these.
+Without `bin`, the `gaia` binary is the one named by `GAIA_BIN`, or else the one on `PATH`.
 
-### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer.addr
+### @stain-win/gaia-client/gaiatest.GaiaTestServer.addr
 
 ```ts
 readonly addr: string
@@ -307,7 +332,7 @@ readonly addr: string
 
 gRPC address of the running daemon, e.g. "127.0.0.1:50123".
 
-### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer.certDir
+### @stain-win/gaia-client/gaiatest.GaiaTestServer.certDir
 
 ```ts
 readonly certDir: string
@@ -315,29 +340,33 @@ readonly certDir: string
 
 Directory containing ca.crt, gaia\_client.crt, gaia\_client.key.
 
-### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer.start
+### @stain-win/gaia-client/gaiatest.GaiaTestServer.clientConfig
 
 ```ts
-static start(_opts?: GaiaTestServerOptions): Promise<GaiaTestServer>
+clientConfig(): GaiaClientConfig
 ```
 
-Start an ephemeral Gaia daemon.
+Returns what createClient needs to connect to the daemon.
 
-> [!WARNING]
->
-> Not implemented: calling it returns an error.
+### @stain-win/gaia-client/gaiatest.GaiaTestServer.start
 
-The promise it returns rejects with an `Error` that says so.
+```ts
+static start(options?: GaiaTestServerOptions): Promise<GaiaTestServer>
+```
 
-### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer.stop
+Start a temporary Gaia daemon.
+
+If the daemon does not start, or a secret cannot be stored, the promise rejects with an `Error` that holds the output of `gaia`.
+
+### @stain-win/gaia-client/gaiatest.GaiaTestServer.stop
 
 ```ts
 stop(): Promise<void>
 ```
 
-Stop the daemon and clean up all temporary files.
+Stop the daemon and remove its files, private keys included.
 
-It does nothing.
+If a test run ends or is killed without calling it, the daemon is ended and its files are removed all the same.
 
 ## Errors
 

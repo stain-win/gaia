@@ -108,5 +108,8 @@ func (m *model) updateAddRecord(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) updateListRecords(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.inspector, cmd = m.inspector.Update(msg)
+	if text, t, ok := m.inspector.takeNotice(); ok {
+		m.setStatus(text, t, false)
+	}
 	return m, cmd
 }

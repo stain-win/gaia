@@ -96,44 +96,51 @@
     {
       "name": "GaiaTestServer",
       "kind": "class",
-      "parent": "@stain-win/gaia-client/dist/gaiatest",
+      "parent": "@stain-win/gaia-client/gaiatest",
       "signature": "class GaiaTestServer",
-      "doc": "GaiaTestServer manages an ephemeral Gaia daemon subprocess for testing."
+      "doc": "A temporary Gaia daemon process for use in tests."
     },
     {
       "name": "GaiaTestServerOptions",
       "kind": "interface",
-      "parent": "@stain-win/gaia-client/dist/gaiatest",
-      "signature": "interface GaiaTestServerOptions {\n    /** Path of the Gaia executable. Defaults to GAIA_BIN env var or PATH lookup. */\n    bin?: string;\n    /** Master passphrase for the ephemeral daemon. Defaults to 'gaiatest-dev'. */\n    passphrase?: string;\n}",
+      "parent": "@stain-win/gaia-client/gaiatest",
+      "signature": "interface GaiaTestServerOptions {\n    /** Path of the Gaia executable. Defaults to GAIA_BIN env var or PATH lookup. */\n    bin?: string;\n    /** Master passphrase for the temporary daemon. Defaults to 'gaiatest-dev'. */\n    passphrase?: string;\n    /**\n     * Secrets to store before start returns, as namespace, name and value.\n     * The namespace 'common' holds the secrets shared by all clients.\n     */\n    secrets?: SecretsMap;\n}",
       "doc": "Options of GaiaTestServer.start."
     },
     {
       "name": "addr",
       "kind": "property",
-      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "parent": "@stain-win/gaia-client/gaiatest.GaiaTestServer",
       "signature": "readonly addr: string",
       "doc": "gRPC address of the running daemon, e.g. \"127.0.0.1:50123\"."
     },
     {
       "name": "certDir",
       "kind": "property",
-      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "parent": "@stain-win/gaia-client/gaiatest.GaiaTestServer",
       "signature": "readonly certDir: string",
       "doc": "Directory containing ca.crt, gaia_client.crt, gaia_client.key."
     },
     {
+      "name": "clientConfig",
+      "kind": "method",
+      "parent": "@stain-win/gaia-client/gaiatest.GaiaTestServer",
+      "signature": "clientConfig(): GaiaClientConfig",
+      "doc": "Returns what createClient needs to connect to the daemon."
+    },
+    {
       "name": "start",
       "kind": "method",
-      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
-      "signature": "static start(_opts?: GaiaTestServerOptions): Promise<GaiaTestServer>",
-      "doc": "Start an ephemeral Gaia daemon."
+      "parent": "@stain-win/gaia-client/gaiatest.GaiaTestServer",
+      "signature": "static start(options?: GaiaTestServerOptions): Promise<GaiaTestServer>",
+      "doc": "Start a temporary Gaia daemon."
     },
     {
       "name": "stop",
       "kind": "method",
-      "parent": "@stain-win/gaia-client/dist/gaiatest.GaiaTestServer",
+      "parent": "@stain-win/gaia-client/gaiatest.GaiaTestServer",
       "signature": "stop(): Promise<void>",
-      "doc": "Stop the daemon and clean up all temporary files."
+      "doc": "Stop the daemon and remove its files, private keys included."
     }
   ]
 }

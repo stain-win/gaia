@@ -274,7 +274,7 @@ func (s *gaiaAdminServer) Stop(_ context.Context, _ *pb.StopRequest) (*pb.StopRe
 
 // ListSecretsStream implements the streaming RPC for listing secrets.
 func (s *gaiaAdminServer) ListSecretsStream(req *pb.ListSecretsRequest, stream pb.GaiaAdmin_ListSecretsStreamServer) error {
-	return s.d.ListSecretsStream(req.ClientName, stream)
+	return s.d.ListSecretsStream(req.ClientName, req.ReportUnreadable, stream)
 }
 
 // checkUnsafeModeConsistency verifies that the --unsafe runtime flag matches the database's

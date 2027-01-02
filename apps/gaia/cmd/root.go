@@ -102,22 +102,20 @@ func canRunWithoutConfig(cmd *cobra.Command, err error) bool {
 	return err != nil && errors.Is(err, fs.ErrPermission) && cmd.CommandPath() == "gaia version"
 }
 
-// reportError prints err after Cobra has printed its message. A GaiaError also
-// carries the cause and what to do about it, which the message leaves out, so
-// that goes to stderr; any other error is repeated on stdout, as before.
-func reportError(stdout, stderr io.Writer, err error) {
+// reportError adds to the message that Cobra has printed on stderr: a GaiaError
+// also carries the cause and what to do about it. Nothing goes to stdout, which
+// may be a file with the command's data, such as an export.
+func reportError(stderr io.Writer, err error) {
 	var gaiaErr *GaiaError
 	if errors.As(err, &gaiaErr) {
 		_, _ = fmt.Fprintln(stderr, FormatError(gaiaErr))
-		return
 	}
-	_, _ = fmt.Fprintln(stdout, err)
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		reportError(os.Stdout, os.Stderr, err)
+		reportError(os.Stderr, err)
 		os.Exit(1)
 	}
 }

@@ -63,7 +63,7 @@
       "kind": "function",
       "parent": "gaiatest",
       "signature": "func NewServer(t testing.TB, opts ...Option) *Server",
-      "doc": "NewServer starts an ephemeral Gaia daemon and registers t.Cleanup to stop it."
+      "doc": "NewServer starts a temporary Gaia daemon and registers t.Cleanup to stop it."
     },
     {
       "name": "Option",
@@ -76,8 +76,8 @@
       "name": "Server",
       "kind": "type",
       "parent": "gaiatest",
-      "signature": "type Server struct {\n\t// Addr is the gRPC listen address, e.g. \"127.0.0.1:50123\".\n\tAddr string\n\t// CertDir is the directory holding ca.crt, gaia_client.crt, gaia_client.key.\n\tCertDir string\n\t// contains filtered or unexported fields\n}",
-      "doc": "Server is an ephemeral Gaia daemon started for testing."
+      "signature": "type Server struct {\n\t// Addr is the gRPC listen address, e.g. \"127.0.0.1:50123\".\n\tAddr string\n\t// CertDir is the directory holding ca.crt, gaia_client.crt, gaia_client.key.\n\t// They belong to a registered client, not to an administrator.\n\tCertDir string\n\t// contains filtered or unexported fields\n}",
+      "doc": "Server is a temporary Gaia daemon started for testing."
     },
     {
       "name": "WithBin",
@@ -91,14 +91,28 @@
       "kind": "function",
       "parent": "gaiatest",
       "signature": "func WithPassphrase(p string) Option",
-      "doc": "WithPassphrase sets the master passphrase for the ephemeral daemon."
+      "doc": "WithPassphrase sets the master passphrase for the temporary daemon."
+    },
+    {
+      "name": "WithSecrets",
+      "kind": "function",
+      "parent": "gaiatest",
+      "signature": "func WithSecrets(secrets map[string]map[string]string) Option",
+      "doc": "WithSecrets stores secrets, as namespace, name and value, before NewServer returns."
     },
     {
       "name": "Cleanup",
       "kind": "method",
       "parent": "gaiatest.Server",
       "signature": "func (s *Server) Cleanup()",
-      "doc": "Cleanup stops the daemon process and removes temporary files."
+      "doc": "Cleanup stops the daemon process and removes its files, private keys included."
+    },
+    {
+      "name": "ClientConfig",
+      "kind": "method",
+      "parent": "gaiatest.Server",
+      "signature": "func (s *Server) ClientConfig() client.Config",
+      "doc": "ClientConfig returns what client.NewClient needs to connect to the daemon."
     }
   ]
 }

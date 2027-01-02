@@ -234,7 +234,8 @@ const EXAMPLE_TESTS = [
   ['examples/nextjs', 'npm test'],
   ['libs/rust', 'cargo test --locked'],
   ['libs/js', 'npm ci --ignore-scripts'],
-  ['libs/js', 'npm test']
+  ['libs/js', 'npm test'],
+  ['libs/rust', 'cargo test --locked --features gaiatest']
 ]
 
 /** What in a parsed workflow could let an example's tests be skipped or ignored. */
@@ -263,6 +264,9 @@ function exampleTestProblems(workflow) {
   for (const [i, [directory, command]] of EXAMPLE_TESTS.entries()) {
     if (at[i] === -1) problems.push(`jobs.example-tests: does not run ${command} in ${directory}`)
   }
+  // Without the binary the tests of the clients' test servers fail instead of being skipped.
+  const gaia = steps.findIndex((s) => s.run?.includes('GAIA_BIN=$RUNNER_TEMP/gaia" >> "$GITHUB_ENV"'))
+  if (gaia === -1 || gaia > at[5] || gaia > at[6]) problems.push('jobs.example-tests: does not build gaia before the client tests')
   if (at[1] > at[2]) problems.push('jobs.example-tests: tests the Next.js app before installing its dependencies')
   if (at[4] > at[5]) problems.push('jobs.example-tests: tests the JavaScript client before installing its dependencies')
   return problems
@@ -284,6 +288,10 @@ const EXAMPLE_MUTATIONS = {
   'a condition on the job': [(w) => (w.jobs['example-tests'].if = "github.event_name == 'push'"), /example-tests: has if/],
   'continue-on-error on the job': [(w) => (w.jobs['example-tests']['continue-on-error'] = true), /example-tests: has continue-on-error/],
   'a needs': [(w) => (w.jobs['example-tests'].needs = 'test'), /example-tests: has needs/],
+  'no gaia for the test servers': [
+    (w) => (w.jobs['example-tests'].steps = w.jobs['example-tests'].steps.filter((s) => !s.run?.includes('GAIA_BIN='))),
+    /does not build gaia before the client tests/
+  ],
   'a condition on the Rust tests': [(w) => (exampleStep(w, 'cargo test --locked').if = 'false'), /has if/],
   'the Next.js result ignored': [(w) => (inFolder(w, 'examples/nextjs').at(-1)['continue-on-error'] = true), /has continue-on-error/],
   'a write permission': [(w) => (w.jobs['example-tests'].permissions.contents = 'write'), /permissions/],

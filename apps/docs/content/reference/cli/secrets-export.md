@@ -55,5 +55,5 @@ The exported file structure:
   }
 }
 
-This format is compatible with the 'gaia secrets import' command.
+The JSON output can be read back with 'gaia secrets import'. YAML cannot.
 ```

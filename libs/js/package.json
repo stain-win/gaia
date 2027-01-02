@@ -4,6 +4,27 @@
   "description": "TypeScript/JavaScript client library for Gaia secret management daemon",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./gaiatest": {
+      "types": "./dist/gaiatest.d.ts",
+      "default": "./dist/gaiatest.js"
+    },
+    "./dist/*.js": "./dist/*.js",
+    "./dist/*": "./dist/*.js",
+    "./proto/*": "./proto/*",
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "gaiatest": [
+        "./dist/gaiatest.d.ts"
+      ]
+    }
+  },
   "scripts": {
     "build": "tsc",
     "prepare": "npm run build",
