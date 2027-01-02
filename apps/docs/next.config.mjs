@@ -28,6 +28,9 @@ const withNextra = nextra({
 
 export default withNextra({
   output: 'export',
+  // `next dev` would write an AGENTS.md here, which the drift check refuses.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   images: { unoptimized: true },
   env: { DOCS_CSP: metaPolicy(appDir), DOCS_SITE_HOST: host, DOCS_PAGE_DATES: JSON.stringify(pageDates(appDir)) },
   webpack(config) {

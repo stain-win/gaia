@@ -1,33 +1,14 @@
 # Core-value harness
 
-This directory holds the launchers and the one-off spike for the core-value test
-(INTEG-02): an AI coding agent is given only the docs URL, a fixture, a `gaia`
-binary and Docker, and must deploy Gaia and wire it into the fixture unattended.
-`run.sh` is the single entry point (see "Running"); it freezes the prompt, the
-fixture and the checker (see "Rules"), runs one agent in a clean sandbox with the
-isolated launchers under `agents/`, grades the result with `check.sh` and writes
-scrubbed evidence. The launchers were built and measured first (Plan 03-04, "Spike
-results" below); `run.sh` and the freeze were added by Plan 03-15 on top of them.
+This directory runs the core-value test (INTEG-02): can an AI coding agent
+deploy Gaia and wire it into a project unattended? What the test is and how to
+start a run are on the [Core-value harness](https://stain-win.github.io/contributing/core-value-harness)
+page of the docs site.
 
-## Purpose
-
-**D-13: scripted, human-triggered.** The run is a script in the repository: it
-starts the docs container, creates a clean sandbox holding the fixture, launches
-the agent with one fixed prompt and no further input, then runs a checker. It is
-triggered by hand at phase verification because it spends tokens and needs the
-user's sign-in. It is never run from CI. The transcript and checker result are
-committed as the phase's evidence, after a credential scan.
-
-**D-14: the agent sees only the task.** The sandbox contains the fixture, a
-`gaia` binary and Docker, and nothing else from this repository: no Gaia
-checkout, no `CLAUDE.md`, no memory. The prompt names the task and the docs URL
-only. This directory proves that each agent CLI can run headless under those
-conditions, that it can read the locally served docs, and that it can use Docker.
-
-**D-15: two agents must both pass.** Claude Code and Codex CLI. Claude Code gets
-the skill; Codex gets the docs URL only, so the Codex run is the proof that the
-docs alone are sufficient. The agent command lives in one place per agent
-(`agents/claude.sh`, `agents/codex.sh`) so another agent can be added later.
+The rules of a run stay here and are not published on the site. The agent sees
+only the task: its sandbox holds the fixture, a `gaia` binary and Docker, and
+nothing else from this repository (D-14). Two agents must both pass, Claude Code
+with the skill and Codex CLI with the docs URL only (D-15).
 
 ## What the wrappers are, and are not
 
@@ -235,10 +216,10 @@ What Plan 15 must do:
 `run.sh <claude|codex>` runs one agent end to end. It is started by hand, because
 it spends tokens and uses your own sign-in (D-13); it is never run from CI.
 
-What you need:
+The tools you need, the credential of each agent and the two commands are on the
+[Core-value harness](https://stain-win.github.io/contributing/core-value-harness)
+page. A run also needs:
 
-- Docker with the Compose plugin, `make`, `jq`, `perl`, `python3`, `curl`, `git`,
-  and the agent CLI you are running (`claude` or `codex`).
 - No container named `gaia-docs` (the docs Compose file fixes that name; `run.sh`
   refuses rather than touch one it did not start) and port 18080 free
   (`HARNESS_DOCS_PORT` changes it).
@@ -248,16 +229,12 @@ What you need:
   starts, and refuse with status 2 and the exact `docker pull <reference>` command when it
   is absent. Without it `daemon-runtime` and `app-identity` fail on a correct stack.
 - The release the docs pages point at. The pages and the agent's Compose stack
-  download tag `v0.0.1-rc.17` from GitHub. Until that tag exists with its
+  download the tag in `apps/docs/data/release.yaml` from GitHub. Until that tag exists with its
   archives and `checksums.txt`, an agent following the docs cannot get Gaia and
   the run fails for that reason, not because of the docs' wording.
 - A `gaia` binary for the sandbox's PATH: `--binary bin/gaia` (after `make
   build`), or, when the release exists, no flag: `run.sh` downloads the archive
   for this host and checks it against `checksums.txt`.
-- One credential, for the one agent you run (subscription sign-in, not API keys):
-  - Claude: `CLAUDE_CODE_OAUTH_TOKEN`, the token `claude setup-token` prints
-    (you run that yourself).
-  - Codex: `GAIA_HARNESS_CODEX_AUTH=chatgpt`, which uses your Codex login.
 - Model pins: the defaults are `claude-opus-5-5` and `gpt-6.2-sol`, the pins the
   user reported for the 2026-12-18 spike runs. They are tested pins, not a
   recommendation. `GAIA_HARNESS_CLAUDE_MODEL` / `GAIA_HARNESS_CODEX_MODEL`
@@ -265,19 +242,6 @@ What you need:
 
 **One agent per invocation.** `run.sh` refuses to start when the other agent's
 credential is also exported, so no process holds both. Use two terminals.
-
-```
-# Terminal 1: Claude Code, with the skill
-cd /Users/miroslavmitrovic/workspace/gaia
-make build
-export CLAUDE_CODE_OAUTH_TOKEN=<token from `claude setup-token`>
-harness/core-value/run.sh claude --binary bin/gaia
-
-# Terminal 2 (a new one, without the Claude token): Codex CLI, docs only
-cd /Users/miroslavmitrovic/workspace/gaia
-export GAIA_HARNESS_CODEX_AUTH=chatgpt
-harness/core-value/run.sh codex --binary bin/gaia
-```
 
 Other flags: `--keep` leaves the sandbox (it then holds the raw, unscrubbed
 transcript and the agent's files; delete it yourself), `--verify-freeze` checks the
@@ -330,7 +294,8 @@ Claude has a spend cap (`GAIA_HARNESS_MAX_USD`, default 10); Codex has none.
 
 These are queued for the user (Plan 03-15, Task 2), because they need your
 sign-in and spend tokens. Run them from the main checkout after the phase's
-branches are merged, one agent per terminal, with the commands above, and paste
+branches are merged, one agent per terminal, with the commands of the page linked
+under "Running", and paste
 back for each run: the last line (`HARNESS PASS|FAIL ...`), the checker output it
 prints, and the evidence folder name. Do not paste anything from your credentials;
 `run.sh` prints none. The loop:

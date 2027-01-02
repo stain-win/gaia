@@ -153,7 +153,8 @@
   message: "client has been revoked"
   cause: "The certificate belongs to a client that has been revoked."
   fix:
-    - "Register the application as a new client under another name and give it the new bundle, because a revoked name stays taken."
+    - "Ask the operator first, because the client may have been revoked on purpose."
+    - "If the operator wants it back, register the application as a new client under another name and give it the new bundle, because a revoked name stays taken."
 - id: client-status-unverified
   surfaces: [daemon]
   message: "failed to verify client status"
@@ -792,6 +793,34 @@
   fix:
     - "Run gaia doctor as the user that owns the bundle of the service."
   docs: /troubleshooting/cert.valid
+- id: doctor-ca-missing
+  surfaces: [doctor]
+  message: "no CA certificate at <path>; copy the whole folder that 'gaia clients register -o' wrote again"
+  cause: "The folder of the service has no ca.crt, so the service cannot check the daemon that it connects to."
+  fix:
+    - "Copy the whole folder that `gaia clients register -o` wrote, with its `ca.crt`."
+  docs: /troubleshooting/cert.valid
+- id: doctor-ca-unreadable
+  surfaces: [doctor]
+  message: "could not read the CA certificate: <error>"
+  cause: "The ca.crt in the folder belongs to another user, or it cannot be read."
+  fix:
+    - "Run gaia doctor as the user that owns the bundle of the service."
+  docs: /troubleshooting/cert.valid
+- id: doctor-ca-not-a-certificate
+  surfaces: [doctor]
+  message: "the CA file <path> holds no certificate; copy the whole folder that 'gaia clients register -o' wrote again"
+  cause: "The ca.crt in the folder is empty or damaged."
+  fix:
+    - "Copy the whole folder that `gaia clients register -o` wrote, with its `ca.crt`."
+  docs: /troubleshooting/cert.valid
+- id: doctor-ca-mismatch
+  surfaces: [doctor]
+  message: "the certificate <path> does not verify against the CA in <ca-path>: <error>; copy the whole folder that 'gaia clients register -o' wrote again"
+  cause: "The certificate and the ca.crt in the folder come from different daemons, or the CA has expired."
+  fix:
+    - "Copy the whole folder that `gaia clients register -o` wrote, and do not mix files of two daemons."
+  docs: /troubleshooting/cert.valid
 - id: doctor-permission-check-skipped
   surfaces: [doctor]
   message: "permission check skipped for <path>: this operating system does not enforce owner-only file modes (golang/go#70524)"
@@ -1021,7 +1050,7 @@
   message: "gRPC status error: <error>"
   cause: "The daemon or the connection answers a request of the Rust client with an error."
   fix:
-    - "Look up the text that follows `message:` on this page."
+    - "In the error that your program prints, find the text after `message:`, and look up that text on this page."
 - id: rust-secret-not-found
   surfaces: [rust]
   message: "secret not found: namespace='<namespace>', id='<id>'"

@@ -114,7 +114,7 @@ git diff --name-only "$(git describe --tags --abbrev=0 HEAD^)" HEAD -- libs/
 1. Installs Go 1.26, `protoc` from Ubuntu, the newest Go protobuf plugins and cosign 2.5.0.
 2. Stops unless `DOCS_HOST` is a bare `https` origin.
 3. Runs the newest GoReleaser with [`.goreleaser.yaml`](https://github.com/stain-win/gaia/blob/main/.goreleaser.yaml). It runs `go mod tidy` and `make protoc`, then builds `gaia` for Linux, macOS and Windows on amd64 and arm64, with the version, commit, build date and docs host built in.
-4. Packs each build with `LICENSE`, `README.md` and `documentation/` into a tar.gz archive, or a zip archive for Windows.
+4. Packs each build with `LICENSE` and `README.md` into a tar.gz archive, or a zip archive for Windows.
 5. Writes `checksums.txt` and signs it with keyless cosign. The signature is the file checksums.txt.sigstore.json.
 6. Creates the GitHub release with a changelog of the commits since the previous tag. A tag with a suffix such as `-rc.1` makes a pre-release.
 
@@ -154,7 +154,7 @@ The versions in the repository stay as they are. Do not edit them for a release.
 
 ## After the release
 
-- Move the client versions that the examples and pages use. A commit cannot name its own Go version, so this is a second change: follow "Moving a published pin after a release" in [`apps/docs/README.md`](https://github.com/stain-win/gaia/blob/main/apps/docs/README.md).
+- Move the client versions that the examples and pages use. A commit cannot name its own Go version, so this is a second change: follow [Moving a published pin after a release](/contributing/docs-site#moving-a-published-pin-after-a-release).
 - Build and deploy the docs site again.
 
 ## When a job fails

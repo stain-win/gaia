@@ -48,8 +48,8 @@ var (
 func Load() ([]Entry, error) { return parse(source) }
 
 // Hints returns the fix of row id as the CLI prints it (D-13): one hint for each
-// sentence, without the code marks, and with each <name> slot filled from
-// values["name"]. An unknown id and a slot with no value are errors.
+// sentence, without the code marks, without the full stop behind a command, and
+// with each <name> slot filled from values["name"]. An unknown id and a slot with no value are errors.
 func Hints(id string, values map[string]string) ([]string, error) {
 	entries, err := Load()
 	if err != nil {
@@ -66,6 +66,10 @@ func HintsFrom(entries []Entry, id string, values map[string]string) ([]string, 
 	}
 	var hints, missing []string
 	for _, fix := range entries[i].Fix {
+		// The full stop would be copied with the command it follows.
+		if command, ok := strings.CutSuffix(fix, "`."); ok {
+			fix = command
+		}
 		// The marks go before the values come in, so a value keeps its own.
 		hints = append(hints, slotPattern.ReplaceAllStringFunc(strings.ReplaceAll(fix, "`", ""), func(slot string) string {
 			value, ok := values[slot[1:len(slot)-1]]

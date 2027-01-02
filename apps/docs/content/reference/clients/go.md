@@ -13,6 +13,8 @@ The Go client reads secrets from the Gaia daemon over mTLS. In its module, `gith
 go get github.com/stain-win/gaia/libs/go
 ```
 
+After you import `github.com/stain-win/gaia/libs/go/client` in your code, run `go mod tidy`. Until then `go build` stops with `missing go.sum entry`.
+
 ## Connect
 
 The [Go integration guide](/integrations/go) registers a client, mounts its certificates and runs a service that reads one secret. `client.NewClient` takes the daemon's address and three files of a registered client: the CA certificate, the client certificate and the client key.

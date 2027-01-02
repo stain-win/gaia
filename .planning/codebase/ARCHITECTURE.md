@@ -286,7 +286,7 @@ Each command file:
 - **Threading:** Single gRPC server goroutine per daemon (no worker pools). Concurrent requests handled by gRPC's built-in goroutine-per-request model.
 - **Global state:** `Daemon` struct holds mutable state: `key` (master key in memory), `isLocked`, `db` connection, `server`. All guarded by `dbLock` (RWMutex) for DB access.
 - **Circular imports:** None detected. Clear dependency hierarchy: CLI → gRPC → Daemon → Crypto/Storage.
-- **Memory of secrets:** Master key wiped after stop; individual secret operations use `secutil.Wipe()` to zero sensitive buffers immediately after use.
+- **Memory of secrets:** Master key wiped after stop; individual secret operations use `secutil.WipeBytes()` to zero sensitive buffers immediately after use.
 - **Database locks:** `dbLock` is held during DB operations; generally brief. No deadlock patterns observed due to single-threaded daemon model.
 - **Timeout enforcement:** gRPC keepalive policy at server layer; individual operation timeouts configurable via `config.Daemon.Timeout`.
 
@@ -298,7 +298,7 @@ Each command file:
 
 **Why it's wrong:** Even though the master key is in memory (necessary for performance), storing plaintext secrets in memory increases the attack surface if the daemon process is compromised.
 
-**Do this instead:** Always encrypt at rest in DB; decrypt only in the handler's local scope; `defer secutil.Wipe()` the plaintext immediately (`daemon/daemon_secrets.go:GetSecret` pattern).
+**Do this instead:** Always encrypt at rest in DB; decrypt only in the handler's local scope; `defer secutil.WipeBytes()` the plaintext immediately (`daemon/daemon_secrets.go:GetSecret` pattern).
 
 ### **Skipping Validation on Admin Calls**
 

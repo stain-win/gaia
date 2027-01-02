@@ -3,6 +3,7 @@ name = "gaia-client"
 version = "0.1.0"
 authors = ["Gaia Team"]
 edition = "2021"
+rust-version = "1.88"
 description = "Rust client library for Gaia secret management daemon"
 license = "MIT"
 repository = "https://github.com/stain-win/gaia"
@@ -13,6 +14,7 @@ readme = "README.md"
 include = [
     "src/**/*",
     "proto/**/*",
+    "examples/**/*",
     "build.rs",
     "Cargo.toml",
     "README.md",

@@ -20,7 +20,7 @@ const (
 
 	errorsTitle = "Error messages"
 	// The page's description and its one sentence of introduction.
-	errorsSummary = "Every Gaia error message with its cause and its fix."
+	errorsSummary = "Gaia's error messages, each with its cause and its fix."
 )
 
 // surfaceOrder is the order of the table: the programs before the libraries.

@@ -79,8 +79,8 @@
 - google-protobuf 3.21.0 — Protocol Buffers runtime
 
 **Rust Client:**
-- tonic 0.11 — gRPC client with TLS support
-- prost 0.12 — Protocol Buffers serialization
+- tonic 0.14 — gRPC client with TLS support
+- prost 0.14 — Protocol Buffers serialization
 - tokio 1.0 — Async runtime (multi-threaded)
 - thiserror 1.0 — Error type definitions
 - serde 1.0 + serde_json 1.0 — JSON serialization

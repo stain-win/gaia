@@ -13,27 +13,14 @@ import (
 // Error codes for categorized error handling
 const (
 	ErrCodeUnknown         = "UNKNOWN"
-	ErrCodeConfigLoad      = "CONFIG_LOAD"
-	ErrCodeConfigParse     = "CONFIG_PARSE"
 	ErrCodeDatabaseInit    = "DB_INIT"
-	ErrCodeDatabaseOpen    = "DB_OPEN"
-	ErrCodeDatabaseLocked  = "DB_LOCKED"
-	ErrCodeCertNotFound    = "CERT_NOT_FOUND"
 	ErrCodeCertGenerate    = "CERT_GENERATE"
-	ErrCodeCertExpired     = "CERT_EXPIRED"
 	ErrCodeCAExists        = "CA_EXISTS"
-	ErrCodeCertInvalid     = "CERT_INVALID"
-	ErrCodeDaemonConnect   = "DAEMON_CONNECT"
 	ErrCodeDaemonOffline   = "DAEMON_OFFLINE"
 	ErrCodeDaemonLocked    = "DAEMON_LOCKED"
-	ErrCodeAuthFailed      = "AUTH_FAILED"
 	ErrCodePermission      = "PERMISSION"
 	ErrCodeDirectoryCreate = "DIR_CREATE"
-	ErrCodeSecretNotFound  = "SECRET_NOT_FOUND"
-	ErrCodeClientNotFound  = "CLIENT_NOT_FOUND"
-	ErrCodePassphrase      = "PASSPHRASE"
 	ErrCodeNetwork         = "NETWORK"
-	ErrCodeTimeout         = "TIMEOUT"
 )
 
 // GaiaError is an enhanced error type with actionable hints

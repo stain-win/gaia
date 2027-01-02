@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stain-win/gaia/apps/gaia/config"
+	"github.com/stain-win/gaia/apps/gaia/daemon"
 )
 
 // gaiaCommandLines returns, for each line of text that names the gaia binary,
@@ -153,6 +154,18 @@ func TestInitNextSteps(t *testing.T) {
 	}
 	if commands < 3 {
 		t.Errorf("found %d gaia commands in the next steps, want at least 3", commands)
+	}
+}
+
+// TestInitDocumentationLines asserts the closing block names the docs site this
+// build points at, and no README: the READMEs only point at the site.
+func TestInitDocumentationLines(t *testing.T) {
+	joined := strings.Join(initDocumentationLines(), "\n")
+	if !strings.Contains(joined, daemon.DocsHost()) {
+		t.Errorf("documentation lines lack the docs host %q:\n%s", daemon.DocsHost(), joined)
+	}
+	if strings.Contains(joined, "README") {
+		t.Errorf("documentation lines still send the reader to a README:\n%s", joined)
 	}
 }
 

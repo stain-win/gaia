@@ -41,6 +41,19 @@ The right end of the header shows the daemon's state. It is checked every two se
 
 The TUI needs a real terminal of at least 30 by 8 characters. Set `NO_MOTION=1` or `REDUCE_MOTION=1` to skip the splash and turn the animations off.
 
+## Messages
+
+A colored bar above the key help at the bottom shows the result of what you did. The message goes away when another one replaces it, when you go back and when you open some of the screens.
+
+| Sign | Meaning |
+|------|---------|
+| `●` | Information |
+| `✓` | It worked |
+| `▲` | A warning: read it before you go on |
+| `✕` | An error. Look up its text in [Error messages](/troubleshooting/errors) |
+
+While the TUI waits for the daemon, a spinner takes the place of the sign. A line in bold is a command to copy. When a message does not fit, its last line says how many lines are hidden: enlarge the terminal to read them.
+
 ## Screens
 
 ### Splash

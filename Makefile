@@ -1,7 +1,6 @@
 # Set the current directory for the application
 APP_DIR := apps/gaia
 LIBS_DIR := libs
-BUILD_DIR := build
 
 # Protobuf directories and files
 PROTO_DIR := proto
@@ -104,14 +103,15 @@ help:
 	@echo "  make guide-binary     - Build bin/guide/gaia-<os>-<arch> stamped with the tag in apps/docs/data/release.yaml (the binary the guide runner substitutes for the download step)"
 	@echo ""
 	@echo "Release:"
-	@echo "  make release-pins VERSION=x.y.z - Point the guides and the Ansible inventories at a release, before tagging it"
+	@echo "  make release-pins VERSION=x.y.z - Before tagging a release, point the guides, example downloads, skills and Ansible inventories at it"
 	@echo ""
 	@echo "Other:"
-	@echo "  make debug_build      - Build with debug flags"
+	@echo "  make debug_build      - Build bin/gaia-debug for a debugger, without optimizations"
 	@echo ""
 
-# Point the guides, the Ansible inventories and apps/docs/data/release.yaml at the
-# release you are about to tag. VERSION has no leading "v".
+# Point the guides, the example downloads, the Ansible inventories and
+# apps/docs/data/release.yaml at the release you are about to tag. A language
+# skill that changes gets a new patch version. VERSION has no leading "v".
 release-pins:
 	@bash scripts/set-release-pins.sh "$(VERSION)"
 
@@ -282,7 +282,7 @@ clean:
 
 debug_build:
 	@echo "Building Gaia with debug flags..."
-	cd $(BUILD_DIR) && ./build_gaia
+	cd $(APP_DIR) && go build -gcflags="all=-N -l" -o ../../$(GO_BIN_DIR)/$(GAIA_BIN_NAME)-debug ./main.go
 
 # Build and run the dev Docker image (unsafe mode, not for production)
 docker-dev:

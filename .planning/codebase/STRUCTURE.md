@@ -291,7 +291,7 @@ gaia/
 **New Encryption/Key Derivation Feature:**
 - Add to `apps/gaia/encrypt/encrypt.go` or `encrypt/utils.go`
 - Always provide both encrypt and decrypt functions
-- Always call `secutil.Wipe()` on sensitive buffers in a deferred statement
+- Always call `secutil.WipeBytes()` on sensitive buffers in a deferred statement
 - Add unit tests in `encrypt/*_test.go`
 - Example: `encrypt/encrypt.go:Encrypt()` and `Decrypt()` pattern
 

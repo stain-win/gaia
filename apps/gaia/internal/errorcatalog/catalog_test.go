@@ -153,10 +153,10 @@ func TestHints(t *testing.T) {
 			"Read gaia_1.2.3_Darwin_arm64.tar.gz first.",
 		}},
 		{"a value fills its slot as it is", "slots", map[string]string{"executable": `'/tmp/my dir/it'"'"'s ` + "`" + `<version>` + "`" + `'`, "version": "v1.2.3"}, []string{
-			`Run sudo '/tmp/my dir/it'"'"'s ` + "`<version>`" + `' update for v1.2.3.`,
+			`Run sudo '/tmp/my dir/it'"'"'s ` + "`<version>`" + `' update for v1.2.3`,
 		}},
 		{"a value shows its control characters instead of sending them", "slots", map[string]string{"executable": "a\x1b[31m\nb\u009bc", "version": "1"}, []string{
-			`Run sudo a\x1b[31m\nb\u009bc update for 1.`,
+			`Run sudo a\x1b[31m\nb\u009bc update for 1`,
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -195,9 +195,40 @@ func TestHintsRefusals(t *testing.T) {
 
 func TestHintsReadTheEmbeddedTable(t *testing.T) {
 	got, err := Hints("cli-daemon-offline", nil)
-	want := []string{"Start the daemon with gaia start.", "Check its state with gaia status."}
+	want := []string{"Start the daemon with gaia start", "Check its state with gaia status"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("Hints = %q, %v; want %q", got, err, want)
+	}
+}
+
+// A full stop behind a command is copied with it: `--yes.` is no flag, and
+// `gaia_version=0.0.3.` is no release.
+func TestHintsEndAtTheCommand(t *testing.T) {
+	slot := regexp.MustCompile("<([a-z-]+)>")
+	entries, checked := load(t), 0
+	for _, e := range entries {
+		values := map[string]string{}
+		for _, fix := range e.Fix {
+			for _, m := range slot.FindAllStringSubmatch(fix, -1) {
+				values[m[1]] = "value"
+			}
+		}
+		hints, err := HintsFrom(entries, e.ID, values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, fix := range e.Fix {
+			if !strings.HasSuffix(fix, "`.") {
+				continue
+			}
+			checked++
+			if strings.HasSuffix(hints[i], ".") {
+				t.Errorf("%s: the full stop belongs to no command: %q", e.ID, hints[i])
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no row ends a sentence with a command, so nothing was checked")
 	}
 }
 

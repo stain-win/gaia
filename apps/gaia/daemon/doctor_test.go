@@ -2,8 +2,15 @@ package daemon
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -928,11 +935,83 @@ func newBundle(t *testing.T, dir, name string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, crt := range []string{"ca.crt", name + ".crt"} {
-		writeTestCert(t, filepath.Join(dir, crt), time.Now().Add(-time.Hour), time.Now().Add(365*24*time.Hour))
-	}
+	writeBundleCerts(t, filepath.Join(dir, "ca.crt"), filepath.Join(dir, name+".crt"))
 	writeBundleFile(t, filepath.Join(dir, name+".key"), "not a key\x00\xff", 0o600)
 	return dir
+}
+
+// writeBundleCerts writes a new CA and a client certificate that it signed.
+func writeBundleCerts(t *testing.T, caPath, clientPath string) {
+	t.Helper()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Gaia test CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	client := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "svc"},
+		NotBefore:    ca.NotBefore,
+		NotAfter:     ca.NotAfter,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	for _, c := range []struct {
+		path     string
+		template *x509.Certificate
+		public   *ecdsa.PublicKey
+	}{{caPath, ca, &caKey.PublicKey}, {clientPath, client, &clientKey.PublicKey}} {
+		der, err := x509.CreateCertificate(rand.Reader, c.template, ca, c.public, caKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeBundleFile(t, c.path, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), 0o600)
+	}
+}
+
+// A service cannot connect without the CA that signed its certificate, so a
+// folder that lacks it, or holds another daemon's, does not pass.
+func TestDoctorBundle_CA(t *testing.T) {
+	for _, row := range []struct {
+		name  string
+		spoil func(t *testing.T, caPath string)
+		says  string
+	}{
+		{"missing", func(t *testing.T, caPath string) {
+			if err := os.Remove(caPath); err != nil {
+				t.Fatal(err)
+			}
+		}, "no CA certificate at "},
+		{"not a certificate", func(t *testing.T, caPath string) {
+			writeBundleFile(t, caPath, "not a certificate", 0o600)
+		}, "holds no certificate"},
+		{"of another daemon", func(t *testing.T, caPath string) {
+			writeBundleCerts(t, caPath, filepath.Join(t.TempDir(), "other.crt"))
+		}, "does not verify against the CA in "},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			dir := newBundle(t, filepath.Join(t.TempDir(), "certs"), "svc")
+			row.spoil(t, filepath.Join(dir, "ca.crt"))
+			valid, _ := bundleResults(t, dir)
+			if valid.Status != CheckFail || !strings.Contains(valid.Message, row.says) || strings.ContainsAny(valid.Message, "\r\n") {
+				t.Errorf("cert.valid = %+v, want a failure on one line that says %q", valid, row.says)
+			}
+			if valid.Remediation != nil {
+				t.Errorf("offers %q, which cannot bring the CA back", valid.Remediation.Command)
+			}
+		})
+	}
 }
 
 func writeBundleFile(t *testing.T, path, content string, mode os.FileMode) {

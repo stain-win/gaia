@@ -209,15 +209,15 @@ test('the ansible guide keeps the step-1 Requires line and states re-run behavio
   assert.match(sections['6'], /after the install, configuration and certificate steps have already run/, 'the page says what has run when the play stops')
 })
 
-test('the role and its README do not claim that a stopped play changed nothing (RO-04)', async () => {
+test('the role and the Ansible page do not claim that a stopped play changed nothing (RO-04)', async () => {
   const root = path.join(APP_DIR, '..', '..')
-  const files = ['deploy/ansible/README.md', 'deploy/ansible/roles/gaia/tasks/passphrase.yml', 'deploy/ansible/roles/gaia/tasks/service.yml']
+  const files = [`apps/docs/${GUIDE}`, 'deploy/ansible/roles/gaia/tasks/passphrase.yml', 'deploy/ansible/roles/gaia/tasks/service.yml']
   for (const file of files) {
     const text = await readFile(path.join(root, file), 'utf8')
     assert.doesNotMatch(text, /nothing was changed|before anything is changed|changes nothing before/i, `${file} claims a stopped play changed nothing`)
   }
-  const readme = await readFile(path.join(root, 'deploy/ansible/README.md'), 'utf8')
-  assert.match(readme, /after the install, configuration and\s+certificate steps have already run/, 'the troubleshooting entry says what ran before the stop')
+  const guide = await readFile(path.join(APP_DIR, GUIDE), 'utf8')
+  assert.match(guide, /after the install, configuration and\s+certificate steps have already run/, 'the troubleshooting entry says what ran before the stop')
 })
 
 // What the deployment pages took over from the deployment READMEs (D-04, plan 05-15).

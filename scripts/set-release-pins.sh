@@ -19,7 +19,8 @@
 # Not touched: since.yaml (which release a command first shipped in) is history.
 # The client versions, in examples/ and on the pages, move in a follow-up change:
 # a commit cannot contain its own Go module version, and the npm and crates
-# packages are published after the tag (apps/docs/README.md).
+# packages are published after the tag. After the release, see
+# apps/docs/content/contributing/releasing.md.
 #
 # Environment:
 #   RELEASE_PINS_ROOT   the tree to change (default: this repository)

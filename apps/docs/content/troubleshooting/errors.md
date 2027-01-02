@@ -1,11 +1,11 @@
 ---
 title: "Error messages"
-description: "Every Gaia error message with its cause and its fix."
+description: "Gaia's error messages, each with its cause and its fix."
 ---
 
 # Error messages
 
-Every Gaia error message with its cause and its fix.
+Gaia's error messages, each with its cause and its fix.
 
 ## All errors
 
@@ -82,6 +82,10 @@ Every Gaia error message with its cause and its fix.
 | `passphrase file has overly permissive mode` [passphrase-file-permissions](#passphrase-file-permissions) | cli, daemon | More users than the owner can read the passphrase file, so Gaia refuses to read it. | Restrict the file to its owner with `chmod 600`. |
 | `new passphrase must be different from current` [passphrase-unchanged](#passphrase-unchanged) | cli, daemon | The new passphrase of a rotation equals the current one. | Run `gaia rotate-password` again with a different new passphrase. |
 | `permission denied` [permission-denied](#permission-denied) | cli, daemon | Either the policy of the client does not allow the read or the list, or the operating system refuses Gaia access to a file that the message names. | Grant the path in the policy of the client with `gaia policy set` when the message names a secret. Give the user that runs Gaia access to the file when the message names one, and keep private keys readable by their owner only. [More about this](/troubleshooting/policy.access). |
+| `the certificate <path> does not verify against the CA in <ca-path>: <error>; copy the whole folder that 'gaia clients register -o' wrote again` [doctor-ca-mismatch](#doctor-ca-mismatch) | doctor | The certificate and the ca.crt in the folder come from different daemons, or the CA has expired. | Copy the whole folder that `gaia clients register -o` wrote, and do not mix files of two daemons. [More about this](/troubleshooting/cert.valid). |
+| `no CA certificate at <path>; copy the whole folder that 'gaia clients register -o' wrote again` [doctor-ca-missing](#doctor-ca-missing) | doctor | The folder of the service has no ca.crt, so the service cannot check the daemon that it connects to. | Copy the whole folder that `gaia clients register -o` wrote, with its `ca.crt`. [More about this](/troubleshooting/cert.valid). |
+| `the CA file <path> holds no certificate; copy the whole folder that 'gaia clients register -o' wrote again` [doctor-ca-not-a-certificate](#doctor-ca-not-a-certificate) | doctor | The ca.crt in the folder is empty or damaged. | Copy the whole folder that `gaia clients register -o` wrote, with its `ca.crt`. [More about this](/troubleshooting/cert.valid). |
+| `could not read the CA certificate: <error>` [doctor-ca-unreadable](#doctor-ca-unreadable) | doctor | The ca.crt in the folder belongs to another user, or it cannot be read. | Run gaia doctor as the user that owns the bundle of the service. [More about this](/troubleshooting/cert.valid). |
 | `certificate at <path> expired on <date>` [doctor-certificate-expired](#doctor-certificate-expired) | doctor | The client certificate is past its end date. | Get a new bundle by following the steps of the check page. [More about this](/troubleshooting/cert.valid). |
 | `the certificate <name> in <path> has a control or non-printable character in its name; rename it and its key` [doctor-certificate-name-unprintable](#doctor-certificate-name-unprintable) | doctor | A certificate name in the folder holds characters that cannot go into a report as they are. | Rename the certificate and its key to the same plain name. |
 | `certificate at <path> could not be parsed` [doctor-certificate-unparsable](#doctor-certificate-unparsable) | doctor | The file is not a PEM certificate, or it is damaged. | Replace it with the certificate of the bundle, following the steps of the check page. [More about this](/troubleshooting/cert.valid). |
@@ -118,7 +122,7 @@ Every Gaia error message with its cause and its fix.
 | `client already exists` [client-exists](#client-exists) | daemon | A client with this name is already registered, and a revoked client keeps its name. | Choose another name, or use the bundle that the existing client already has. |
 | `client not found` [client-not-found](#client-not-found) | daemon | No client with this name is registered. | Check the name against the clients in the TUI that `gaia` opens. |
 | `client is not registered` [client-not-registered](#client-not-registered) | daemon | The CA signed the certificate, but the database of this daemon has no client with its name. | Register the client with `gaia clients register` and use the bundle that it writes. |
-| `client has been revoked` [client-revoked](#client-revoked) | daemon | The certificate belongs to a client that has been revoked. | Register the application as a new client under another name and give it the new bundle, because a revoked name stays taken. |
+| `client has been revoked` [client-revoked](#client-revoked) | daemon | The certificate belongs to a client that has been revoked. | Ask the operator first, because the client may have been revoked on purpose. If the operator wants it back, register the application as a new client under another name and give it the new bundle, because a revoked name stays taken. |
 | `failed to verify client status` [client-status-unverified](#client-status-unverified) | daemon | The daemon could not read the record of the client while it checked the certificate, so it refused the call. | Read the log of the daemon for the database error. |
 | `cryptographic operation failed` [crypto-failed](#crypto-failed) | daemon | The daemon could not encrypt or decrypt data. | Read the log of the daemon for the underlying error. |
 | `daemon already running` [daemon-already-running](#daemon-already-running) | daemon | A start was requested of a daemon that is already running. | Check the state of the daemon with `gaia status`. |
@@ -157,7 +161,7 @@ Every Gaia error message with its cause and its fix.
 | `daemon is offline or unreachable` [rust-daemon-offline](#rust-daemon-offline) | rust | The client does not currently return this. | Start the daemon with `gaia start`; an offline daemon reaches a Rust service as a `gRPC transport error`. [More about this](/troubleshooting/daemon.reachable). |
 | `invalid configuration: <reason>` [rust-invalid-configuration](#rust-invalid-configuration) | rust | The client does not currently return this. | Check the values given to the client settings. |
 | `secret not found: namespace='<namespace>', id='<id>'` [rust-secret-not-found](#rust-secret-not-found) | rust | The client does not currently return this. | Look up `secret not found`, which reaches a Rust service inside a `gRPC status error`. |
-| `gRPC status error: <error>` [rust-status](#rust-status) | rust | The daemon or the connection answers a request of the Rust client with an error. | Look up the text that follows `message:` on this page. |
+| `gRPC status error: <error>` [rust-status](#rust-status) | rust | The daemon or the connection answers a request of the Rust client with an error. | In the error that your program prints, find the text after `message:`, and look up that text on this page. |
 | `failed to load TLS certificates: <error>` [rust-tls-settings](#rust-tls-settings) | rust | The CA certificate, certificate or key that the Rust client read cannot be used for TLS. | Point the client at the `ca.crt`, certificate and key of one client bundle, unchanged. [More about this](/troubleshooting/cert.valid). |
 | `gRPC transport error: <error>` [rust-transport](#rust-transport) | rust | The connection to the daemon fails before any request, because nothing answers at the address or the TLS handshake fails. | Check that the daemon runs at the address, and that the CA certificate of the client is the one of that daemon. [More about this](/troubleshooting/daemon.reachable). |
 | `For secure connections, caCertFile, clientCertFile, and clientKeyFile are required` [js-certificates-required](#js-certificates-required) | js | The JavaScript client was created without one of its three certificate paths. | Set `caCertFile`, `clientCertFile` and `clientKeyFile` to the files of the client bundle. [More about this](/troubleshooting/cert.valid). |

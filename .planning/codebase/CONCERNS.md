@@ -157,7 +157,7 @@
 
 **Area:** Secret Data Lifetime
 - Files: `apps/gaia/internal/secutil/`, `apps/gaia/encrypt/`
-- Status: Sensitive byte slices are zeroed via `secutil.Wipe(buf)` in defer blocks
+- Status: Sensitive byte slices are zeroed via `secutil.WipeBytes(buf)` in defer blocks
 - Coverage: Not all sensitive data paths have explicit tests for wiping
 - Recommendation: Add explicit tests verifying `Wipe()` is called after key derivation and decryption
 

@@ -108,8 +108,8 @@ func TestDaemonErrorsPrintTheirRows(t *testing.T) {
 		err   *GaiaError
 		first string
 	}{
-		{"cli-daemon-offline", ErrDaemonOffline(), "Start the daemon with gaia start."},
-		{"cli-daemon-locked", ErrDaemonLocked(), "Unlock it with gaia unlock."},
+		{"cli-daemon-offline", ErrDaemonOffline(), "Start the daemon with gaia start"},
+		{"cli-daemon-locked", ErrDaemonLocked(), "Unlock it with gaia unlock"},
 	} {
 		t.Run(row.id, func(t *testing.T) {
 			want, err := errorcatalog.Hints(row.id, nil)
@@ -148,7 +148,7 @@ func changeRow(t *testing.T, id string, fix ...string) {
 func TestChangedRowChangesThePrintedBox(t *testing.T) {
 	changeRow(t, "cli-daemon-locked", "Say `open sesame`.")
 	got := FormatError(ErrDaemonLocked())
-	if !strings.Contains(got, "1. Say open sesame.") {
+	if !strings.Contains(got, "1. Say open sesame") {
 		t.Errorf("output does not follow the changed row:\n%s", got)
 	}
 }

@@ -74,10 +74,12 @@
 
 - From 05-14: HIGH: Go `gaiatest.NewServer` cannot be used
   status: open
+  **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** `Server.CertDir` in `libs/go/gaiatest/server.go` points at `gaia-dev/certs`, but `gaia start --ephemeral` writes the certificates to its own temporary folder (`configureEphemeralMode` in `apps/gaia/cmd/daemon.go`). The Go page warns about it.
 
 - From 05-14: each `gaiatest.NewServer` run leaves private keys behind
   status: open
+  **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
   **What:** `Cleanup` kills the daemon, so its `gaia-ephemeral-*` folder with `ca.key` and `gaia_client.key` stays in the system temp folder.
 
 - From 05-14: the tests of `libs/go` fail outside this repository
@@ -134,7 +136,8 @@
 
 - From 05-16: the Rust `gaiatest` is not on the Rust page
   status: open
-  **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default; the user has not decided.
+  **Decision:** user, 2027-01-02: fix in the pull request after phase 05.
+  **What:** It is not compiled into the crate. The plan asked for a warning on both unfinished test servers; only the JavaScript one is published. The orchestrator chose this default. See the decision above.
 
 - From 05-18: HIGH: `make clean` deletes hand-written source
   status: resolved by 83ca8a6
@@ -235,3 +238,26 @@
   **Seen:** in CI on pull request 16, and in repeat runs of that check with a slowed-down Chrome: 3 of 56 with Next.js 16.1.7, 8 of 51 with 16.5.3. Both have it; whether 16.5.3 has it more often is not settled.
   **Likely cause (not proven):** `use-transition.js` of Headless UI 2.2.10, which Nextra uses, skips its cleanup when an opening animation is interrupted by closing.
   **Fix:** the panel no longer fades. Repeat runs with a slowed-down Chrome: stuck in 17 of 41 before, 0 of 94 after. Look again at every Nextra upgrade: the build stops if the component changed.
+
+- From 05-23: parts of the old root README were not on the site
+  status: closed (2027-01-02)
+  **What:** the Express.js example, "Areas for Contribution" and the TUI's status-message bar were added.
+
+- From 05-23: the README inside a release archive has broken images
+  status: open
+  **What:** `.goreleaser.yaml` packs `README.md` without the logo and `demo/`. It was so before the README was cut.
+
+- From 05-24: what the published client packages lack
+  status: closed (2027-01-02)
+  **What:** the npm package got its LICENSE file and `engines` field, the crate its two examples, and the withdrawn `pin-project-lite` 0.2.16 in `libs/rust/Cargo.lock` is now 0.2.19.
+- From 05-25: the dev image has no page
+  status: open
+  **What:** `make docker-dev` is still there, but 05-15 dropped the dev image section of the Docker README because the image did not start, and no page names it.
+
+- From 05-26: `gaia secrets export` drops null characters without saying so
+  status: open
+  **What:** `/operations/secrets` now says it. The command itself should warn or keep them.
+
+- From 05-26: small errors left in the repository's guides
+  status: closed (2027-01-02)
+  **What:** the name of the wipe function, `make debug_build`, the tonic version in STACK.md and the note on `nx` are corrected.

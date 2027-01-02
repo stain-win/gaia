@@ -74,8 +74,8 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 - @grpc/grpc-js 1.9.0 — gRPC client for Node.js/browser
 - @grpc/proto-loader 0.7.10 — Dynamic proto loading (no code generation at runtime)
 - google-protobuf 3.21.0 — Protocol Buffers runtime
-- tonic 0.11 — gRPC client with TLS support
-- prost 0.12 — Protocol Buffers serialization
+- tonic 0.14 — gRPC client with TLS support
+- prost 0.14 — Protocol Buffers serialization
 - tokio 1.0 — Async runtime (multi-threaded)
 - thiserror 1.0 — Error type definitions
 - serde 1.0 + serde_json 1.0 — JSON serialization
@@ -354,7 +354,7 @@ This is the test that decides everything. If an agent gets stuck, a human would 
 - **Threading:** Single gRPC server goroutine per daemon (no worker pools). Concurrent requests handled by gRPC's built-in goroutine-per-request model.
 - **Global state:** `Daemon` struct holds mutable state: `key` (master key in memory), `isLocked`, `db` connection, `server`. All guarded by `dbLock` (RWMutex) for DB access.
 - **Circular imports:** None detected. Clear dependency hierarchy: CLI → gRPC → Daemon → Crypto/Storage.
-- **Memory of secrets:** Master key wiped after stop; individual secret operations use `secutil.Wipe()` to zero sensitive buffers immediately after use.
+- **Memory of secrets:** Master key wiped after stop; individual secret operations use `secutil.WipeBytes()` to zero sensitive buffers immediately after use.
 - **Database locks:** `dbLock` is held during DB operations; generally brief. No deadlock patterns observed due to single-threaded daemon model.
 - **Timeout enforcement:** gRPC keepalive policy at server layer; individual operation timeouts configurable via `config.Daemon.Timeout`.
 
