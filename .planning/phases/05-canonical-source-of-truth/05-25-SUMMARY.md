@@ -15,12 +15,12 @@ provides:
 affects: [05-26, verification]
 
 actuals:
-  tokens: 83500
+  tokens: 92000
   basis: touched
   tasks: 2
-  commits: 4
+  commits: 6
 plan_head_before: c804f8e5163b6d4fb2d4753beaacda0b14ba34c4
-plan_head_after: 1a731433ff3db6f823b07c61755da8d91962530b
+plan_head_after: c860be33330c012ff8b4de2ce7aa960c14ccf3d4
 
 tech-stack:
   added: []
@@ -41,6 +41,7 @@ key-files:
     - Makefile
     - apps/docs/content/contributing/docs-site.md
     - apps/docs/content/contributing/releasing.md
+    - apps/docs/content/deployment/ansible.md
     - apps/docs/test/ansible-rerun.test.mjs
     - apps/docs/test/readme-pointers.test.mjs
 
@@ -95,8 +96,11 @@ coverage:
       - kind: unit
         ref: "apps/docs/test/readme-pointers.test.mjs#the docs links of the harness README are published pages"
         status: pass
+      - kind: unit
+        ref: "apps/docs/test/harness-page.test.mjs#no page and no raw skill holds one of the names (the plan's prohibition: grading details stay off the site)"
+        status: pass
       - kind: other
-        ref: "run.sh --verify-freeze (freeze ok); no other harness file changed; 1025 lines; only the Purpose heading is gone"
+        ref: "run.sh --verify-freeze (freeze ok); no other harness file changed; 1026 lines; only the Purpose heading is gone"
         status: pass
     human_judgment: true
     rationale: "The harness rules decide the phase's core-value test; a person should read the new introduction"
@@ -108,7 +112,7 @@ coverage:
         status: pass
     human_judgment: false
 
-duration: 5min
+duration: 12min
 completed: 2027-01-02
 status: complete
 ---
@@ -119,11 +123,11 @@ status: complete
 
 ## Performance
 
-- **Duration:** about 5 min from the recorded start, which was taken after the required reading
+- **Duration:** about 12 min from the recorded start, which was taken after the required reading
 - **Started:** 2027-01-02T11:56:27Z
-- **Completed:** 2027-01-02T12:01:51Z (measured before the summary commit)
+- **Completed:** 2027-01-02T12:08:48Z (measured after the last content commit)
 - **Tasks:** 2
-- **Files:** 12 modified, none deleted; 60 lines added, 1064 removed (before this summary)
+- **Files:** 13 modified, none deleted; 68 lines added, 1071 removed (without `.planning/`)
 
 ## Accomplishments
 
@@ -137,12 +141,15 @@ status: complete
 
 1. **Task 1:** `25f3fc8` (test), `d5edcad` (feat)
 2. **Task 2:** `7a9f34d` (docs: rest of the README to the site), `1a73143` (docs: the cut)
+3. **Both, after a review of the result:** `c860be3` (docs: last facts and a harness reference)
+
+Summary commits: `11c2991` and the one that holds this text.
 
 ## TDD Gate Compliance
 
 - **RED:** `25f3fc8`. `deploy/docker/README.md` and `deploy/ansible/README.md` are pointers: both failed on their assertion (10 pass, 2 fail). `check tdd-red-evidence` returned `RED_EVIDENCE_OK`. By inspection the target ran and failed for the planned reason: the old headings, 13 code blocks in the Ansible file and no pointer sentence.
 - The repointed Ansible test passed at once against the page, as the plan expected; it is not the RED.
-- **GREEN:** `d5edcad`. The docs tests passed (812 tests, 810 passed, 2 skipped).
+- **GREEN:** `d5edcad`. The docs tests passed (812 tests, 810 passed, 2 skipped); after the last commit, 816 tests, 814 passed, 0 failed, 2 skipped.
 - **REFACTOR:** none.
 
 ## The docs README against the page
@@ -158,14 +165,28 @@ Added to `/contributing/docs-site`, each because it was in the README, not on th
 - what a client proof must show
 - why zod 4.4 fails (Nextra's `Layout` validation)
 - the site does not need `sharp`
+- nothing from a request reaches a redirect's `Location`
+- a guide page needs at least one `sh` block
+- no `go.sum` is committed for the sample app, and what the pin tests catch
+
+Left out beyond the 05-20 list, as detail of the implementation or of one CI file: the names of the build scripts, the `\<name\>` escape, that the drift job never commits and fails on whitespace, and that the CI guide job passes the spec and client in quoted environment variables.
 
 The accepted advisories are the page's list. `npm audit` on 2027-01-02 named only packages that list covers (and their dependents); `sharp` and `postcss` are not among them.
 
 ## Harness README
 
+- The sentence "with the commands above" under "The two real runs" pointed at the removed commands; it now names the linked page.
 - Removed: the opening description, the `Purpose` section, the tool list, the two credentials and the two command blocks.
 - Kept: every other heading and line, including the run details under Running.
-- `run.sh --verify-freeze` printed `freeze ok (frozen)` before and after. The selftest and the real runs were not run.
+- `run.sh --verify-freeze` printed `freeze ok (frozen)` before and after.
+
+## Checks not run
+
+- Live-site check (`verify-site.mjs`): nothing was pushed, so the public site cannot show these changes.
+- `make docs-check-drift`: no generated page or its source changed.
+- Guide specs: only prose changed on the pages, no `sh` block.
+- Harness runner and self tests, and real agent runs: the plan names none, and no script of the harness changed.
+- The container image (`make docs-up`): the plan names no image check.
 
 ## Decisions Made
 
@@ -185,9 +206,15 @@ The accepted advisories are the page's list. `npm audit` on 2027-01-02 named onl
 - **Fix:** Rewrote the help line and the comment above the target. The harness watches the `Makefile` during a run, so a merge during a run would be reported there.
 - **Committed in:** `1a73143`
 
-Besides these, `apps/docs/content/contributing/docs-site.md` and `releasing.md` are outside `files_modified`, as the plan's action and the logged finding from 05-20 ask. `shipped-surfaces.test.mjs` needed no change: its floors still hold.
+**3. [Rule 2 - Missing] Two facts of the Ansible README were on no page**
+- **Found during:** review after Task 2
+- **Issue:** The refusal of a passphrase path that is a symlink or not a regular file, and the `getfacl` check of the Docker ACL. 05-15 counted their sections as covered, so the cut removed the only copy (D-04).
+- **Fix:** One sentence for each on `/deployment/ansible`. The refusal was checked in `tasks/passphrase.yml`; the command got `sudo`, as the role keeps `/etc/gaia` closed to other users.
+- **Committed in:** `c860be3`
 
-**Total deviations:** 2 auto-fixed (1 blocking, 1 bug). **Impact:** none on scope.
+Besides these, the pages under `apps/docs/content/` are outside `files_modified`, as the plan's action and the logged finding from 05-20 ask. `shipped-surfaces.test.mjs` needed no change: its floors still hold.
+
+**Total deviations:** 3 auto-fixed (1 blocking, 1 bug, 1 missing). **Impact:** none on scope.
 
 ## Issues Encountered
 
@@ -195,8 +222,7 @@ Found, not fixed, not part of this plan:
 
 1. The root `CLAUDE.md` (lines 385 and 394) sends a reader to the two deployment READMEs for certificate volumes, variables and the role structure. They now only point at the site.
 2. `harness/core-value/README.md` says the pages download tag `v0.0.1-rc.17`; `apps/docs/data/release.yaml` says `v0.0.2`.
-3. Two facts of the Ansible README are not on `/deployment/ansible`: the play refuses a passphrase path that is a symlink or not a regular file, and `getfacl /etc/gaia/certs/` checks the Docker ACL. 05-15 counted their sections as covered.
-4. The dev image section of the Docker README is not on the site (05-15 dropped it: the image does not start). `make docker-dev` remains.
+3. The dev image section of the Docker README is not on the site (05-15 dropped it: the image does not start). `make docker-dev` remains.
 
 ## User Setup Required
 
@@ -208,7 +234,7 @@ None.
 
 ## Next Phase Readiness
 
-- The new text of the two contributing pages is on the public site only after it is built from `main`.
+- The new text of the two contributing pages and the Ansible page is on the public site only after it is built from `main`.
 - `DOCS-08` is not marked complete: `requirements.ready-ids` reports it blocked by a sibling plan.
 
 ---
@@ -217,4 +243,4 @@ None.
 
 ## Self-Check: PASSED
 
-The six changed READMEs exist, commits `25f3fc8`, `d5edcad`, `7a9f34d` and `1a73143` are ancestors of HEAD, and `uat.classify-coverage` read the coverage block (exit 0, no errors).
+The six changed READMEs exist, commits `25f3fc8`, `d5edcad`, `7a9f34d`, `1a73143` and `c860be3` are ancestors of HEAD, and `uat.classify-coverage` read the coverage block (exit 0, no errors).
