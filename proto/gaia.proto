@@ -102,7 +102,8 @@ service GaiaAdmin {
   rpc ImportSecrets(stream ImportSecretsRequest) returns (ImportSecretsResponse);
   // ListSecretsStream streams every secret of one client, one message per secret.
   //
-  // Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client
+  // Requires the daemon to be unlocked. Values are sent exactly as stored. A secret that the
+  // daemon cannot decrypt is left out, unless the request sets report_unreadable. The client
   // name is not validated. Failures end the stream with an error whose code is UNKNOWN, including
   // when the daemon is locked or the client is not registered.
   rpc ListSecretsStream(ListSecretsRequest) returns (stream ListSecretsStreamResponse);
@@ -418,6 +419,9 @@ message ListSecretsRequest {
   // Name of a registered client. ListSecrets validates it against the naming rules;
   // ListSecretsStream does not.
   string client_name = 1;
+  // Only for ListSecretsStream: also name the secrets the daemon cannot decrypt, in messages
+  // with unreadable set. Without it they are left out, and only the daemon's log tells of them.
+  bool report_unreadable = 2;
 }
 
 // ListSecretsStreamResponse is one secret of a ListSecretsStream.
@@ -426,6 +430,9 @@ message ListSecretsStreamResponse {
   string namespace = 1;
   // The secret, with its plaintext value.
   Secret secret = 2;
+  // The daemon could not decrypt this secret, so its value is empty. Sent only when the request
+  // sets report_unreadable.
+  bool unreadable = 3;
 }
 
 // Policy is the access policy of one client: a list of path rules. A GetSecret call is allowed

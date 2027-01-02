@@ -659,6 +659,14 @@
   docs: /troubleshooting/cert.valid
 
 # gaia update
+- id: cli-export-incomplete
+  surfaces: [cli]
+  message: "the export is incomplete, secrets skipped: <count>"
+  cause: "The daemon could not decrypt some secrets. The lines above the message name them. The file holds all the others."
+  fix:
+    - "Do not use the file as a full backup."
+    - "Restore the named secrets from an earlier backup, or store them again, and then repeat the export."
+  docs: /operations/secrets
 - id: cli-update-check
   surfaces: [cli]
   message: "Failed to check for updates"

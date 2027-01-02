@@ -175,7 +175,7 @@ The exported file structure:
   }
 }
 
-This format is compatible with the 'gaia secrets import' command.`,
+The JSON output can be read back with 'gaia secrets import'. YAML cannot.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if exportNamespace != "" && exportClient == "" {
 			return fmt.Errorf("--namespace requires --client to be specified")
@@ -184,6 +184,9 @@ This format is compatible with the 'gaia secrets import' command.`,
 		if exportFormat != "json" && exportFormat != "yaml" {
 			return fmt.Errorf("invalid format: %s (must be json or yaml)", exportFormat)
 		}
+
+		// The flags are fine from here on, so the help would only bury an error.
+		cmd.SilenceUsage = true
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // Increased timeout for potentially large exports
 		defer cancel()
@@ -197,95 +200,128 @@ This format is compatible with the 'gaia secrets import' command.`,
 
 		adminClient := pb.NewGaiaAdminClient(conn)
 
-		var encoder StreamEncoder
-		if exportFormat == "yaml" {
-			encoder = NewYAMLStreamEncoder(os.Stdout)
-		} else {
-			encoder = NewJSONStreamEncoder(os.Stdout)
-		}
+		return exportSecrets(ctx, adminClient, exportOptions{
+			client: exportClient, namespace: exportNamespace, format: exportFormat,
+		}, os.Stdout, os.Stderr)
+	},
+}
 
-		if err := encoder.Start(); err != nil {
+// exportOptions selects what an export holds and how it is written.
+type exportOptions struct {
+	client    string
+	namespace string
+	format    string
+}
+
+// exportSecrets writes the selected secrets to out. A secret that the daemon
+// cannot read is named on warn and left out. The export is then still complete
+// in form, but the function returns an error, so that nobody takes it for a full
+// backup.
+func exportSecrets(ctx context.Context, adminClient pb.GaiaAdminClient, opts exportOptions, out, warn io.Writer) error {
+	var encoder StreamEncoder
+	if opts.format == "yaml" {
+		encoder = NewYAMLStreamEncoder(out)
+	} else {
+		encoder = NewJSONStreamEncoder(out)
+	}
+
+	if err := encoder.Start(); err != nil {
+		return err
+	}
+
+	skipped := 0
+
+	// Helper function to process a single client
+	processClient := func(clientName string) error {
+		if err := encoder.StartClient(clientName); err != nil {
 			return err
 		}
 
-		// Helper function to process a single client
-		processClient := func(clientName string) error {
-			if err := encoder.StartClient(clientName); err != nil {
-				return err
-			}
+		stream, err := adminClient.ListSecretsStream(ctx, &pb.ListSecretsRequest{ClientName: clientName, ReportUnreadable: true})
+		if err != nil {
+			return fmt.Errorf("failed to start stream for client %s: %w", clientName, err)
+		}
 
-			stream, err := adminClient.ListSecretsStream(ctx, &pb.ListSecretsRequest{ClientName: clientName})
+		// We need to group secrets by namespace as they come in.
+		// The stream returns namespace with every secret.
+		// Ideally the stream is sorted by namespace?
+		// BoltDB iterates by key (client+namespace+secret), so yes, it is sorted by namespace!
+		// We can track current namespace change.
+
+		var currentNamespace string
+		firstNamespaceProcessed := false
+
+		for {
+			resp, err := stream.Recv()
 			if err != nil {
-				return fmt.Errorf("failed to start stream for client %s: %w", clientName, err)
+				if err == io.EOF {
+					break
+				}
+				return fmt.Errorf("stream error: %w", err)
 			}
 
-			// We need to group secrets by namespace as they come in.
-			// The stream returns namespace with every secret.
-			// Ideally the stream is sorted by namespace?
-			// BoltDB iterates by key (client+namespace+secret), so yes, it is sorted by namespace!
-			// We can track current namespace change.
+			// Filter by namespace if specified
+			if opts.namespace != "" && resp.Namespace != opts.namespace {
+				continue
+			}
 
-			var currentNamespace string
-			firstNamespaceProcessed := false
+			if resp.Unreadable {
+				skipped++
+				_, _ = fmt.Fprintf(warn, "Skipped %s/%s/%s: the daemon cannot decrypt it\n", clientName, resp.Namespace, resp.Secret.Id)
+				continue
+			}
 
-			for {
-				resp, err := stream.Recv()
-				if err != nil {
-					if err == io.EOF {
-						break
-					}
-					return fmt.Errorf("stream error: %w", err)
-				}
-
-				// Filter by namespace if specified
-				if exportNamespace != "" && resp.Namespace != exportNamespace {
-					continue
-				}
-
-				if resp.Namespace != currentNamespace || !firstNamespaceProcessed {
-					if firstNamespaceProcessed {
-						if err := encoder.EndNamespace(); err != nil {
-							return err
-						}
-					}
-					if err := encoder.StartNamespace(resp.Namespace); err != nil {
+			if resp.Namespace != currentNamespace || !firstNamespaceProcessed {
+				if firstNamespaceProcessed {
+					if err := encoder.EndNamespace(); err != nil {
 						return err
 					}
-					currentNamespace = resp.Namespace
-					firstNamespaceProcessed = true
 				}
-
-				if err := encoder.WriteSecret(resp.Secret.Id, resp.Secret.Value); err != nil {
+				if err := encoder.StartNamespace(resp.Namespace); err != nil {
 					return err
 				}
+				currentNamespace = resp.Namespace
+				firstNamespaceProcessed = true
 			}
 
-			if firstNamespaceProcessed {
-				if err := encoder.EndNamespace(); err != nil {
-					return err
-				}
-			}
-
-			return encoder.EndClient()
-		}
-
-		if exportClient != "" {
-			if err := processClient(exportClient); err != nil {
+			if err := encoder.WriteSecret(resp.Secret.Id, resp.Secret.Value); err != nil {
 				return err
 			}
-		} else {
-			listResp, err := adminClient.ListClients(ctx, &pb.ListClientsRequest{})
-			if err != nil {
-				return fmt.Errorf("failed to list clients: %w", err)
-			}
+		}
 
-			for _, client := range listResp.Clients {
-				if err := processClient(client.Name); err != nil {
-					return fmt.Errorf("failed to export client %s: %w", client.Name, err)
-				}
+		if firstNamespaceProcessed {
+			if err := encoder.EndNamespace(); err != nil {
+				return err
 			}
 		}
 
-		return encoder.End()
-	},
+		return encoder.EndClient()
+	}
+
+	if opts.client != "" {
+		if err := processClient(opts.client); err != nil {
+			return err
+		}
+	} else {
+		listResp, err := adminClient.ListClients(ctx, &pb.ListClientsRequest{})
+		if err != nil {
+			return fmt.Errorf("failed to list clients: %w", err)
+		}
+
+		for _, client := range listResp.Clients {
+			if err := processClient(client.Name); err != nil {
+				return fmt.Errorf("failed to export client %s: %w", client.Name, err)
+			}
+		}
+	}
+
+	if err := encoder.End(); err != nil {
+		return err
+	}
+	if skipped > 0 {
+		// Not a plain error: reportError would repeat that on stdout, in the file.
+		return NewGaiaError(ErrCodeUnknown, fmt.Sprintf("the export is incomplete, secrets skipped: %d", skipped), nil).
+			withRowHints("cli-export-incomplete", nil)
+	}
+	return nil
 }

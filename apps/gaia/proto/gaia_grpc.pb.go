@@ -141,7 +141,8 @@ type GaiaAdminClient interface {
 	ImportSecrets(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ImportSecretsRequest, ImportSecretsResponse], error)
 	// ListSecretsStream streams every secret of one client, one message per secret.
 	//
-	// Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client
+	// Requires the daemon to be unlocked. Values are sent exactly as stored. A secret that the
+	// daemon cannot decrypt is left out, unless the request sets report_unreadable. The client
 	// name is not validated. Failures end the stream with an error whose code is UNKNOWN, including
 	// when the daemon is locked or the client is not registered.
 	ListSecretsStream(ctx context.Context, in *ListSecretsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ListSecretsStreamResponse], error)
@@ -485,7 +486,8 @@ type GaiaAdminServer interface {
 	ImportSecrets(grpc.ClientStreamingServer[ImportSecretsRequest, ImportSecretsResponse]) error
 	// ListSecretsStream streams every secret of one client, one message per secret.
 	//
-	// Requires the daemon to be unlocked. Null bytes are removed from streamed values. The client
+	// Requires the daemon to be unlocked. Values are sent exactly as stored. A secret that the
+	// daemon cannot decrypt is left out, unless the request sets report_unreadable. The client
 	// name is not validated. Failures end the stream with an error whose code is UNKNOWN, including
 	// when the daemon is locked or the client is not registered.
 	ListSecretsStream(*ListSecretsRequest, grpc.ServerStreamingServer[ListSecretsStreamResponse]) error

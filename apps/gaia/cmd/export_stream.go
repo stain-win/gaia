@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
+	"strconv"
+	"strings"
 )
 
 // StreamEncoder handles streaming output for secrets export.
@@ -115,21 +118,19 @@ func NewYAMLStreamEncoder(w io.Writer) *YAMLStreamEncoder {
 func (e *YAMLStreamEncoder) Start() error { return nil }
 
 func (e *YAMLStreamEncoder) StartClient(name string) error {
-	_, err := fmt.Fprintf(e.w, "%s:\n", name)
+	_, err := fmt.Fprintf(e.w, "%s:\n", yamlName(name))
 	return err
 }
 
 func (e *YAMLStreamEncoder) StartNamespace(name string) error {
-	_, err := fmt.Fprintf(e.w, "  %s:\n", name)
+	_, err := fmt.Fprintf(e.w, "  %s:\n", yamlName(name))
 	return err
 }
 
 func (e *YAMLStreamEncoder) WriteSecret(key, value string) error {
-	escapedValue := value
-	if containsSpecialChars(value) {
-		escapedValue = fmt.Sprintf("%q", value)
-	}
-	_, err := fmt.Fprintf(e.w, "    %s: %s\n", key, escapedValue)
+	// Always quoted: without quotes YAML reads values such as true, 0123 or an
+	// empty one as something else than text. The escapes of Go are valid in YAML.
+	_, err := fmt.Fprintf(e.w, "    %s: %s\n", yamlName(key), strconv.Quote(value))
 	return err
 }
 
@@ -137,16 +138,20 @@ func (e *YAMLStreamEncoder) EndNamespace() error { return nil }
 func (e *YAMLStreamEncoder) EndClient() error    { return nil }
 func (e *YAMLStreamEncoder) End() error          { return nil }
 
-// containsSpecialChars checks if a string contains special YAML characters
-// Copied from secrets.go, can be refactored to be shared or just duplicated for simplicity here
-func containsSpecialChars(s string) bool {
-	specialChars := []rune{':', '#', '\'', '"', '\n', '\t'}
-	for _, char := range s {
-		for _, special := range specialChars {
-			if char == special {
-				return true
-			}
-		}
+// yamlWord matches a name that is text in every YAML version when it is written
+// without quotes, once the words in yamlReserved are left out.
+var yamlWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
+
+var yamlReserved = map[string]bool{
+	"null": true, "true": true, "false": true,
+	"y": true, "n": true, "yes": true, "no": true, "on": true, "off": true,
+}
+
+// yamlName writes a client, namespace or secret name as a YAML key. It is quoted
+// only when YAML would read it as something else than text.
+func yamlName(name string) string {
+	if yamlWord.MatchString(name) && !yamlReserved[strings.ToLower(name)] {
+		return name
 	}
-	return false
+	return strconv.Quote(name)
 }

@@ -195,7 +195,9 @@ rm secrets.json
 
 The result has the same shape as the file above. It holds secrets only: no clients, certificates or policies.
 
-`gaia secrets export` drops every null character (U+0000) from a value and does not say so. A client that reads the value gets it as stored. Do not move such a value through an export and an import, because the import stores it without the character.
+A secret that the daemon cannot decrypt, for example in a damaged database, is not in the file. The command names each one on standard error and ends with the error `the export is incomplete`, so do not take that file for a full backup.
+
+Version 0.0.2 does not tell you about such secrets, and it drops every null character (U+0000) from a value. In YAML it also writes values such as `true` or `0123` without quotes, so another program may not read them as text. Use JSON with that version.
 
 > [!WARNING]
 >

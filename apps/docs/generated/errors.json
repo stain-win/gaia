@@ -153,6 +153,14 @@
     "cause": "No daemon answers at the address that the command uses."
   },
   {
+    "id": "cli-export-incomplete",
+    "surfaces": [
+      "cli"
+    ],
+    "message": "the export is incomplete, secrets skipped: <count>",
+    "cause": "The daemon could not decrypt some secrets. The lines above the message name them. The file holds all the others."
+  },
+  {
     "id": "cli-import-failed",
     "surfaces": [
       "cli"
