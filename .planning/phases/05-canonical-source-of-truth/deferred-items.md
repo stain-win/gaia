@@ -246,7 +246,7 @@
 
 - From 05-24: what the published client packages lack
   status: open
-  **What:** `libs/js` has no LICENSE file, so the npm package ships no license text, and its `package.json` has no `engines` field. The `include` list of `libs/rust/Cargo.toml` leaves out `examples/`, while two `[[example]]` entries name files there.
+  **What:** `libs/js/package.json` has no `engines` field. (The missing LICENSE file was added on 2027-01-02.) The `include` list of `libs/rust/Cargo.toml` leaves out `examples/`, while two `[[example]]` entries name files there.
 
 - From 05-25: the dev image has no page
   status: open
