@@ -146,7 +146,7 @@ To move or remove a page:
 2. Keep the old URL's line in `urls.manifest`.
 3. Run the build.
 
-A line of `redirects.txt` becomes web server configuration, so it holds exactly two same-site paths made of lowercase letters, digits, `.`, `_`, `/` and `-`, without a trailing slash or `.md`. This command also fails when a manifest line of an earlier commit is gone:
+A line of `redirects.txt` becomes web server configuration, so it holds exactly two same-site paths made of lowercase letters, digits, `.`, `_`, `/` and `-`, without a trailing slash or `.md`. Nothing from a request reaches the `Location` of a redirect. This command also fails when a manifest line of an earlier commit is gone:
 
 ```bash
 npm --prefix apps/docs run urls:check-base -- <base-ref>
@@ -160,7 +160,7 @@ A guide page is its own test. The runner executes the page's commands in an empt
 
 **Block rules.** Line 1 of every block is its `cd` command and line 2 is `# Requires:` with comma-separated paths and commands, or `none`; the runner fails a block when one of them is missing. In the integration guides and the skills, a block of several commands also wraps them in a subshell that starts with `set -eu` and the same `cd`, so that a pasted block stops at the first failure. An `export` stays above the subshell, so that it stays set in the reader's shell.
 
-**Expected output.** A `text` block directly after an `sh` block is its expected output: every non-blank line must appear. The last `sh` block of a page needs one. Runnable pages are `.md`, not `.mdx`.
+**Expected output.** A `text` block directly after an `sh` block is its expected output: every non-blank line must appear. A page needs at least one `sh` block, and its last one needs such a `text` block. Runnable pages are `.md`, not `.mdx`.
 
 **Downloads.** A block whose third line is `# step: download key=path` is not run. The runner puts a build from the commit under test at that path instead:
 
@@ -255,9 +255,9 @@ A commit cannot name its own Go version, so client pins move in a second change,
    (cd examples/go-service && GOWORK=off go get github.com/stain-win/gaia/libs/go@<commit> && GOWORK=off go mod tidy)
    ```
 
-2. Put the same version on the `require` line of `deploy/docker/app/go.mod` and in the heredoc of the [Docker Compose guide](/deployment/docker-compose) that writes the sample app's `go.mod`. The two must stay equal byte for byte.
+2. Put the same version on the `require` line of `deploy/docker/app/go.mod` and in the heredoc of the [Docker Compose guide](/deployment/docker-compose) that writes the sample app's `go.mod`. The two must stay equal byte for byte. No `go.sum` is committed there.
 3. Remove the `go` waiver, if there is one.
-4. Run the docs tests.
+4. Run the docs tests. They fail when the two Go programs pin different versions, the heredoc differs or a stale waiver is left.
 
 For Rust and Next.js the pin is the exact version in `examples/rust-actix/Cargo.toml` and `examples/nextjs/package.json`. Move each with its lock file, remove its waiver and run the docs tests; they name the pages and skills that still state the old version.
 

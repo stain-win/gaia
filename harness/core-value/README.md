@@ -294,7 +294,8 @@ Claude has a spend cap (`GAIA_HARNESS_MAX_USD`, default 10); Codex has none.
 
 These are queued for the user (Plan 03-15, Task 2), because they need your
 sign-in and spend tokens. Run them from the main checkout after the phase's
-branches are merged, one agent per terminal, with the commands above, and paste
+branches are merged, one agent per terminal, with the commands of the page linked
+under "Running", and paste
 back for each run: the last line (`HARNESS PASS|FAIL ...`), the checker output it
 prints, and the evidence folder name. Do not paste anything from your credentials;
 `run.sh` prints none. The loop:
