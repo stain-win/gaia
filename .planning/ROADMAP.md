@@ -272,7 +272,7 @@ Plans:
   4. The root README and the three client-library READMEs are short pointers to the docs site — in particular the Rust README no longer documents `get_status`, `is_unlocked`, or `get_namespaces`
   5. Every shipped skill declares an explicit version, and changing a skill's documented interface without bumping that version is caught rather than merged
 
-**Plans:** 25/29 plans executed in 13 waves
+**Plans:** 26/29 plans executed in 13 waves
 
 Plans:
 **Wave 1**
@@ -318,7 +318,7 @@ Plans:
 
 **Wave 10** *(blocked on Wave 9 completion)*
 - [x] 05-21-PLAN.md — The complete ledger, and a test against links to the journal
-- [ ] 05-23-PLAN.md — User puts the docs host online; default host and root README
+- [x] 05-23-PLAN.md — User puts the docs host online; default host and root README
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [x] 05-22-PLAN.md — User names the archive folder and approves the ledger; archive, compare, delete `docs/`
@@ -417,7 +417,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (wi
 | 2. Docs Site & Drift-Proof Reference | 16/16 | Complete    | 2026-12-18 |
 | 3. Hero Deployment & Core-Value Proof | 46/46 | Complete    | 2026-12-27 |
 | 4. Language Reference Integrations | 13/13 | Complete    | 2026-12-28 |
-| 5. Canonical Source of Truth | 25/29 | In Progress | - |
+| 5. Canonical Source of Truth | 26/29 | In Progress | - |
 | 6. MCP Threat Model & Design Gate | 0/TBD | Not started | - |
 | 7. MCP Attributable Admin Surface | 0/TBD | Not started | - |
 | 8. MCP Destructive-Op Guardrails | 0/TBD | Not started | - |
