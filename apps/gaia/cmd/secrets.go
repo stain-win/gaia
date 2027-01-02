@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -219,16 +218,6 @@ type exportOptions struct {
 // in form, but the function returns an error, so that nobody takes it for a full
 // backup.
 func exportSecrets(ctx context.Context, adminClient pb.GaiaAdminClient, opts exportOptions, out, warn io.Writer) error {
-	err := writeExport(ctx, adminClient, opts, out, warn)
-	var gaiaErr *GaiaError
-	if err == nil || errors.As(err, &gaiaErr) {
-		return err
-	}
-	// reportError repeats a plain error on stdout, which is the exported file.
-	return NewGaiaError(ErrCodeUnknown, err.Error(), nil)
-}
-
-func writeExport(ctx context.Context, adminClient pb.GaiaAdminClient, opts exportOptions, out, warn io.Writer) error {
 	var encoder StreamEncoder
 	if opts.format == "yaml" {
 		encoder = NewYAMLStreamEncoder(out)

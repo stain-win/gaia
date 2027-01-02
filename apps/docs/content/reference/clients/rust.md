@@ -386,7 +386,7 @@ pub async fn stop(self)
 
 Stops the daemon and removes its files, private keys included.
 
-Dropping the server does the same, also when a test fails. A test process that is killed cannot clean up: the daemon keeps running then.
+Dropping the server does the same, also when a test fails. If the test process is killed, the daemon is ended and its files are removed too. Windows is the exception: there the daemon keeps running, and its files with the private keys stay in the temporary folder.
 
 ### GaiaTestServerOptions.with\_secret
 

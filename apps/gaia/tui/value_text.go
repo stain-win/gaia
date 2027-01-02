@@ -76,21 +76,31 @@ func newValueField(value *string) *huh.Text {
 		Value(value)
 }
 
+// pasteRefusedMsg says that the value field did not take a paste.
+type pasteRefusedMsg struct{}
+
 // forValueField prepares a message for a form whose focused field may be the
 // value. Pasted line ends arrive as carriage returns from most terminals. The
 // last line break of a single line is dropped: it comes along when a password
-// is copied as a whole line.
+// is copied as a whole line. A paste that the field would change becomes a
+// pasteRefusedMsg.
 func forValueField(form *huh.Form, msg tea.Msg) tea.Msg {
 	key, ok := msg.(tea.KeyMsg)
 	if !ok || !key.Paste {
 		return msg
 	}
-	if field := form.GetFocusedField(); field == nil || field.GetKey() != "value" {
+	field := form.GetFocusedField()
+	if field == nil || field.GetKey() != "value" {
 		return msg
 	}
 	text := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(string(key.Runes))
 	if strings.Count(text, "\n") == 1 {
 		text = strings.TrimSuffix(text, "\n")
+	}
+	// Together with what is there, because the field limits the number of lines.
+	shown, _ := field.GetValue().(string)
+	if !canEditValue(readValue(shown) + text) {
+		return pasteRefusedMsg{}
 	}
 	key.Runes = []rune(showValue(text))
 	return key

@@ -14,27 +14,24 @@ import (
 // server.
 func TestReportError(t *testing.T) {
 	t.Run("GaiaError shows cause and hints on stderr", func(t *testing.T) {
-		var stdout, stderr bytes.Buffer
+		var stderr bytes.Buffer
 		err := NewGaiaError(ErrCodeNetwork, "Failed to check for updates", errors.New("no route to host")).
 			WithHint("Check your internet connection")
 
-		reportError(&stdout, &stderr, fmt.Errorf("wrapped: %w", err))
+		reportError(&stderr, fmt.Errorf("wrapped: %w", err))
 
 		for _, want := range []string{"Failed to check for updates", "no route to host", "Check your internet connection"} {
 			if !strings.Contains(stderr.String(), want) {
 				t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
 			}
 		}
-		if stdout.Len() != 0 {
-			t.Errorf("stdout = %q, want nothing", stdout.String())
-		}
 	})
 
-	t.Run("a plain error is unchanged", func(t *testing.T) {
-		var stdout, stderr bytes.Buffer
-		reportError(&stdout, &stderr, errors.New("plain"))
-		if stdout.String() != "plain\n" || stderr.Len() != 0 {
-			t.Errorf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
+	t.Run("a plain error is not repeated", func(t *testing.T) {
+		var stderr bytes.Buffer
+		reportError(&stderr, errors.New("plain"))
+		if stderr.Len() != 0 {
+			t.Errorf("stderr = %q", stderr.String())
 		}
 	})
 }

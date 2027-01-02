@@ -132,7 +132,7 @@ The certificate in `cert_dir` belongs to a registered client named `gaiatest` wi
 
 ## `GaiaTestServer.stop`
 
-Dropping the server does the same, also when a test fails. A test process that is killed cannot clean up: the daemon keeps running then.
+Dropping the server does the same, also when a test fails. If the test process is killed, the daemon is ended and its files are removed too. Windows is the exception: there the daemon keeps running, and its files with the private keys stay in the temporary folder.
 
 ## Errors
 

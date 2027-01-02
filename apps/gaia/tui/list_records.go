@@ -340,8 +340,13 @@ func (m *inspectorModel) updateEditView(msg tea.Msg) (*inspectorModel, tea.Cmd) 
 		return m, nil
 	}
 
+	msg = forValueField(m.editForm, msg)
+	if refused, ok := msg.(pasteRefusedMsg); ok {
+		return m, func() tea.Msg { return refused }
+	}
+
 	var cmds []tea.Cmd
-	form, cmd := m.editForm.Update(forValueField(m.editForm, msg))
+	form, cmd := m.editForm.Update(msg)
 	if f, ok := form.(*huh.Form); ok {
 		m.editForm = f
 	}
@@ -434,7 +439,6 @@ func (m *inspectorModel) updateDeleteView(msg tea.Msg) (*inspectorModel, tea.Cmd
 			m.refreshSecretItems()
 			m.note(msgInfo, fmt.Sprintf("Deleting '%s'...", m.deleteKey))
 			cmds = append(cmds, deleteRecordFromDaemonCmd(m.config, m.deleteClient, m.deleteNamespace, m.deleteKey))
-		} else {
 		}
 	case huh.StateAborted:
 		m.deleting = false

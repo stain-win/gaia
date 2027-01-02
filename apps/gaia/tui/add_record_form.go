@@ -107,10 +107,15 @@ func (m *addRecordFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	msg = forValueField(m.form, msg)
+	if refused, ok := msg.(pasteRefusedMsg); ok {
+		return m, func() tea.Msg { return refused }
+	}
+
 	var cmd tea.Cmd
 	var updatedForm tea.Model
 
-	updatedForm, cmd = m.form.Update(forValueField(m.form, msg))
+	updatedForm, cmd = m.form.Update(msg)
 	if f, ok := updatedForm.(*huh.Form); ok {
 		m.form = f
 	}

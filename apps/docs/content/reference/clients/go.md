@@ -192,7 +192,7 @@ srv := gaiatest.NewServer(t, gaiatest.WithSecrets(map[string]map[string]string{
 gaiaClient, err := client.NewClient(srv.ClientConfig())
 ```
 
-If the daemon does not start, the test fails with the daemon's own output. A test process that is killed cannot clean up: the daemon keeps running then.
+If the daemon does not start, the test fails with the daemon's own output. If the test run times out or is killed, the daemon is ended and its files are removed all the same. Windows is the exception: there the daemon keeps running, and its files with the private keys stay in the temporary folder.
 
 ### gaiatest.Option
 

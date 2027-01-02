@@ -270,6 +270,6 @@
   status: open
   **What:** `ListSecrets`, which the client libraries, `gaia exec` and the TUI use, still leaves such a secret out with no more than a line in the daemon's log.
 
-- From the pull request after phase 05: a killed Go or Rust test run leaves the test daemon running
+- From the pull request after phase 05: on Windows a killed Go or Rust test run leaves the test daemon running
   status: open
-  **What:** The JavaScript test server has a guard process for this. The Go and Rust pages say that they have none.
+  **What:** The guard process of these two test servers needs `sh`. The client pages say so.

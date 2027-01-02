@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -58,6 +59,7 @@ type Server struct {
 	CertDir string
 
 	cmd    *exec.Cmd
+	guard  *exec.Cmd
 	exited chan struct{} // closed when the daemon process has ended
 	tmpDir string
 	once   sync.Once
@@ -121,6 +123,10 @@ func (s *Server) ClientConfig() client.Config {
 // included. Calling it again does nothing.
 func (s *Server) Cleanup() {
 	s.once.Do(func() {
+		if s.guard != nil {
+			_ = s.guard.Process.Kill()
+			_ = s.guard.Wait()
+		}
 		// SIGTERM lets the daemon wipe its key. Windows has no SIGTERM.
 		if s.cmd.Process.Signal(syscall.SIGTERM) == nil {
 			select {
@@ -182,6 +188,8 @@ func start(cfg serverConfig, dir string) (_ *Server, err error) {
 		}
 	}()
 
+	srv.guard = startGuard(cmd.Process.Pid, dir)
+
 	if err := srv.waitReady(logPath); err != nil {
 		return nil, err
 	}
@@ -195,6 +203,25 @@ func start(cfg serverConfig, dir string) (_ *Server, err error) {
 		return nil, err
 	}
 	return srv, nil
+}
+
+// startGuard starts a process that ends the daemon and removes its files when
+// the test process ends without Cleanup: after a timeout, a panic in another
+// goroutine or os.Exit. Its standard input closes then. There is none where
+// there is no sh, as on Windows.
+func startGuard(daemonPid int, dir string) *exec.Cmd {
+	// Ctrl+C in the terminal must not end it before it has done its work.
+	const script = `trap '' INT HUP TERM; read -r _; kill -9 "$1"; rm -rf "$2"; sleep 1; rm -rf "$2"`
+	guard := exec.Command("sh", "-c", script, "gaiatest-guard", strconv.Itoa(daemonPid), dir)
+	guard.Env = cleanEnv()
+	// Nothing is written to the pipe. It lives as long as this process.
+	if _, err := guard.StdinPipe(); err != nil {
+		return nil
+	}
+	if err := guard.Start(); err != nil {
+		return nil
+	}
+	return guard
 }
 
 // waitReady returns when the daemon has written that it is unlocked.

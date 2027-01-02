@@ -162,3 +162,29 @@ func TestAddRecord_KeepsThePastedValue(t *testing.T) {
 		})
 	}
 }
+
+// What the field would change must not get into it: the value would be stored
+// wrong without a word.
+func TestValueField_RefusesAPasteItWouldChange(t *testing.T) {
+	t.Parallel()
+	for name, pasted := range map[string]string{
+		"a sign that stands for a tab": "a\u2409b",
+		"a control beyond ASCII":       "a\u0085b",
+		"a replacement character":      "a\ufffdb",
+		"more lines than fit":          strings.Repeat("a\n", 10_006),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newTestModel(t, 100, 40)
+			m.activeScreen = dataManagement
+			deliver(m, clientsLoadedMsg{clients: []*pb.Client{{Name: "svc"}}})
+			deliver(m, keyEnter, runeKey("prod"), keyEnter, runeKey("tls-key"), keyEnter, runeKey("x"), paste(pasted))
+			if got := m.addRecordFormModel.form.GetFocusedField().GetValue(); got != "x" {
+				t.Errorf("the field holds %.40q", got)
+			}
+			if m.statusMessageType != msgWarning || !strings.Contains(m.statusMessage, "gaia secrets import") {
+				t.Errorf("message = %q", m.statusMessage)
+			}
+		})
+	}
+}

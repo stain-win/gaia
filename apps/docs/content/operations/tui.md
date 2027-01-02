@@ -92,6 +92,7 @@ A name is 1 to 63 lowercase letters, digits, hyphens or underscores, and starts 
 
 - **A record with the same client, namespace and key is overwritten without a question.** The old value is lost.
 - You can paste a value of several lines, such as a PEM key. A pasted tab or control character shows as a sign, such as `␉`, and is stored as it was. The line break at the end of a single pasted line is left out.
+- A paste that the field cannot hold exactly, for example one of more than 10,000 lines, is left out with a warning. Store such a value with [`gaia secrets import`](/reference/cli/secrets-import).
 - Version 0.0.2 turns a pasted line break or tab into a space. With it, use [`gaia secrets import`](/reference/cli/secrets-import) for such a value.
 - Applications can fetch a single shared secret only from the namespace `common`, which this form refuses. Write it with `gaia secrets import`.
 

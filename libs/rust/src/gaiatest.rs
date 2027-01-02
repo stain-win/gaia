@@ -110,13 +110,38 @@ pub struct GaiaTestServer {
 }
 
 /// Ends the daemon process when dropped.
-struct Daemon(Child);
+struct Daemon {
+    process: Child,
+    guard: Option<Child>,
+}
 
 impl Drop for Daemon {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        if let Some(guard) = &mut self.guard {
+            let _ = guard.kill();
+            let _ = guard.wait();
+        }
+        let _ = self.process.kill();
+        let _ = self.process.wait();
     }
+}
+
+/// Starts a process that ends the daemon and removes its files when this process
+/// ends without dropping the server, for example because it is killed. Its
+/// standard input closes then. There is none where there is no `sh`, as on Windows.
+fn start_guard(daemon: &Child, dir: &Path) -> Option<Child> {
+    // Ctrl+C in the terminal must not end it before it has done its work.
+    const SCRIPT: &str =
+        r#"trap '' INT HUP TERM; read -r _; kill -9 "$1"; rm -rf "$2"; sleep 1; rm -rf "$2""#;
+    Command::new("sh")
+        .args(["-c", SCRIPT, "gaiatest-guard", &daemon.id().to_string()])
+        .arg(dir)
+        // Nothing is written to the pipe. It lives as long as this process.
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
 }
 
 impl GaiaTestServer {
@@ -197,10 +222,13 @@ fn start(opts: GaiaTestServerOptions) -> Result<GaiaTestServer, GaiaTestServerEr
     let mut server = GaiaTestServer {
         addr,
         cert_dir: dir.path().join("client"),
-        _daemon: Daemon(child),
+        _daemon: Daemon {
+            guard: start_guard(&child, dir.path()),
+            process: child,
+        },
         _dir: dir,
     };
-    wait_ready(&mut server._daemon.0, &log)?;
+    wait_ready(&mut server._daemon.process, &log)?;
 
     let config = daemon_dir.join("gaia-config.yaml");
     run(gaia(&bin, &config)

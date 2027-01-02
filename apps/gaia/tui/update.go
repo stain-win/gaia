@@ -99,6 +99,9 @@ func (m *model) handleGlobal(msg tea.Msg) (handled bool, next tea.Model, cmd tea
 				return t
 			}),
 		)
+	case pasteRefusedMsg:
+		m.setWarning("The pasted text was left out: this field cannot hold it without changing it. Store the value with gaia secrets import.")
+		return true, m, nil
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height

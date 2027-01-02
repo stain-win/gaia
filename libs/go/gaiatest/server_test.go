@@ -4,7 +4,11 @@ import (
 	"context"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,5 +100,40 @@ func TestCleanup_LeavesNothingBehind(t *testing.T) {
 	if conn, err := net.DialTimeout("tcp", srv.Addr, time.Second); err == nil {
 		_ = conn.Close()
 		t.Error("the daemon still listens")
+	}
+}
+
+// A test run that times out, panics elsewhere or calls os.Exit runs no cleanup.
+func TestNewServer_EndsWithTheTestProcess(t *testing.T) {
+	needsBinary(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("there is no guard process on Windows")
+	}
+	out := filepath.Join(t.TempDir(), "server")
+	if os.Getenv("GAIATEST_EXIT") != "" {
+		srv := gaiatest.NewServer(t)
+		_ = os.WriteFile(os.Getenv("GAIATEST_EXIT"), []byte(srv.Addr+"\n"+srv.CertDir), 0o600)
+		os.Exit(1)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestNewServer_EndsWithTheTestProcess$")
+	cmd.Env = append(os.Environ(), "GAIATEST_EXIT="+out)
+	_ = cmd.Run()
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, certDir, _ := strings.Cut(string(data), "\n")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		conn, dialErr := net.DialTimeout("tcp", addr, time.Second)
+		if dialErr == nil {
+			_ = conn.Close()
+		}
+		_, statErr := os.Stat(certDir)
+		if dialErr != nil && os.IsNotExist(statErr) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("left behind: daemon %v, files %v", dialErr == nil, statErr == nil)
+		}
 	}
 }

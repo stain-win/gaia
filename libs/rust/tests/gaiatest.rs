@@ -126,3 +126,34 @@ async fn reports_what_the_binary_said() {
     let err = GaiaTestServer::start(options).await.err().unwrap();
     assert!(err.to_string().contains("no such luck"), "{err}");
 }
+
+// A test process that exits or is killed drops nothing.
+#[cfg(unix)]
+#[tokio::test]
+async fn ends_with_the_test_process() {
+    if !has_binary() {
+        return;
+    }
+    if let Some(out) = std::env::var_os("GAIATEST_EXIT") {
+        let server = GaiaTestServer::start(Default::default()).await.unwrap();
+        let text = format!("{}\n{}", server.addr, server.cert_dir.display());
+        std::fs::write(out, text).unwrap();
+        std::process::exit(1);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("server");
+    std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "ends_with_the_test_process"])
+        .env("GAIATEST_EXIT", &out)
+        .output()
+        .unwrap();
+    let text = std::fs::read_to_string(out).unwrap();
+    let (addr, cert_dir) = text.split_once('\n').unwrap();
+    for _ in 0..200 {
+        if std::net::TcpStream::connect(addr).is_err() && !std::path::Path::new(cert_dir).exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("the daemon on {addr} or its files in {cert_dir} are still there");
+}
