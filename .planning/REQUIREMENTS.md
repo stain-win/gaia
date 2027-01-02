@@ -17,7 +17,7 @@ Requirements for this milestone. Each maps to exactly one roadmap phase.
 - [x] **DOCS-06**: Full-text search works on the self-hosted static site with no third-party service dependency
 - [ ] **DOCS-07**: Surviving content from the 100-file `docs/` journal is migrated into the site, and the `docs/` directory is deleted
 - [ ] **DOCS-08**: Root `README.md` is reduced to a short pointer at the docs site
-- [ ] **DOCS-09**: The three client-library READMEs are replaced with stubs pointing at the docs site, removing the Rust client drift
+- [x] **DOCS-09**: The three client-library READMEs are replaced with stubs pointing at the docs site, removing the Rust client drift
 
 ### Generated Reference (REF)
 
@@ -127,7 +127,7 @@ Which phases cover which requirements. Populated during roadmap creation.
 | DOCS-06 | Phase 5 | Complete |
 | DOCS-07 | Phase 5 | Pending |
 | DOCS-08 | Phase 5 | Pending |
-| DOCS-09 | Phase 5 | Pending |
+| DOCS-09 | Phase 5 | Complete |
 | REF-01 | Phase 2 | Complete |
 | REF-02 | Phase 2 | Complete |
 | REF-03 | Phase 2 | Complete |
