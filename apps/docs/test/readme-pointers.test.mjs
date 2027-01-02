@@ -67,6 +67,14 @@ const REDUCED = [
     images: [],
     paragraph: 'JavaScript and TypeScript client library for Gaia, a self-hosted secrets management daemon.',
     links: [['Next.js integration guide', '/integrations/nextjs']]
+  },
+  {
+    file: 'apps/gaia/README.md',
+    headings: ['# Gaia'],
+    codeBlocks: 0,
+    images: [],
+    paragraph: `This documentation moved to [Gaia documentation](${HOST}/).`,
+    links: [['Gaia documentation', '/']]
   }
 ]
 
