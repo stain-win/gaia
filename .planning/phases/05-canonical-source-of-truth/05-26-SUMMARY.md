@@ -15,9 +15,9 @@ actuals:
   tokens: 121000
   basis: touched
   tasks: 3
-  commits: 5
+  commits: 7
 plan_head_before: 9518a4910e4e7d582eba953bd18d3dff2fed74b8
-plan_head_after: 8e968159219af1dbe360d5ac65c7bd294c2369d0
+plan_head_after: 4ef15b9a25476a6006a626d97ea1a0eb3c511b3d
 tech-stack:
   added: []
   patterns:
@@ -35,7 +35,7 @@ key-files:
     - apps/gaia/cmd/init.go
     - apps/gaia/daemon/doctor.go
 key-decisions:
-  - "Both security tables and the sentence under each are byte for byte; the rules that sat in the removed plan and architecture text are four bullets under them"
+  - "Both security tables and the sentence under each are byte for byte; the rules that sat in the removed plan and architecture text are six bullets under them"
   - "gaia init uses the host the build points at (new daemon.DocsHost), so a DOCS_HOST build names its own site"
   - "Key Packages stays in CLAUDE.md; CI/CD, versioning, quick reference, gRPC table and security model are gone"
 requirements-completed: [DOCS-07, DOCS-08]
@@ -101,7 +101,7 @@ status: complete
 
 # Phase 5 Plan 26: Last second home of the documentation, and CLAUDE.md Summary
 
-**`documentation/` is deleted, `CLAUDE.md` went from 796 to 386 lines of agent instructions with its two security tables locked by a test, and `gaia init` names the docs site.**
+**`documentation/` is deleted, `CLAUDE.md` went from 796 to 388 lines of agent instructions with its two security tables locked by a test, and `gaia init` names the docs site.**
 
 ## Performance
 
@@ -128,7 +128,7 @@ Both were read in full. The pages were spot-checked by text search and by readin
 ## CLAUDE.md
 
 - **Word for word:** both security tables, the sentence under each, and everything from the Nx marker to the end (diffed).
-- **Added under `## Security rules`:** four bullets with the rules of the removed text: starts locked and mTLS only; unsafe mode only from the command line (`--unsafe` or `gaia dev`), never a config file or environment variable, and no change to other code paths; warning on every unsafe start; no new crypto parameters.
+- **Added under `## Security rules`:** six bullets with the rules of the removed text: starts locked and mTLS only; unsafe mode only from the command line (`--unsafe` or `gaia dev`), never a config file or environment variable, and no change to other code paths; warning on every unsafe start; no new crypto parameters; the unsafe directory and `certs/` are mode 0700; unlock takes the derivation from the stored version and never tries both (the last two came from a review after the summary's first commit). The removed plan's demand for a visible opt-in in non-interactive builds is held by the second bullet.
 - **Corrected against the code:** the command table (every command checked against `gaia --help` and the `AddCommand` calls); `secutil.Wipe` to `secutil.WipeBytes` in the sensitive-data rule; `audit/redact.go` to `audit/redactor.go`; the daemon tests use `t.TempDir()`, not an in-memory database; the daemon's file list; `encrypt.go` holds the key derivation; no "connection pooling".
 - **Layout:** `documentation/` gone; `apps/docs/`, `harness/`, `demo/` added.
 - **Dropped row:** `make debug_build`, which runs a script in `build/`, a folder git does not track.
@@ -187,6 +187,9 @@ Task 3: give a fresh coding agent only https://stain-win.github.io and the messa
 1. **Task 1:** `c2637e3` (docs: the export fact), `5c0d986` (docs: the removal)
 2. **Task 2:** `bbd43ee` (test), `3ca65f2` (feat)
 3. **Task 3:** `8e96815` (feat)
+4. **After review:** `4ef15b9` (fix: two more rules in `CLAUDE.md`)
+
+The count of 7 includes `54cd4d5`, the first commit of this summary.
 
 ## Deviations from Plan
 
