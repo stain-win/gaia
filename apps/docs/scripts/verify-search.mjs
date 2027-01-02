@@ -533,6 +533,19 @@ async function states(cdp, page, base) {
     })
   })
 
+  // A fading panel can stay in the page (scripts/lib/search-panel-loader.mjs).
+  await check('the panel opens and closes without a fade', async () => {
+    await fresh(page, `${base}/`)
+    await page.evaluate(`void new MutationObserver(() => {
+      if (document.querySelector('[role=listbox][data-closed], [role=listbox][data-transition]')) window.faded = true
+    }).observe(document.body, { subtree: true, childList: true, attributes: true })`)
+    await paste(cdp, page, BOTH)
+    await listed(page, 'the matching error', (all) => all.length > 0)
+    await press(cdp, page, 'Escape')
+    await until('the panel to leave the page', () => page.evaluate(`!document.querySelector('[role=listbox]')`), TARGET_DEADLINE_MS)
+    expect('whether it faded', await page.evaluate('window.faded === true'), false)
+  })
+
   await check('a match picked before the index answers leaves the box empty', async () => {
     await withHeld(cdp, page, INDEX, async (release) => {
       await fresh(page, `${base}/`)

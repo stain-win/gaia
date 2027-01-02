@@ -230,7 +230,8 @@
   **Cause:** Nextra compiles all pages with one cached compiler that keeps the date of the page compiled first. The container image showed no dates at all, as its build has no git history.
 
 - From the Next.js update: picking a search result can leave the closed result panel in the page
-  status: open
-  **What:** after a match is picked, the panel is sometimes never removed: `opacity: 0`, `data-closed`, `data-enter`, options still in it. Whether it then blocks clicks was not checked. It fails the browser check "a match picked before the index answers leaves the box empty" now and then.
+  status: resolved 2027-01-02 (apps/docs/scripts/lib/search-panel-loader.mjs)
+  **What:** after a match is picked, the panel is sometimes never removed: `opacity: 0`, `data-closed`, `data-enter`, options still in it. It then blocks clicks on the page under it. It fails the browser check "a match picked before the index answers leaves the box empty" now and then.
   **Seen:** in CI on pull request 16, and in repeat runs of that check with a slowed-down Chrome: 3 of 56 with Next.js 16.1.7, 8 of 51 with 16.5.3. Both have it; whether 16.5.3 has it more often is not settled.
   **Likely cause (not proven):** `use-transition.js` of Headless UI 2.2.10, which Nextra uses, skips its cleanup when an opening animation is interrupted by closing.
+  **Fix:** the panel no longer fades. Repeat runs with a slowed-down Chrome: stuck in 17 of 41 before, 0 of 94 after. Look again at every Nextra upgrade: the build stops if the component changed.
