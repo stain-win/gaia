@@ -6,6 +6,8 @@ The Rust client, the crate `gaia-client`, reads secrets from the Gaia daemon ove
 cargo add gaia-client
 ```
 
+While the crate's versions are 0.0.x, Cargo treats each release as incompatible with the one before. `cargo update` does not move you to a newer one, and running `cargo add gaia-client` again keeps the requirement you have. To upgrade, name the version: `cargo add gaia-client@<version>`.
+
 Your service also needs Tokio: `cargo add tokio --features rt-multi-thread,macros`. The protobuf code ships with the crate, so a build does not need `protoc`.
 
 `cargo add` installs 0.0.2, the newest version on crates.io. This page is generated from `libs/rust` in the Gaia repository, which is ahead of it. The public types and methods have the same names in both. 0.0.2 is built on tonic 0.11. `libs/rust` is built on tonic 0.14 and needs Rust 1.88, so the signatures below that name tonic types are those of tonic 0.14.

@@ -21,7 +21,8 @@ const PUBLISHED = new Set(
 
 // `headings` are all the headings the file may hold, in order. `images` are all
 // its images, in order, so a badge is one too many. `links` are the text and the
-// published path of each docs link.
+// published path of each docs link. `command`, on a row that has one, is all that
+// the code block may hold.
 const REDUCED = [
   {
     file: 'README.md',
@@ -39,13 +40,49 @@ const REDUCED = [
       ['Reference', '/reference'],
       ['Troubleshooting', '/troubleshooting']
     ]
+  },
+  {
+    file: 'libs/go/README.md',
+    headings: ['# Gaia Go Client Library', '## License'],
+    codeBlocks: 1,
+    command: 'go get github.com/stain-win/gaia/libs/go',
+    images: [],
+    paragraph: 'Go client library for Gaia, a self-hosted secrets management daemon.',
+    links: [['Go integration guide', '/integrations/go']]
+  },
+  {
+    file: 'libs/rust/README.md',
+    headings: ['# Gaia Client Library (Rust)', '## License'],
+    codeBlocks: 1,
+    command: 'cargo add gaia-client',
+    images: [],
+    paragraph: 'Rust client library for Gaia, a self-hosted secrets management daemon.',
+    links: [['Rust and Actix integration guide', '/integrations/rust-actix']]
+  },
+  {
+    file: 'libs/js/README.md',
+    headings: ['# @stain-win/gaia-client', '## License'],
+    codeBlocks: 1,
+    command: 'npm install @stain-win/gaia-client',
+    images: [],
+    paragraph: 'JavaScript and TypeScript client library for Gaia, a self-hosted secrets management daemon.',
+    links: [['Next.js integration guide', '/integrations/nextjs']]
+  },
+  {
+    file: 'apps/gaia/README.md',
+    headings: ['# Gaia'],
+    codeBlocks: 0,
+    images: [],
+    paragraph: `This documentation moved to [Gaia documentation](${HOST}/).`,
+    links: [['Gaia documentation', '/']]
   }
 ]
 
-/** The headings and the number of code blocks of a Markdown file, and its lines outside code. */
+/** The headings and code blocks of a Markdown file, the text of its fenced blocks and its lines outside code. */
 function outline(text) {
   const headings = []
   const prose = []
+  const fenced = []
   let codeBlocks = 0
   let fence = ''
   let previous = ''
@@ -54,10 +91,12 @@ function outline(text) {
     const mark = line.match(/^\s*(`{3,}|~{3,})/)?.[1]
     if (fence) {
       if (mark?.startsWith(fence)) fence = ''
+      else fenced[fenced.length - 1].push(line)
       continue
     }
     if (mark) {
       fence = mark
+      fenced.push([])
       codeBlocks++
       previous = ''
       continue
@@ -77,7 +116,7 @@ function outline(text) {
     codeBlocks += line.match(/<pre[\s>]/gi)?.length ?? 0
     previous = line
   }
-  return { headings, codeBlocks, prose: prose.join('\n') }
+  return { headings, codeBlocks, fenced: fenced.map((lines) => lines.join('\n')), prose: prose.join('\n') }
 }
 
 const targets = (text, pattern) => [...text.matchAll(pattern)].map((m) => m.slice(1).find((g) => g !== undefined))
@@ -85,10 +124,12 @@ const targets = (text, pattern) => [...text.matchAll(pattern)].map((m) => m.slic
 /** Everything wrong with the text of one reduced file, described by its row. */
 function problems(text, spec) {
   const found = []
-  const { headings, codeBlocks, prose } = outline(text)
+  const { headings, codeBlocks, fenced, prose } = outline(text)
   if (headings.join('\n') !== spec.headings.join('\n'))
     found.push(`headings are ${JSON.stringify(headings)}, not ${JSON.stringify(spec.headings)}`)
   if (codeBlocks !== spec.codeBlocks) found.push(`${codeBlocks} code blocks, not ${spec.codeBlocks}`)
+  if (spec.command && fenced.join('\n') !== spec.command)
+    found.push(`the install command is ${JSON.stringify(fenced)}, not ${JSON.stringify(spec.command)}`)
 
   const images = targets(prose, /!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img\b[^>]*?\ssrc\s*=\s*["']([^"']*)["']/gi)
   if (images.join('\n') !== spec.images.join('\n'))
@@ -122,7 +163,8 @@ function problems(text, spec) {
 
 for (const spec of REDUCED) {
   test(`${spec.file} is a pointer to the docs site`, async () => {
-    assert.deepEqual(problems(await readFile(path.join(REPO_ROOT, spec.file), 'utf8'), spec), [])
+    // One string: node's TAP reporter writes an array of quoted messages as invalid YAML.
+    assert.equal(problems(await readFile(path.join(REPO_ROOT, spec.file), 'utf8'), spec).join('\n'), '')
   })
 }
 
@@ -131,6 +173,7 @@ const SAMPLE = {
   file: 'README.md',
   headings: ['# Title', '## License'],
   codeBlocks: 1,
+  command: 'go get example.test/pkg',
   images: [],
   links: [['Guide', '/integrations/go']]
 }
@@ -179,6 +222,13 @@ test('a link that is not the docs host followed by a published path is refused',
 test('a relative link to a file that does not exist is refused', () => {
   for (const added of ['[x](NO-SUCH-FILE)', '[x](documentation/no-such.md#part)', '[x](../outside)', '[x](#license)'])
     refused(added, /names no file of the repository/)
+})
+
+test('another package name or a second line in the install command is refused', () => {
+  for (const command of ['go get example.test/pkgx', 'go get example.test/pkg\ngo mod tidy']) {
+    const found = problems(GOOD.replace('go get example.test/pkg', command), SAMPLE)
+    assert.ok(found.some((p) => /the install command is/.test(p)), `${JSON.stringify(command)} gave ${JSON.stringify(found)}`)
+  }
 })
 
 test('a badge, a second code block and an API heading are refused', () => {

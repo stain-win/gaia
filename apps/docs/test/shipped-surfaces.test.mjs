@@ -268,7 +268,7 @@ async function commandSurfaces() {
     ...(await walk(path.join(appDir, 'content'), (n) => n.endsWith('.md') || n.endsWith('.mdx'))),
     ...(await walk(path.join(repoRoot, 'deploy'), (n) => n === 'README.md')),
     ...['go', 'js', 'rust'].map((lib) => path.join(repoRoot, 'libs', lib, 'README.md')),
-    ...['README.md', 'apps/gaia/README.md', 'libs/js/QUICKSTART.md'].map((rel) => path.join(repoRoot, rel))
+    ...['README.md', 'apps/gaia/README.md'].map((rel) => path.join(repoRoot, rel))
   ]
   const out = []
   for (const file of files) {
@@ -353,7 +353,7 @@ test('every command in every docs page, deploy README and library README is a pa
   const known = await cliCommands()
   const docs = await commandSurfaces()
   assert.ok(docs.length >= FLOOR_FILES, `read only ${docs.length} files: the walk is broken`)
-  for (const must of ['README.md', 'apps/gaia/README.md', 'libs/js/QUICKSTART.md', 'deploy/docker/README.md', 'deploy/ansible/README.md', 'libs/go/README.md', 'libs/js/README.md', 'libs/rust/README.md', 'apps/docs/content/deployment/docker-compose.md']) {
+  for (const must of ['README.md', 'apps/gaia/README.md', 'deploy/docker/README.md', 'deploy/ansible/README.md', 'libs/go/README.md', 'libs/js/README.md', 'libs/rust/README.md', 'apps/docs/content/deployment/docker-compose.md']) {
     assert.ok(docs.some((d) => d.name === must), `${must} is read`)
   }
   const { problems, seen } = checkCommands(docs, known)

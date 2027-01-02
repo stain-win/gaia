@@ -15,6 +15,8 @@ npm install @stain-win/gaia-client
 
 This installs 0.0.2, the version that npm tags as latest. This page is generated from `libs/js` in the Gaia repository, which differs from 0.0.2 in one export: its entry point also exports the type `LoadEnvOptions`. With 0.0.2, pass the options of `loadEnv` as an object literal.
 
+The package is built as CommonJS, so `require('@stain-win/gaia-client')` works as well as `import`.
+
 npm also lists a version 0.1.0. It is older than 0.0.2 and has no `listSecrets`, so do not ask for it.
 
 ## Connect
@@ -292,7 +294,7 @@ It does nothing.
 
 For the messages and their fixes, see [Error messages](/troubleshooting/errors).
 
-`getSecret`, `listSecrets` and `loadEnv` reject with the gRPC error of `@grpc/grpc-js`, whose numeric `code` you compare with `grpc.status`. To import `grpc`, add `@grpc/grpc-js` to your own `package.json`. The errors of the constructor and of `connect` carry no gRPC code.
+`getSecret`, `listSecrets` and `loadEnv` reject with the gRPC error of `@grpc/grpc-js`, whose numeric `code` you compare with `grpc.status`. To import `grpc`, add `@grpc/grpc-js` to your own `package.json`. The errors of the constructor and of `connect` carry no gRPC code. When the daemon can no longer be reached after `connect`, a call rejects with `UNAVAILABLE`.
 
 | `grpc.status` | Meaning |
 | --- | --- |
