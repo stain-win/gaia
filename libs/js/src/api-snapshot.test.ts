@@ -23,12 +23,10 @@ interface Entry {
   parent: string;
 }
 
-// What a consumer can import. package.json has no "exports" field, so every
-// file in dist is reachable by its path: gaiatest is not part of the entry
-// point and can only be imported as <package>/dist/gaiatest.
+// What a consumer can import: the package itself and its "./gaiatest" export.
 const entries: Entry[] = [
   { file: 'index', parent: '' },
-  { file: 'gaiatest', parent: `${packageName}/dist/gaiatest` },
+  { file: 'gaiatest', parent: `${packageName}/gaiatest` },
 ];
 
 interface ApiSymbol {

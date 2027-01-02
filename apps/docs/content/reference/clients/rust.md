@@ -31,6 +31,9 @@ The [Rust and Actix integration guide](/integrations/rust-actix) registers a cli
 | `GaiaClientClient` | GaiaClient is the read-only API that application clients use to fetch their secrets. |
 | `GaiaClientConfig` | Configuration for the Gaia client. |
 | `GaiaError` | Errors that can occur when using the Gaia client. |
+| `GaiaTestServer` | A temporary Gaia daemon process for use in tests. |
+| `GaiaTestServerError` | Why the test server did not start, with the output of the daemon. |
+| `GaiaTestServerOptions` | Options for configuring the test server. |
 | `GetSecretRequest` | GetSecretRequest selects one secret to read. |
 | `LoadEnvOptions` | Options for loading secrets into the environment. |
 | `Namespace` | A Namespace contains a collection of secrets. |
@@ -53,6 +56,10 @@ The [Rust and Actix integration guide](/integrations/rust-actix) registers a cli
 | `GaiaClientConfig.from_env` | Creates a configuration from environment variables. |
 | `GaiaClientConfig.new` | Creates a new Gaia client configuration. |
 | `GaiaClientConfig.with_domain_name` | Sets a custom domain name for TLS verification. |
+| `GaiaTestServer.client_config` | Returns what \[\`GaiaClient::connect\`\](crate::GaiaClient::connect) needs to connect to the daemon. |
+| `GaiaTestServer.start` | Starts a temporary Gaia daemon. |
+| `GaiaTestServer.stop` | Stops the daemon and removes its files, private keys included. |
+| `GaiaTestServerOptions.with_secret` | Adds one secret to store before \`start\` returns. |
 | `LoadEnvOptions.new` | Create new options with default values (key only). |
 | `LoadEnvOptions.with_namespace` | Set whether to use the namespace. |
 | `LoadEnvOptions.with_prefix` | Set the prefix. |
@@ -96,6 +103,51 @@ pub enum GaiaError { ConnectionError(String), TlsError(String), IoError(std::io:
 Errors that can occur when using the Gaia client.
 
 The client returns five of these variants. `SecretNotFound`, `ConfigError`, `DaemonLocked` and `DaemonOffline` are declared but never returned: a locked daemon and a missing secret arrive as `StatusError`.
+
+### GaiaTestServer
+
+```rust
+pub struct GaiaTestServer { pub addr: String, pub cert_dir: PathBuf, .. }
+```
+
+A temporary Gaia daemon process for use in tests.
+
+It starts a throwaway daemon in a test. It is in the module `gaia_client::gaiatest`, which needs the feature `gaiatest`. Version 0.0.2 does not have it. Turn the feature on for tests only:
+
+```sh
+cargo add gaia-client --dev --features gaiatest
+```
+
+The `gaia` binary must be on `PATH` or named by `GAIA_BIN`. It runs in unsafe mode, which is for tests only, on a loopback port:
+
+```rust
+use gaia_client::gaiatest::{GaiaTestServer, GaiaTestServerOptions};
+
+let server = GaiaTestServer::start(
+    GaiaTestServerOptions::default().with_secret("app", "db-password", "test"),
+)
+.await
+.unwrap();
+let mut client = GaiaClient::connect(server.client_config()).await.unwrap();
+```
+
+The certificate in `cert_dir` belongs to a registered client named `gaiatest` with the default policy, so a test reads secrets as your service does.
+
+### GaiaTestServerError
+
+```rust
+pub struct GaiaTestServerError(_)
+```
+
+Why the test server did not start, with the output of the daemon.
+
+### GaiaTestServerOptions
+
+```rust
+pub struct GaiaTestServerOptions { pub bin: Option<String>, pub passphrase: Option<String>, pub secrets: HashMap<String, HashMap<String, String>> }
+```
+
+Options for configuring the test server.
 
 ### GetSecretRequest
 
@@ -309,6 +361,40 @@ pub fn with_domain_name<S: Into<String>>(self, domain_name: S) -> Self
 Sets a custom domain name for TLS verification.
 
 Use it when the name in the address is not one that the daemon's server certificate carries.
+
+### GaiaTestServer.client\_config
+
+```rust
+pub fn client_config(&self) -> GaiaClientConfig
+```
+
+Returns what \[\`GaiaClient::connect\`\](crate::GaiaClient::connect) needs to connect to the daemon.
+
+### GaiaTestServer.start
+
+```rust
+pub async fn start(opts: GaiaTestServerOptions) -> Result<Self, GaiaTestServerError>
+```
+
+Starts a temporary Gaia daemon.
+
+### GaiaTestServer.stop
+
+```rust
+pub async fn stop(self)
+```
+
+Stops the daemon and removes its files, private keys included.
+
+Dropping the server does the same, also when a test fails. A test process that is killed cannot clean up: the daemon keeps running then.
+
+### GaiaTestServerOptions.with\_secret
+
+```rust
+pub fn with_secret(self, namespace: impl Into<String>, id: impl Into<String>, value: impl Into<String>) -> Self
+```
+
+Adds one secret to store before \`start\` returns.
 
 ### LoadEnvOptions.new
 

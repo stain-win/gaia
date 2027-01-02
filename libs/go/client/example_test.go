@@ -10,8 +10,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"testing"
 
 	"github.com/stain-win/gaia/libs/go/client"
+	"github.com/stain-win/gaia/libs/go/gaiatest"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -74,4 +76,19 @@ func ExampleClient_LoadEnv() {
 		log.Fatalf("load secrets: %v", err)
 	}
 	// prose:end
+}
+
+// Reads from a temporary daemon in a test.
+func ExampleNewClient_testServer() {
+	var t *testing.T // the argument of your test
+	// prose:begin
+	srv := gaiatest.NewServer(t, gaiatest.WithSecrets(map[string]map[string]string{
+		"app": {"db-password": "test"},
+	}))
+	gaiaClient, err := client.NewClient(srv.ClientConfig())
+	// prose:end
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gaiaClient.Close() }()
 }

@@ -22,6 +22,12 @@
   fix:
     - "Unlock it with `gaia unlock`."
   docs: /troubleshooting/database.unlocked
+- id: daemon-policy-unreadable
+  surfaces: [daemon]
+  message: "failed to read the policy of client '<name>': <error>"
+  cause: "The client has a policy, but the daemon cannot read what is stored."
+  fix:
+    - "Write the policy again with `gaia policy set`. This replaces the damaged one."
 - id: invalid-passphrase
   surfaces: [daemon]
   message: "invalid passphrase"
@@ -1026,12 +1032,44 @@
   cause: "LoadEnv cannot set an environment variable, for example because the secret value holds a NUL byte."
   fix:
     - "Remove the character that the text after the colon refuses from the secret, then import it again."
-- id: go-test-server-unreachable
-  surfaces: [go]
-  message: "address <address> not reachable after <timeout>"
-  cause: "The daemon that the gaiatest package started for a test did not accept connections in time."
+- id: test-server-no-binary
+  surfaces: [go, rust, js]
+  message: "gaiatest: gaia binary not found: put gaia in PATH or set GAIA_BIN to its path"
+  cause: "The test server starts the gaia program, and there is none where it looks."
   fix:
-    - "Check that the `gaia` binary the test starts is current, and run the test again."
+    - "Install Gaia, or set `GAIA_BIN` to the path of the `gaia` binary when you run the tests."
+  docs: /operations/install
+- id: test-server-ended
+  surfaces: [go, rust, js]
+  message: "gaiatest: the daemon ended while starting: <output>"
+  cause: "The daemon that the test server started stopped at once. The output after the colon tells why."
+  fix:
+    - "Fix what the output names, and run the test again."
+    - "Check that the `gaia` binary the test starts is version 0.0.2 or later."
+- id: test-server-not-ready
+  surfaces: [go, rust, js]
+  message: "gaiatest: the daemon was not ready in time: <output>"
+  cause: "The daemon that the test server started did not unlock within 30 seconds, for example on a very busy computer."
+  fix:
+    - "Run the test again with fewer tests at the same time."
+- id: test-server-start
+  surfaces: [go, js]
+  message: "gaiatest: start <path>: <error>"
+  cause: "The operating system did not run the gaia binary that the test server found."
+  fix:
+    - "Check that the file is the `gaia` binary for this computer, and that you may run it."
+- id: test-server-command
+  surfaces: [go, js]
+  message: "gaiatest: a gaia command failed: <error>"
+  cause: "The test server could not register its client or store a secret. The rest of the message is the output of gaia."
+  fix:
+    - "Fix what the output names. Often a namespace or a secret name has a character that Gaia does not allow."
+- id: test-server-files
+  surfaces: [go]
+  message: "gaiatest: prepare the test server: <error>"
+  cause: "The test server could not write to the temporary folder of the test, or found no free port."
+  fix:
+    - "Check that the disk is not full and that you may write to the temporary folder."
 - id: rust-certificate-file
   surfaces: [rust]
   message: "failed to read certificate file: <error>"
@@ -1100,9 +1138,3 @@
     - "Check that the daemon runs at the address and is reachable from the program."
     - "Check that the certificates come from the CA of that daemon."
   docs: /troubleshooting/daemon.reachable
-- id: js-test-server-stub
-  surfaces: [js]
-  message: "GaiaTestServer.start() is not yet implemented. Use the Go gaiatest package (libs/go/gaiatest) for integration tests."
-  cause: "The test server of the JavaScript package is a placeholder."
-  fix:
-    - "Run the daemon for your tests with `gaia start`, or use the Go gaiatest package."

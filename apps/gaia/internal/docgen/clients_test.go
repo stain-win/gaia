@@ -289,16 +289,20 @@ func TestClientsSection_CommittedIndexListsInstallAndGuide(t *testing.T) {
 	)
 }
 
-// The JavaScript test server is a stub, which its page says at the method that
-// fails. The Rust README named methods that the crate no longer has.
+// The test servers of the released version 0.0.2 do not work, which the pages say.
+// The Rust README named methods that the crate no longer has.
 func TestClientsSection_CommittedPagesTellWhatDoesNotWork(t *testing.T) {
-	_, start, found := strings.Cut(committedClientFile(t, "javascript.md"), "\n### @stain-win/gaia-client/dist/gaiatest.GaiaTestServer.start\n")
-	start, _, _ = strings.Cut(start, "\n##")
-	if warning := "> [!WARNING]\n>\n> Not implemented: calling it returns an error."; !found || !strings.Contains(start, warning) {
-		t.Errorf("GaiaTestServer.start has no warning that it is not implemented:\n%s", start)
+	for file, warning := range map[string]string{
+		"go.md":         "> [!WARNING]\n>\n> In version 0.0.2 a client cannot connect to this server",
+		"javascript.md": "> [!WARNING]\n>\n> In version 0.0.2 it is a placeholder",
+		"rust.md":       "needs the feature `gaiatest`. Version 0.0.2 does not have it.",
+	} {
+		if !strings.Contains(committedClientFile(t, file), warning) {
+			t.Errorf("%s does not say that the test server needs a later version", file)
+		}
 	}
 	rust := committedClientFile(t, "rust.md")
-	for _, gone := range []string{"get_status", "is_unlocked", "get_namespaces", "gaiatest"} {
+	for _, gone := range []string{"get_status", "is_unlocked", "get_namespaces"} {
 		if strings.Contains(rust, gone) {
 			t.Errorf("the Rust page names %s, which the crate does not have", gone)
 		}

@@ -1,4 +1,4 @@
-The JavaScript client, the npm package `@stain-win/gaia-client`, reads secrets from the Gaia daemon over mTLS and ships TypeScript types. It runs in Node.js on a server, not in a browser: it reads certificate files and opens a gRPC connection. Its test server, `GaiaTestServer`, is not implemented.
+The JavaScript client, the npm package `@stain-win/gaia-client`, reads secrets from the Gaia daemon over mTLS and ships TypeScript types. It runs in Node.js on a server, not in a browser: it reads certificate files and opens a gRPC connection. `GaiaTestServer` starts a throwaway daemon in a test.
 
 ## Install
 
@@ -73,6 +73,8 @@ Leave `insecure` unset. It turns TLS off, and the daemon accepts only mutual TLS
 
 Set `hostOverride` when `address` uses a name that the daemon's server certificate does not carry. The certificate is then checked against `hostOverride`.
 
+On Node.js 26, set it also when `address` is an IP address, for example to `localhost` for a daemon on the same computer. Without it, `connect` fails with `Failed to connect before the deadline`, because that version of Node.js refuses an IP address as the name to check.
+
 `protoPath` replaces the path of `gaia-client.proto`, which is otherwise read from the package's `proto` folder. The [Next.js integration guide](/integrations/nextjs) configures the build so that the default works there.
 
 ## `GaiaClient.close`
@@ -99,25 +101,38 @@ Without a namespace, or with an empty one, it lists every namespace. The result 
 
 It sets one variable in `process.env` for each secret that `listSecrets` returns, and overwrites a variable of the same name. The name is the secret id in upper case, with hyphens replaced by underscores. `prefix` and `useNamespace` put parts in front of it. Without `useNamespace`, two namespaces that hold the same id set the same variable, and which value stays is not defined. Processes that your service starts inherit these variables.
 
-## `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer`
-
-It is a stub, and no instance of it can be made. The package's entry point does not export it. It can be imported from `@stain-win/gaia-client/dist/gaiatest`; the path `@stain-win/gaia-client/gaiatest` does not resolve.
-
-## `@stain-win/gaia-client/dist/gaiatest.GaiaTestServerOptions`
-
-`start` uses none of these.
-
-## `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer.start`
+## `@stain-win/gaia-client/gaiatest.GaiaTestServer`
 
 > [!WARNING]
 >
-> Not implemented: calling it returns an error.
+> In version 0.0.2 it is a placeholder: `start` rejects with an error that says so, and the import path `@stain-win/gaia-client/gaiatest` does not resolve. Use a later version.
 
-The promise it returns rejects with an `Error` that says so.
+It runs a real daemon in unsafe mode, which is for tests only, on a loopback port:
 
-## `@stain-win/gaia-client/dist/gaiatest.GaiaTestServer.stop`
+```ts
+import { createClient } from '@stain-win/gaia-client'
+import { GaiaTestServer } from '@stain-win/gaia-client/gaiatest'
 
-It does nothing.
+const server = await GaiaTestServer.start({ secrets: { app: { 'db-password': 'test' } } })
+const client = await createClient(server.clientConfig())
+await client.getSecret('app', 'db-password') // 'test'
+await client.close()
+await server.stop()
+```
+
+The certificate in `certDir` belongs to a registered client named `gaiatest` with the default policy, so a test reads secrets as your service does.
+
+## `@stain-win/gaia-client/gaiatest.GaiaTestServerOptions`
+
+Without `bin`, the `gaia` binary is the one named by `GAIA_BIN`, or else the one on `PATH`.
+
+## `@stain-win/gaia-client/gaiatest.GaiaTestServer.start`
+
+If the daemon does not start, or a secret cannot be stored, the promise rejects with an `Error` that holds the output of `gaia`.
+
+## `@stain-win/gaia-client/gaiatest.GaiaTestServer.stop`
+
+If a test run ends or is killed without calling it, the daemon is ended and its files are removed all the same.
 
 ## Errors
 

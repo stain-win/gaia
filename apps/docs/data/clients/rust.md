@@ -107,6 +107,33 @@ Use it when the name in the address is not one that the daemon's server certific
 
 An empty prefix adds nothing.
 
+## `GaiaTestServer`
+
+It starts a throwaway daemon in a test. It is in the module `gaia_client::gaiatest`, which needs the feature `gaiatest`. Version 0.0.2 does not have it. Turn the feature on for tests only:
+
+```sh
+cargo add gaia-client --dev --features gaiatest
+```
+
+The `gaia` binary must be on `PATH` or named by `GAIA_BIN`. It runs in unsafe mode, which is for tests only, on a loopback port:
+
+```rust
+use gaia_client::gaiatest::{GaiaTestServer, GaiaTestServerOptions};
+
+let server = GaiaTestServer::start(
+    GaiaTestServerOptions::default().with_secret("app", "db-password", "test"),
+)
+.await
+.unwrap();
+let mut client = GaiaClient::connect(server.client_config()).await.unwrap();
+```
+
+The certificate in `cert_dir` belongs to a registered client named `gaiatest` with the default policy, so a test reads secrets as your service does.
+
+## `GaiaTestServer.stop`
+
+Dropping the server does the same, also when a test fails. A test process that is killed cannot clean up: the daemon keeps running then.
+
 ## Errors
 
 `get_secret`, `list_secrets` and `load_env` report a refusal of the daemon as `GaiaError::StatusError`, which carries the `tonic::Status`. Its `code()` tells the refusals apart. To name `tonic::Code`, add `tonic` to your own `Cargo.toml` in the version that the client is built on, which is `0.11` with 0.0.2.
