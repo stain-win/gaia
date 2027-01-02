@@ -521,8 +521,11 @@ func (s *gaiaAdminServer) GetPolicy(_ context.Context, req *pb.GetPolicyRequest)
 	if errors.Is(err, gaiaerrors.ErrDaemonLocked) {
 		return nil, mapErrorToGRPCStatus(err)
 	}
-	if err != nil {
+	if errors.Is(err, policy.ErrNotFound) {
 		return nil, status.Errorf(codes.NotFound, "policy not found for client '%s': %v", req.ClientName, err)
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to read the policy of client '%s': %v", req.ClientName, err)
 	}
 
 	return &pb.GetPolicyResponse{Policy: policyToProto(pol)}, nil

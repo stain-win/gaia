@@ -7,6 +7,8 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // updatePolicyManagement handles updates for the policy management menu screen.
@@ -160,20 +162,33 @@ func (m *model) updateViewPolicy(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // proceedWithSelectedClient routes to the correct screen after a client is chosen.
 func (m *model) proceedWithSelectedClient() (tea.Model, tea.Cmd) {
-	switch m.policyOperation {
-	case "create":
-		m.policyEditorModel = newPolicyEditorModel(m.selectedClientName, nil)
-		if m.policyEditorModel != nil {
-			m.policyEditorModel.form = m.policyEditorModel.Init()
-			m.activeScreen = createPolicy
-			m.setInfo("Creating new policy...")
-			return m, m.policyEditorModel.form.Init()
-		}
-		return m, nil
-	default:
-		m.setBusy(fmt.Sprintf("Loading policy for '%s'...", m.selectedClientName))
-		return m, fetchPolicyCmd(m.config, m.selectedClientName)
+	// Creating loads the policy too: saving replaces whatever the client has.
+	m.setBusy(fmt.Sprintf("Loading policy for '%s'...", m.selectedClientName))
+	return m, fetchPolicyCmd(m.config, m.selectedClientName)
+}
+
+// openNewPolicyEditor starts a policy for the selected client from nothing.
+func (m *model) openNewPolicyEditor() (tea.Model, tea.Cmd) {
+	m.policyEditorModel = newPolicyEditorModel(m.selectedClientName, nil)
+	m.policyEditorModel.form = m.policyEditorModel.Init()
+	m.activeScreen = createPolicy
+	m.setInfo("Creating new policy...")
+	return m, m.policyEditorModel.form.Init()
+}
+
+// answerExistingPolicy acts on the choice made in newExistingPolicyForm.
+func (m *model) answerExistingPolicy(choice string) (tea.Model, tea.Cmd) {
+	switch choice {
+	case existingPolicyEdit:
+		// Load it again, so that the editor holds what the daemon holds now.
+		m.policyOperation = "edit"
+		return m.proceedWithSelectedClient()
+	case existingPolicyReplace:
+		return m.openNewPolicyEditor()
 	}
+	m.activeScreen = policyManagement
+	m.clearStatus()
+	return m, nil
 }
 
 // updateSelectPolicyClient handles client selection for policy operations
@@ -225,6 +240,9 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.clientSelectorForm.Init()
 
 	case policyLoadedMsg:
+		if m.policyOperation == "create" && status.Code(msg.err) == codes.NotFound {
+			return m.openNewPolicyEditor()
+		}
 		if msg.err != nil {
 			m.setError(fmt.Sprintf("Error loading policy: %s", errText(msg.err)))
 			m.activeScreen = policyManagement
@@ -232,6 +250,10 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch m.policyOperation {
+		case "create":
+			m.clientSelectorForm = newExistingPolicyForm(msg.policy)
+			m.clearStatus()
+			return m, m.clientSelectorForm.Init()
 		case "view":
 			m.selectedPolicy = newPolicyDetailModel(msg.policy)
 			m.selectedPolicy.setSize(m.policyViewSize())
@@ -265,8 +287,11 @@ func (m *model) updateSelectPolicyClient(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if f, ok := form.(*huh.Form); ok {
 			m.clientSelectorForm = f
 			if f.State == huh.StateCompleted {
-				m.selectedClientName = f.GetString("client")
 				m.clientSelectorForm = nil
+				if choice := f.GetString("existing"); choice != "" {
+					return m.answerExistingPolicy(choice)
+				}
+				m.selectedClientName = f.GetString("client")
 				return m.proceedWithSelectedClient()
 			}
 		}

@@ -305,8 +305,8 @@ func TestUpdatePolicyFlow(t *testing.T) {
 			name:       "single client auto-selects for create",
 			setup:      onScreen(selectPolicyClient),
 			msgs:       []tea.Msg{clientsForPolicyMsg{clients: []string{"svc"}, operation: "create"}},
-			wantScreen: createPolicy,
-			wantMsg:    ptr("Creating new policy..."),
+			wantScreen: selectPolicyClient,
+			wantMsg:    ptr("Loading policy for 'svc'..."),
 			wantCmd:    true,
 		},
 		{

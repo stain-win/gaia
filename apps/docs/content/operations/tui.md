@@ -10,8 +10,8 @@ The TUI is the terminal interface for the administrator of Gaia. With it you unl
 **Read these before you use it:**
 
 - The [Records](#records) screen shows secret values in clear text.
-- Saving a value there turns it into one line, even if you changed nothing.
-- [Create Policy](#create-policy) replaces a client's policy without asking.
+- In version 0.0.2, saving a value there turns it into one line, even if you changed nothing.
+- In version 0.0.2, [Create Policy](#create-policy) replaces a client's policy without asking.
 
 ## Start the TUI
 
@@ -86,12 +86,13 @@ Fill in four fields and press `Enter` on the last one. `Tab` or `Enter` goes to 
 | Client | Choose with `↑` and `↓`. `common` holds [shared secrets](/operations/secrets#shared-secrets-in-common) |
 | Namespace | A name. `common` is refused here |
 | Key | A name |
-| Value | One line. It is shown as you type it, and spaces at both ends are removed |
+| Value | Kept exactly as you enter it, and shown as you type. `Enter` submits, `Alt+Enter` or `Ctrl+J` starts a new line |
 
 A name is 1 to 63 lowercase letters, digits, hyphens or underscores, and starts and ends with a letter or digit.
 
 - **A record with the same client, namespace and key is overwritten without a question.** The old value is lost.
-- A pasted line break or tab becomes a space. For a value of several lines, use [`gaia secrets import`](/reference/cli/secrets-import).
+- You can paste a value of several lines, such as a PEM key. A pasted tab or control character shows as a sign, such as `␉`, and is stored as it was. The line break at the end of a single pasted line is left out.
+- Version 0.0.2 turns a pasted line break or tab into a space. With it, use [`gaia secrets import`](/reference/cli/secrets-import) for such a value.
 - Applications can fetch a single shared secret only from the namespace `common`, which this form refuses. Write it with `gaia secrets import`.
 
 If the daemon locks or stops while the form is open, submitting it shows the error.
@@ -113,7 +114,9 @@ The screen opened by **List All Records**. The clients are at the top left, the 
 
 While you type a filter, `Enter` opens the highlighted secret for editing. Press `Esc` to leave the editor without saving.
 
-**Editing** replaces the value as soon as you press `Enter`, with no further question, and the old value is lost. `Esc` cancels. The editor holds one line: **a value with line breaks or tabs, such as a PEM key, is shown with spaces in their place and saved that way, even if you changed nothing.** Leave such a value with `Esc`, and change it with `gaia secrets import --overwrite`.
+**Editing** replaces the value as soon as you press `Enter`, with no further question, and the old value is lost. `Esc` cancels, and `Enter` without a change saves nothing. `Alt+Enter` or `Ctrl+J` starts a new line. A tab or control character shows as a sign, such as `␉`. Keep the sign to keep the character. If the editor cannot hold a value exactly, it does not open: change that value with `gaia secrets import --overwrite`.
+
+In version 0.0.2 the editor holds one line: **a value with line breaks or tabs, such as a PEM key, is shown with spaces in their place and saved that way, even if you changed nothing.** With that version, leave such a value with `Esc`, and change it with `gaia secrets import --overwrite`.
 
 **Deleting** asks first, and the answer starts on **No, cancel**. `y` deletes, `n` or `Esc` keeps the secret. A deleted value cannot be brought back. No `gaia` command deletes a single record.
 
@@ -159,7 +162,7 @@ The menu for the policy actions below. [Working with secrets](/operations/secret
 
 **View**, **Create New**, **Edit**, **Delete** and **Export Policy** first ask for the client. Choose with `↑` and `↓`, then `Enter`. `b` or `Esc` goes back.
 
-`common` is in the list, but it is not an application. Do not write a policy for it: the TUI saves one, and then cannot open, edit, delete or export it.
+`common` is in the list, but it is not an application. It can have no policy, so every action on it ends with an error. Version 0.0.2 lets you create one, and then cannot open, edit, delete or export it.
 
 ### All Policies
 
@@ -171,7 +174,15 @@ The rules of one policy: path, capabilities and description. `↑` and `↓` scr
 
 ### Create Policy
 
-**This replaces the client's policy without asking, and a client gets one when it is registered.** The old rules are lost when you save. [Export](#export-policy) them first if you may want them back.
+A client gets a policy when it is registered. If the chosen client has one, the TUI asks first:
+
+| Choice | Does |
+|--------|------|
+| **Edit the existing policy** | Opens it in [Edit Policy](#edit-policy), with its rules |
+| **Replace it with a new policy** | Starts from a template. The old rules are lost when you save. [Export](#export-policy) them first if you may want them back |
+| **Cancel** | Goes back to the menu |
+
+Version 0.0.2 does not ask, and **replaces the client's policy** when you save.
 
 Start from a template:
 
