@@ -5,6 +5,7 @@ import { remarkDocsHost } from './scripts/lib/docs-host-rewrite.mjs'
 import { pageDates } from './scripts/lib/page-dates.mjs'
 import { docsHost } from './scripts/lib/pages.mjs'
 import { remarkRowAnchors } from './scripts/lib/row-anchors.mjs'
+import { SEARCH_COMPONENT } from './scripts/lib/search-panel-loader.mjs'
 
 // The one docs-host value (D-03): resolved once per build from the app
 // directory (never the cwd), inlined as DOCS_SITE_HOST, and read by
@@ -27,5 +28,10 @@ const withNextra = nextra({
 export default withNextra({
   output: 'export',
   images: { unoptimized: true },
-  env: { DOCS_SITE_HOST: host, DOCS_PAGE_DATES: JSON.stringify(pageDates(appDir)) }
+  env: { DOCS_SITE_HOST: host, DOCS_PAGE_DATES: JSON.stringify(pageDates(appDir)) },
+  webpack(config) {
+    const loader = fileURLToPath(new URL('./scripts/lib/search-panel-loader.mjs', import.meta.url))
+    config.module.rules.push({ test: SEARCH_COMPONENT, use: loader })
+    return config
+  }
 })
