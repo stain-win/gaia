@@ -67,13 +67,18 @@ type inspectorModel struct {
 	allData        map[string][]*pb.Namespace
 	selectedClient string
 	allSecrets     []secretItem
-	statusMessage  string
+	// saveRecord stores a changed value; a test replaces it.
+	saveRecord func(client, namespace, key, value string) tea.Cmd
+	// notice is what the message bar has to say next; takeNotice hands it over.
+	notice     string
+	noticeType messageType
 
 	// Edit form state
 	editing       bool
 	editForm      *huh.Form
 	editKey       string
-	editValue     string
+	editValue     string // as the field shows it
+	editOriginal  string // as the daemon holds it
 	editNamespace string
 	editClient    string
 
@@ -95,7 +100,10 @@ func newInspectorModel(cfg *config.Config) *inspectorModel {
 	vp := viewport.New(0, 0)
 
 	return &inspectorModel{
-		config:      cfg,
+		config: cfg,
+		saveRecord: func(client, namespace, key, value string) tea.Cmd {
+			return addRecordToDaemonCmd(cfg, client, namespace, key, value)
+		},
 		focusedPane: secretsPane, // Default focus on secrets
 		clientsList: clientsList,
 		secretsList: secretsList,
@@ -133,7 +141,7 @@ func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
 	case allClientsLoadedMsg:
 		if msg.err != nil {
 			m.loading = false
-			m.statusMessage = fmt.Sprintf("Error loading clients: %v", msg.err)
+			m.note(msgError, fmt.Sprintf("Error loading clients: %s", errText(msg.err)))
 			return m, nil
 		}
 
@@ -150,7 +158,6 @@ func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
 
 		if m.pendingClients == 0 {
 			m.loading = false
-			m.statusMessage = "Ready | 0 keys found"
 			return m, nil
 		}
 
@@ -177,18 +184,18 @@ func (m *inspectorModel) Update(msg tea.Msg) (*inspectorModel, tea.Cmd) {
 
 	case recordAddedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("Error: %v. Reverting.", msg.err)
+			m.note(msgError, fmt.Sprintf("The secret was not changed: %s", errText(msg.err)))
 			return m, m.Init()
 		}
-		m.statusMessage = "Secret updated successfully!"
+		m.note(msgSuccess, "Secret updated.")
 		return m, nil
 
 	case recordDeletedMsg:
 		if msg.err != nil {
-			m.statusMessage = fmt.Sprintf("Error deleting secret: %v. Reverting.", msg.err)
+			m.note(msgError, fmt.Sprintf("The secret was not deleted: %s", errText(msg.err)))
 			return m, m.Init()
 		}
-		m.statusMessage = fmt.Sprintf("Deleted '%s' successfully.", msg.id)
+		m.note(msgSuccess, fmt.Sprintf("Deleted '%s'.", msg.id))
 		return m, nil
 
 	case tea.KeyMsg:
@@ -273,12 +280,29 @@ func (m *inspectorModel) rebuildSecretsList() {
 		}
 	}
 
+	m.refreshSecretItems()
+	m.updateDetailView()
+}
+
+// note leaves a message for the message bar.
+func (m *inspectorModel) note(t messageType, text string) {
+	m.notice, m.noticeType = text, t
+}
+
+// takeNotice returns the message left by note, once.
+func (m *inspectorModel) takeNotice() (string, messageType, bool) {
+	text := m.notice
+	m.notice = ""
+	return text, m.noticeType, text != ""
+}
+
+// refreshSecretItems shows allSecrets in the list and the detail pane.
+func (m *inspectorModel) refreshSecretItems() {
 	items := make([]list.Item, len(m.allSecrets))
 	for i, s := range m.allSecrets {
 		items[i] = s
 	}
 	m.secretsList.SetItems(items)
-	m.statusMessage = fmt.Sprintf("Ready | %d keys found", len(m.allSecrets))
 	m.updateDetailView()
 }
 
@@ -288,16 +312,21 @@ func (m *inspectorModel) startEditing() (*inspectorModel, tea.Cmd) {
 		return m, nil
 	}
 
+	if !canEditValue(item.value) {
+		m.note(msgWarning, fmt.Sprintf("The editor cannot hold the value of '%s' without changing it. Change it with gaia secrets import and --overwrite.", item.id))
+		return m, nil
+	}
+
 	m.editing = true
 	m.editKey = item.id
-	m.editValue = item.value
+	m.editOriginal = item.value
+	m.editValue = showValue(item.value)
 	m.editNamespace = item.namespace
 	m.editClient = item.client
 
-	input := huh.NewInput().
+	input := newValueField(&m.editValue).
 		Title(fmt.Sprintf("New value for %s", m.editKey)).
-		Description(fmt.Sprintf("Client: %s %s Namespace: %s", m.editClient, glyphDot, m.editNamespace)).
-		Value(&m.editValue).Key("value")
+		Description(fmt.Sprintf("Client: %s %s Namespace: %s", m.editClient, glyphDot, m.editNamespace))
 
 	m.editForm = newDialogForm(false, huh.NewGroup(input))
 	m.fitDialogs()
@@ -308,20 +337,23 @@ func (m *inspectorModel) updateEditView(msg tea.Msg) (*inspectorModel, tea.Cmd) 
 	// Intercept ESC before passing to the form for immediate cancel
 	if keyMsg, ok := msg.(tea.KeyMsg); ok && keyMsg.String() == "esc" {
 		m.editing = false
-		m.statusMessage = fmt.Sprintf("Ready | %d keys found", len(m.allSecrets))
 		return m, nil
 	}
 
 	var cmds []tea.Cmd
-	form, cmd := m.editForm.Update(msg)
+	form, cmd := m.editForm.Update(forValueField(m.editForm, msg))
 	if f, ok := form.(*huh.Form); ok {
 		m.editForm = f
 	}
 	cmds = append(cmds, cmd)
 
 	if m.editForm.State == huh.StateCompleted {
-		newValue := m.editForm.GetString("value")
+		newValue := readValue(m.editForm.GetString("value"))
 		m.editing = false
+		if newValue == m.editOriginal {
+			m.note(msgInfo, fmt.Sprintf("'%s' is unchanged.", m.editKey))
+			return m, tea.Batch(cmds...)
+		}
 
 		// Optimistically update local data
 		for i, s := range m.allSecrets {
@@ -332,18 +364,12 @@ func (m *inspectorModel) updateEditView(msg tea.Msg) (*inspectorModel, tea.Cmd) 
 		}
 
 		// Refresh list items
-		items := make([]list.Item, len(m.allSecrets))
-		for i, s := range m.allSecrets {
-			items[i] = s
-		}
-		m.secretsList.SetItems(items)
-		m.updateDetailView()
+		m.refreshSecretItems()
 
 		// Send update to daemon
-		cmds = append(cmds, addRecordToDaemonCmd(m.config, m.editClient, m.editNamespace, m.editKey, newValue))
+		cmds = append(cmds, m.saveRecord(m.editClient, m.editNamespace, m.editKey, newValue))
 	} else if m.editForm.State == huh.StateAborted {
 		m.editing = false
-		m.statusMessage = fmt.Sprintf("Ready | %d keys found", len(m.allSecrets))
 	}
 
 	return m, tea.Batch(cmds...)
@@ -380,7 +406,6 @@ func (m *inspectorModel) updateDeleteView(msg tea.Msg) (*inspectorModel, tea.Cmd
 	// Intercept ESC for immediate cancel
 	if keyMsg, ok := msg.(tea.KeyMsg); ok && keyMsg.String() == "esc" {
 		m.deleting = false
-		m.statusMessage = fmt.Sprintf("Ready | %d keys found", len(m.allSecrets))
 		return m, nil
 	}
 
@@ -406,20 +431,13 @@ func (m *inspectorModel) updateDeleteView(msg tea.Msg) (*inspectorModel, tea.Cmd
 			}
 			m.allSecrets = filtered
 
-			items := make([]list.Item, len(m.allSecrets))
-			for i, s := range m.allSecrets {
-				items[i] = s
-			}
-			m.secretsList.SetItems(items)
-			m.updateDetailView()
-			m.statusMessage = fmt.Sprintf("Deleting '%s'...", m.deleteKey)
+			m.refreshSecretItems()
+			m.note(msgInfo, fmt.Sprintf("Deleting '%s'...", m.deleteKey))
 			cmds = append(cmds, deleteRecordFromDaemonCmd(m.config, m.deleteClient, m.deleteNamespace, m.deleteKey))
 		} else {
-			m.statusMessage = fmt.Sprintf("Ready | %d keys found", len(m.allSecrets))
 		}
 	case huh.StateAborted:
 		m.deleting = false
-		m.statusMessage = fmt.Sprintf("Ready | %d keys found", len(m.allSecrets))
 	}
 
 	return m, tea.Batch(cmds...)
@@ -452,7 +470,7 @@ func (m *inspectorModel) updateDetailView() {
 	sb.WriteString("\n")
 	sb.WriteString(detailKeyStyle.Render("VALUE"))
 	sb.WriteString("\n")
-	sb.WriteString(detailValueStyle.Width(w).Render(item.value))
+	sb.WriteString(detailValueStyle.Width(w).Render(displayValue(item.value)))
 
 	m.viewport.SetContent(sb.String())
 }
@@ -475,7 +493,7 @@ func (m *inspectorModel) help() []helpEntry {
 	case m.deleting:
 		return helpConfirm
 	case m.editing:
-		return []helpEntry{{"enter", "save"}, {"esc", "cancel"}}
+		return []helpEntry{{"enter", "save"}, {"alt+enter", "new line"}, {"esc", "cancel"}}
 	case m.secretsList.FilterState() == list.Filtering || m.clientsList.FilterState() == list.Filtering:
 		return helpFilter
 	case m.loading:

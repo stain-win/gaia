@@ -75,11 +75,9 @@ func newAddRecordFormModel(clients []string) *addRecordFormModel {
 				Placeholder("e.g., database-password").
 				Value(&key).
 				Validate(func(v string) error { return validateName("key", v) }),
-			huh.NewInput().
-				Key("value").
+			newValueField(&value).
 				Title("Value").
 				Placeholder("the secret value").
-				Value(&value).
 				Validate(func(v string) error {
 					if strings.TrimSpace(v) == "" {
 						return fmt.Errorf("value is required")
@@ -112,7 +110,7 @@ func (m *addRecordFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	var updatedForm tea.Model
 
-	updatedForm, cmd = m.form.Update(msg)
+	updatedForm, cmd = m.form.Update(forValueField(m.form, msg))
 	if f, ok := updatedForm.(*huh.Form); ok {
 		m.form = f
 	}
@@ -124,7 +122,7 @@ func (m *addRecordFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				ClientName: strings.TrimSpace(m.form.GetString("clientName")),
 				Namespace:  strings.TrimSpace(m.form.GetString("namespace")),
 				Key:        strings.TrimSpace(m.form.GetString("key")),
-				Value:      strings.TrimSpace(m.form.GetString("value")),
+				Value:      readValue(m.form.GetString("value")),
 			}
 		}
 	}
