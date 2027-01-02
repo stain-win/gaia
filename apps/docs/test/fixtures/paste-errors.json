@@ -386,7 +386,7 @@
       "version": "gaia v0.0.2-328-g0e9d442",
       "situation": "doctor-output"
     },
-    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[fail]  cert.valid         no client certificate in /home/app/creds-empty: the folder is empty; a name that is already registered cannot be registered again, so ask the operator first: see https://docs.gaia.dev/troubleshooting/cert.valid\n                             gaia clients register <name> -o /home/app/creds-empty\n[fail]  cert.permissions   no client certificate in /home/app/creds-empty: the folder is empty; a name that is already registered cannot be registered again, so ask the operator first: see https://docs.gaia.dev/troubleshooting/cert.valid\n                             gaia clients register <name> -o /home/app/creds-empty\n[skip]  policy.access      not checked with --bundle",
+    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[fail]  cert.valid         no client certificate in /home/app/creds-empty: the folder is empty; a name that is already registered cannot be registered again, so ask the operator first: see https://stain-win.github.io/troubleshooting/cert.valid\n                             gaia clients register <name> -o /home/app/creds-empty\n[fail]  cert.permissions   no client certificate in /home/app/creds-empty: the folder is empty; a name that is already registered cannot be registered again, so ask the operator first: see https://stain-win.github.io/troubleshooting/cert.valid\n                             gaia clients register <name> -o /home/app/creds-empty\n[skip]  policy.access      not checked with --bundle",
     "partial": "no client certificate in /home/app/creds-empty:"
   },
   {
@@ -406,8 +406,8 @@
       "version": "gaia v0.0.2-328-g0e9d442",
       "situation": "doctor-output"
     },
-    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[pass]  cert.valid         certificate at /home/app/creds-nokey/paste-reader.crt is valid until 2027-12-29\n[fail]  cert.permissions   no key file at /home/app/creds-nokey/paste-reader.key; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see https://docs.gaia.dev/troubleshooting/cert.valid\n                             gaia clients register <name> -o <new-certs-dir>\n[skip]  policy.access      not checked with --bundle",
-    "partial": "no key file at /home/app/creds-nokey/paste-reader.key; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see https://docs.gaia.dev/troubleshooting/cert.valid"
+    "text": "[skip]  daemon.reachable   not checked with --bundle\n[skip]  database.unlocked  not checked with --bundle\n[pass]  cert.valid         certificate at /home/app/creds-nokey/paste-reader.crt is valid until 2027-12-29\n[fail]  cert.permissions   no key file at /home/app/creds-nokey/paste-reader.key; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see https://stain-win.github.io/troubleshooting/cert.valid\n                             gaia clients register <name> -o <new-certs-dir>\n[skip]  policy.access      not checked with --bundle",
+    "partial": "no key file at /home/app/creds-nokey/paste-reader.key; the key is handed out once, at registration, so copy it from where the bundle was written, or ask the operator and register a new name: see https://stain-win.github.io/troubleshooting/cert.valid"
   },
   {
     "id": "client-revoked",

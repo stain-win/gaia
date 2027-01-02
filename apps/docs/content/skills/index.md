@@ -15,10 +15,10 @@ Run this from the root of the project the agent works in:
 
 ```sh
 curl -fsSL --fail-early --create-dirs \
-  -o .claude/skills/consuming-gaia-secrets/SKILL.md https://docs.gaia.dev/skills/consuming-gaia-secrets/skill.md \
-  -o .claude/skills/consuming-gaia-secrets-go/SKILL.md https://docs.gaia.dev/skills/consuming-gaia-secrets-go/skill.md \
-  -o .claude/skills/consuming-gaia-secrets-rust-actix/SKILL.md https://docs.gaia.dev/skills/consuming-gaia-secrets-rust-actix/skill.md \
-  -o .claude/skills/consuming-gaia-secrets-nextjs/SKILL.md https://docs.gaia.dev/skills/consuming-gaia-secrets-nextjs/skill.md
+  -o .claude/skills/consuming-gaia-secrets/SKILL.md https://stain-win.github.io/skills/consuming-gaia-secrets/skill.md \
+  -o .claude/skills/consuming-gaia-secrets-go/SKILL.md https://stain-win.github.io/skills/consuming-gaia-secrets-go/skill.md \
+  -o .claude/skills/consuming-gaia-secrets-rust-actix/SKILL.md https://stain-win.github.io/skills/consuming-gaia-secrets-rust-actix/skill.md \
+  -o .claude/skills/consuming-gaia-secrets-nextjs/SKILL.md https://stain-win.github.io/skills/consuming-gaia-secrets-nextjs/skill.md
 ```
 
 It writes `.claude/skills/<name>/SKILL.md` for each of the four skills below, creating the folders and replacing an older copy. If a download fails, the command stops there with a non-zero exit: the skills before that one are written and the ones after it are not, so run it again.
@@ -39,7 +39,7 @@ version() {
 for name in consuming-gaia-secrets consuming-gaia-secrets-go consuming-gaia-secrets-rust-actix consuming-gaia-secrets-nextjs; do
   file=.claude/skills/$name/SKILL.md installed=missing published=
   if [ -f "$file" ]; then installed=$(version < "$file"); fi
-  if copy=$(curl -fsSL https://docs.gaia.dev/skills/$name/skill.md); then published=$(printf '%s\n' "$copy" | version); fi
+  if copy=$(curl -fsSL https://stain-win.github.io/skills/$name/skill.md); then published=$(printf '%s\n' "$copy" | version); fi
   [ "$published" ] || failed=1
   echo "$name installed=${installed:-none} published=${published:-unknown}"
 done
@@ -50,7 +50,7 @@ exit "$failed")
 
 ## The skills
 
-- [consuming-gaia-secrets](/skills/consuming-gaia-secrets): wires one service into a Docker Compose deployment of Gaia that is already running. It registers a client, gives it a policy, adds a secret, mounts its certificate bundle and links the language skills. Version 1.0.0.
-- [consuming-gaia-secrets-go](/skills/consuming-gaia-secrets-go): builds a Go service from the reference example, starts it, checks that it read its secret and names the fix when it did not. Version 1.0.0. Needs consuming-gaia-secrets 1.0.0 or later.
-- [consuming-gaia-secrets-rust-actix](/skills/consuming-gaia-secrets-rust-actix): builds a Rust and Actix service from the reference example, starts it, checks that it read its secret and names the fix when it did not. Version 1.0.0. Needs consuming-gaia-secrets 1.0.0 or later.
-- [consuming-gaia-secrets-nextjs](/skills/consuming-gaia-secrets-nextjs): builds a Next.js app from the reference example, keeps the secret on the server, checks that the app read it and names the fix when it did not. Version 1.0.0. Needs consuming-gaia-secrets 1.0.0 or later.
+- [consuming-gaia-secrets](/skills/consuming-gaia-secrets): wires one service into a Docker Compose deployment of Gaia that is already running. It registers a client, gives it a policy, adds a secret, mounts its certificate bundle and links the language skills. Version 1.0.1.
+- [consuming-gaia-secrets-go](/skills/consuming-gaia-secrets-go): builds a Go service from the reference example, starts it, checks that it read its secret and names the fix when it did not. Version 1.0.1. Needs consuming-gaia-secrets 1.0.0 or later.
+- [consuming-gaia-secrets-rust-actix](/skills/consuming-gaia-secrets-rust-actix): builds a Rust and Actix service from the reference example, starts it, checks that it read its secret and names the fix when it did not. Version 1.0.1. Needs consuming-gaia-secrets 1.0.0 or later.
+- [consuming-gaia-secrets-nextjs](/skills/consuming-gaia-secrets-nextjs): builds a Next.js app from the reference example, keeps the secret on the server, checks that the app read it and names the fix when it did not. Version 1.0.1. Needs consuming-gaia-secrets 1.0.0 or later.

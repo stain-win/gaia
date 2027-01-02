@@ -175,7 +175,7 @@ docker compose logs --no-log-prefix --since "$T" nextjs
 ```
 
 ```text
-nextjs: cannot read production/database_url: the Gaia daemon is locked. Fix: unlock it (in the Docker Compose stack: docker compose restart daemon). See https://docs.gaia.dev/troubleshooting/database.unlocked
+nextjs: cannot read production/database_url: the Gaia daemon is locked. Fix: unlock it (in the Docker Compose stack: docker compose restart daemon). See https://stain-win.github.io/troubleshooting/database.unlocked
 ```
 
 **Fix:** restart the daemon. It unlocks from its passphrase file at start-up. Then start the app. See [database.unlocked](/troubleshooting/database.unlocked).
@@ -216,7 +216,7 @@ docker compose logs --no-log-prefix --since "$T" nextjs
 ```
 
 ```text
-nextjs: cannot read production/database_url: GAIA_CLIENT_CERT names /creds/nextjs.crt, and that file does not exist. Fix: mount the bundle that `gaia clients register nextjs` wrote and point the variable at it. See https://docs.gaia.dev/troubleshooting/cert.valid
+nextjs: cannot read production/database_url: GAIA_CLIENT_CERT names /creds/nextjs.crt, and that file does not exist. Fix: mount the bundle that `gaia clients register nextjs` wrote and point the variable at it. See https://stain-win.github.io/troubleshooting/cert.valid
 ```
 
 **Fix:** put the certificate back where the variable points, then start the app. See [cert.valid](/troubleshooting/cert.valid).
@@ -257,7 +257,7 @@ docker compose logs --no-log-prefix --since "$T" nextjs
 ```
 
 ```text
-nextjs: cannot read production/database_url: GAIA_CLIENT_KEY names /creds/nextjs.key, and this process cannot open it (permission denied). Fix: run the app as the user that registered the client; the key stays mode 0600, readable by that user only. See https://docs.gaia.dev/troubleshooting/cert.permissions
+nextjs: cannot read production/database_url: GAIA_CLIENT_KEY names /creds/nextjs.key, and this process cannot open it (permission denied). Fix: run the app as the user that registered the client; the key stays mode 0600, readable by that user only. See https://stain-win.github.io/troubleshooting/cert.permissions
 ```
 
 **Fix:** give the key back its mode, `0600`. If the mode is already right, run the app as the user that registered the client: `compose.gaia.yaml` takes that user from `GAIA_UID` and `GAIA_GID` in `.env`. Do not make the key readable by others and do not run the app as `root`. See [cert.permissions](/troubleshooting/cert.permissions).

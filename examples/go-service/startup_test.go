@@ -31,12 +31,12 @@ import (
 const (
 	marker = "s3cr3t-marker-value-6f1d"
 
-	wantGuide       = "https://docs.gaia.dev/integrations/go"
-	wantCertValid   = "https://docs.gaia.dev/troubleshooting/cert.valid"
-	wantPermissions = "https://docs.gaia.dev/troubleshooting/cert.permissions"
-	wantLocked      = "https://docs.gaia.dev/troubleshooting/database.unlocked"
-	wantPolicy      = "https://docs.gaia.dev/troubleshooting/policy.access"
-	wantReachable   = "https://docs.gaia.dev/troubleshooting/daemon.reachable"
+	wantGuide       = "https://stain-win.github.io/integrations/go"
+	wantCertValid   = "https://stain-win.github.io/troubleshooting/cert.valid"
+	wantPermissions = "https://stain-win.github.io/troubleshooting/cert.permissions"
+	wantLocked      = "https://stain-win.github.io/troubleshooting/database.unlocked"
+	wantPolicy      = "https://stain-win.github.io/troubleshooting/policy.access"
+	wantReachable   = "https://stain-win.github.io/troubleshooting/daemon.reachable"
 )
 
 // bundle writes a throwaway certificate and key as the three bundle files and

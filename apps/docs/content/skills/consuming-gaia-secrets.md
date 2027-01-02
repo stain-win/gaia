@@ -7,14 +7,14 @@ description: "The agent skill that wires a service into a running Gaia deploymen
 
 This skill lets a coding agent wire one service into a Gaia deployment without a person walking it through the steps. It does not deploy Gaia: start from a running, unlocked daemon, which the [Docker Compose](/deployment/docker-compose) and [systemd](/deployment/systemd) guides produce.
 
-Version 1.0.0.
+Version 1.0.1.
 
 ## Install
 
 Run this from the root of the project the agent works in. It writes exactly `.claude/skills/consuming-gaia-secrets/SKILL.md`.
 
 ```sh
-mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL https://docs.gaia.dev/skills/consuming-gaia-secrets/skill.md -o .claude/skills/consuming-gaia-secrets/SKILL.md
+mkdir -p .claude/skills/consuming-gaia-secrets && curl -fsSL https://stain-win.github.io/skills/consuming-gaia-secrets/skill.md -o .claude/skills/consuming-gaia-secrets/SKILL.md
 ```
 
 The file served at that address is the skill exactly as shipped, header included: [skill.md](/skills/consuming-gaia-secrets/skill.md). The file is named `skill.md` on the site and `SKILL.md` in your project, because that is the name Claude Code looks for.
@@ -32,6 +32,10 @@ The file served at that address is the skill exactly as shipped, header included
 The commands in the skill run unattended: none of them asks for a person or a passphrase.
 
 ## Changelog
+
+### 1.0.1
+
+The links point at the new address of this site.
 
 ### 1.0.0
 

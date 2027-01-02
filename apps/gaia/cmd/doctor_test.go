@@ -81,7 +81,7 @@ func TestDoctorExitCode(t *testing.T) {
 // single parseable JSON document and no human table text.
 func TestRenderDoctor_JSONOnlyOnStdout(t *testing.T) {
 	results := []daemon.CheckResult{
-		{ID: "cert.valid", Status: daemon.CheckFail, Message: "no certificate", Remediation: &daemon.Remediation{Command: "gaia clients register <name> -o ./certs", DocsURL: "https://docs.gaia.dev/troubleshooting/cert.valid"}},
+		{ID: "cert.valid", Status: daemon.CheckFail, Message: "no certificate", Remediation: &daemon.Remediation{Command: "gaia clients register <name> -o ./certs", DocsURL: "https://stain-win.github.io/troubleshooting/cert.valid"}},
 		{ID: "cert.permissions", Status: daemon.CheckPass, Message: "ok"},
 	}
 
@@ -111,7 +111,7 @@ func TestRenderDoctor_JSONOnlyOnStdout(t *testing.T) {
 // same ids in the same order for the same input.
 func TestRenderDoctor_SameOrder(t *testing.T) {
 	results := []daemon.CheckResult{
-		{ID: "cert.valid", Status: daemon.CheckFail, Message: "no certificate", Remediation: &daemon.Remediation{Command: "gaia clients register <name>", DocsURL: "https://docs.gaia.dev/troubleshooting/cert.valid"}},
+		{ID: "cert.valid", Status: daemon.CheckFail, Message: "no certificate", Remediation: &daemon.Remediation{Command: "gaia clients register <name>", DocsURL: "https://stain-win.github.io/troubleshooting/cert.valid"}},
 		{ID: "cert.permissions", Status: daemon.CheckPass, Message: "ok"},
 	}
 	wantOrder := []string{"cert.valid", "cert.permissions"}

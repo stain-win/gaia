@@ -34,7 +34,7 @@ builds:
       # requires DOCS_HOST and validates it; this default must equal
       # daemon.DefaultDocsHost (TestDocsHostDefault), and the binary refuses a
       # host that is not a bare https origin.
-      - -X github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost={{ envOrDefault "DOCS_HOST" "https://docs.gaia.dev" }}
+      - -X github.com/stain-win/gaia/apps/gaia/daemon.docsURLHost={{ envOrDefault "DOCS_HOST" "https://stain-win.github.io" }}
 
 archives:
   - id: gaia-archive

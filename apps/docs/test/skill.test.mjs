@@ -806,7 +806,7 @@ test('D-19: no skill fetches a published skill or compares versions in its own s
   ]) {
     assert.ok(checksItself(bad), bad)
   }
-  assert.ok(!checksItself('See https://docs.gaia.dev/skills/consuming-gaia-secrets and the installed version of the client.'))
+  assert.ok(!checksItself('See https://stain-win.github.io/skills/consuming-gaia-secrets and the installed version of the client.'))
   for (const skill of list.SKILLS) assert.ok(!checksItself(await committed(skill)), skill.name)
 })
 
