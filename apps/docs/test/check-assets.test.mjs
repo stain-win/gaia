@@ -126,9 +126,9 @@ test('anchors, canonical links and same-origin assets pass', async () => {
     'index.html': page(
       [
         '<a href="https://github.com/stain-win/gaia/issues/new">Report a broken link on GitHub</a>',
-        '<link rel="canonical" href="https://docs.gaia.dev/">',
+        '<link rel="canonical" href="https://stain-win.github.io/">',
         '<link rel="stylesheet" href="/_next/static/css/a.css">',
-        '<link rel="alternate" href="https://docs.gaia.dev/index.md">',
+        '<link rel="alternate" href="https://stain-win.github.io/index.md">',
         '<script src="/_next/static/chunks/a.js" async=""></script>',
         '<img src="data:image/gif;base64,R0lGOD">',
         '<img src="/relative.png"><img src="./also.png">'

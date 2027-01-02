@@ -98,7 +98,7 @@ test('docsHost accepts only a bare origin', async () => {
       assert.equal(docsHost(process.cwd()), good.replace(/\/$/, ''))
     }
     for (const bad of [
-      'https://docs.gaia.dev@evil.example',
+      'https://stain-win.github.io@evil.example',
       'https://x)[a](https:',
       'https://docs.example.test?x=1',
       'https://docs.example.test#f',

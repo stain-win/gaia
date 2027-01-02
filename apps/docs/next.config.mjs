@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import nextra from 'nextra'
+import { metaPolicy } from './scripts/lib/csp.mjs'
 import { remarkDocsHost } from './scripts/lib/docs-host-rewrite.mjs'
 import { pageDates } from './scripts/lib/page-dates.mjs'
 import { docsHost } from './scripts/lib/pages.mjs'
@@ -28,7 +29,7 @@ const withNextra = nextra({
 export default withNextra({
   output: 'export',
   images: { unoptimized: true },
-  env: { DOCS_SITE_HOST: host, DOCS_PAGE_DATES: JSON.stringify(pageDates(appDir)) },
+  env: { DOCS_CSP: metaPolicy(appDir), DOCS_SITE_HOST: host, DOCS_PAGE_DATES: JSON.stringify(pageDates(appDir)) },
   webpack(config) {
     const loader = fileURLToPath(new URL('./scripts/lib/search-panel-loader.mjs', import.meta.url))
     config.module.rules.push({ test: SEARCH_COMPONENT, use: loader })

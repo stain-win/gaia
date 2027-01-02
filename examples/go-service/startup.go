@@ -18,12 +18,12 @@ import (
 )
 
 const (
-	urlGuide       = "https://docs.gaia.dev/integrations/go"
-	urlCertValid   = "https://docs.gaia.dev/troubleshooting/cert.valid"
-	urlPermissions = "https://docs.gaia.dev/troubleshooting/cert.permissions"
-	urlLocked      = "https://docs.gaia.dev/troubleshooting/database.unlocked"
-	urlPolicy      = "https://docs.gaia.dev/troubleshooting/policy.access"
-	urlReachable   = "https://docs.gaia.dev/troubleshooting/daemon.reachable"
+	urlGuide       = "https://stain-win.github.io/integrations/go"
+	urlCertValid   = "https://stain-win.github.io/troubleshooting/cert.valid"
+	urlPermissions = "https://stain-win.github.io/troubleshooting/cert.permissions"
+	urlLocked      = "https://stain-win.github.io/troubleshooting/database.unlocked"
+	urlPolicy      = "https://stain-win.github.io/troubleshooting/policy.access"
+	urlReachable   = "https://stain-win.github.io/troubleshooting/daemon.reachable"
 )
 
 // startupError says why the service cannot start, what to do and where to read more.

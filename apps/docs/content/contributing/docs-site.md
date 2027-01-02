@@ -33,7 +33,15 @@ make docs-down
 
 The container listens on `http://127.0.0.1:8080`, or on the port in `DOCS_PORT`, and on your own machine only. It runs as a user without rights, on a read-only file system, with no Linux capabilities and with the Caddy admin API off. It serves each page as HTML, as markdown at the page's URL with `.md` added, and as markdown when the request's `Accept` header asks for markdown. `make docs-verify-search` needs Chrome; `CHROME_PATH` names one outside the usual place.
 
-Every response carries a `Content-Security-Policy` that keeps scripts, styles, images, fonts and requests on the site and forbids framing. If you serve the export with another web server, copy the policy from [`Caddyfile.tmpl`](https://github.com/stain-win/gaia/blob/main/apps/docs/Caddyfile.tmpl). Putting the image on a real host is a manual step.
+Every response carries a `Content-Security-Policy` that keeps scripts, styles, images, fonts and requests on the site and forbids framing. If you serve the export with another web server, copy the policy from [`Caddyfile.tmpl`](https://github.com/stain-win/gaia/blob/main/apps/docs/Caddyfile.tmpl). The pages repeat the policy in a meta tag, without the framing rule, for a host that sends no such header.
+
+### Where the site is published
+
+The public site, <https://stain-win.github.io>, is on GitHub Pages. The workflow of [the site repository](https://github.com/stain-win/stain-win.github.io) builds it from `main` once a day; to publish sooner, start that workflow by hand. GitHub Pages differs from the image: it sends no security headers of ours, returns markdown only at the `.md` addresses, gives a 404 for an address with a trailing slash, and cannot redirect a renamed page. Check it with:
+
+```bash
+node apps/docs/scripts/verify-site.mjs --static-host https://stain-win.github.io
+```
 
 ### The docs host
 

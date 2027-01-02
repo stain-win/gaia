@@ -45,7 +45,7 @@ const (
 // DefaultDocsHost is the single source of the default docs host (D-03). The
 // docs generator serializes it into apps/docs/generated/site.json so the
 // docs site and `remediation.docs_url` can never disagree about the default.
-const DefaultDocsHost = "https://docs.gaia.dev"
+const DefaultDocsHost = "https://stain-win.github.io"
 
 // docsURLHost is the base host `remediation.docs_url` is built against. It
 // starts at DefaultDocsHost, the one place the default is spelled out.

@@ -2,7 +2,7 @@
 name: consuming-gaia-secrets-nextjs
 description: Use when a Next.js app needs to read a secret from Gaia over mTLS on its server, when wiring the @stain-win/gaia-client package into Next.js, or when a Next.js server fails to start, to connect to Gaia or to read its secret, for example with "the Gaia daemon is locked", "cannot reach the Gaia daemon" or "cannot read its protocol file".
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   requires-base: "1.0.0"
 ---
 
@@ -11,7 +11,7 @@ metadata:
 ## Before you start
 
 First follow the `consuming-gaia-secrets` skill
-(https://docs.gaia.dev/skills/consuming-gaia-secrets) through its checks; this
+(https://stain-win.github.io/skills/consuming-gaia-secrets) through its checks; this
 skill repeats none of its steps. It leaves the client `my-service` registered and,
 in `~/gaia-compose`, the file `compose.my-service.yaml`, which builds the app
 from `./my-service` and gives it that client's certificate bundle and the four
@@ -28,7 +28,7 @@ This block copies the Next.js reference app into `./my-service`. It refuses to
 replace a folder that is there: if `my-service` already holds your own code, do
 not run it, and put the listings under [Connect](#connect) into your code. They
 are excerpts; the whole files are in `examples/nextjs` of the repository, which
-the guide at https://docs.gaia.dev/integrations/nextjs downloads.
+the guide at https://stain-win.github.io/integrations/nextjs downloads.
 The copy's `compose.gaia.yaml` belongs to the Next.js guide's own client, so do
 not name it here.
 
@@ -206,7 +206,7 @@ docker compose -f compose.yaml -f compose.my-service.yaml logs --no-log-prefix -
 ```
 
 ```text
-nextjs: cannot read production/database_url: the Gaia daemon is locked. Fix: unlock it (in the Docker Compose stack: docker compose restart daemon). See https://docs.gaia.dev/troubleshooting/database.unlocked
+nextjs: cannot read production/database_url: the Gaia daemon is locked. Fix: unlock it (in the Docker Compose stack: docker compose restart daemon). See https://stain-win.github.io/troubleshooting/database.unlocked
 ```
 
 **Fix:** restart the daemon, which unlocks from its passphrase file, then start
@@ -233,18 +233,18 @@ registered already.
 
 | The line says | Fix |
 |---------------|-----|
-| `is not set` or `that file does not exist` | the variables and the bundle come from `compose.my-service.yaml`; correct it as the base skill writes it; https://docs.gaia.dev/troubleshooting/cert.valid |
-| `permission denied` | run the app as the user that registered the client; the key stays mode 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
-| `is not a PEM` or `cannot set up TLS` | point the three variables at the files of one registration; https://docs.gaia.dev/troubleshooting/cert.valid |
-| `client has been revoked` | stop and ask the operator, who may have revoked it on purpose. Only with their agreement register a new name as the base skill does, with its policy, secret and mount; the revoked name stays revoked; https://docs.gaia.dev/troubleshooting/cert.valid |
-| `client is not registered` | register `my-service` as the base skill does, import its secret and mount the new bundle; https://docs.gaia.dev/troubleshooting/cert.valid |
-| `the policy of this client does not allow it` | the client needs read and list on `my-service/production/*`; https://docs.gaia.dev/troubleshooting/policy.access |
+| `is not set` or `that file does not exist` | the variables and the bundle come from `compose.my-service.yaml`; correct it as the base skill writes it; https://stain-win.github.io/troubleshooting/cert.valid |
+| `permission denied` | run the app as the user that registered the client; the key stays mode 0600; https://stain-win.github.io/troubleshooting/cert.permissions |
+| `is not a PEM` or `cannot set up TLS` | point the three variables at the files of one registration; https://stain-win.github.io/troubleshooting/cert.valid |
+| `client has been revoked` | stop and ask the operator, who may have revoked it on purpose. Only with their agreement register a new name as the base skill does, with its policy, secret and mount; the revoked name stays revoked; https://stain-win.github.io/troubleshooting/cert.valid |
+| `client is not registered` | register `my-service` as the base skill does, import its secret and mount the new bundle; https://stain-win.github.io/troubleshooting/cert.valid |
+| `the policy of this client does not allow it` | the client needs read and list on `my-service/production/*`; https://stain-win.github.io/troubleshooting/policy.access |
 | `no such secret` or `is empty` | add `production/database_url` for `my-service` as the base skill does |
 | `cannot read its protocol file` | keep both settings of `next.config.mjs`, then build again |
-| `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a DNS name its certificate carries; https://docs.gaia.dev/troubleshooting/daemon.reachable |
+| `cannot reach the Gaia daemon` | check that the daemon runs and that `GAIA_ADDRESS` is a DNS name its certificate carries; https://stain-win.github.io/troubleshooting/daemon.reachable |
 
 The Next.js guide causes and fixes a missing certificate and an unreadable key:
-https://docs.gaia.dev/integrations/nextjs.
+https://stain-win.github.io/integrations/nextjs.
 
 ## Make it your own app
 
@@ -260,5 +260,5 @@ https://docs.gaia.dev/integrations/nextjs.
 - The value is read once. After a secret changes in Gaia, restart the app.
 - Your `Dockerfile` needs a health check that asks the app over HTTP, because
   Next.js prints `Ready` before the secret has arrived.
-- Commands and flags: https://docs.gaia.dev/reference/cli. Clients, namespaces
-  and policies: https://docs.gaia.dev/concepts.
+- Commands and flags: https://stain-win.github.io/reference/cli. Clients, namespaces
+  and policies: https://stain-win.github.io/concepts.

@@ -7,14 +7,14 @@ description: "The agent skill that builds a Go service which reads its secret fr
 
 This skill lets a coding agent build a Go service that reads one secret from Gaia over mTLS. It starts where [consuming-gaia-secrets](/skills/consuming-gaia-secrets) ends: the client is registered and its certificate bundle is mounted by a Compose file. Install that skill too.
 
-Version 1.0.0. Needs consuming-gaia-secrets 1.0.0 or later.
+Version 1.0.1. Needs consuming-gaia-secrets 1.0.0 or later.
 
 ## Install
 
 Run this from the root of the project the agent works in. It writes exactly `.claude/skills/consuming-gaia-secrets-go/SKILL.md`.
 
 ```sh
-mkdir -p .claude/skills/consuming-gaia-secrets-go && curl -fsSL https://docs.gaia.dev/skills/consuming-gaia-secrets-go/skill.md -o .claude/skills/consuming-gaia-secrets-go/SKILL.md
+mkdir -p .claude/skills/consuming-gaia-secrets-go && curl -fsSL https://stain-win.github.io/skills/consuming-gaia-secrets-go/skill.md -o .claude/skills/consuming-gaia-secrets-go/SKILL.md
 ```
 
 The file served at that address is the skill exactly as shipped, header included: [skill.md](/skills/consuming-gaia-secrets-go/skill.md).
@@ -29,6 +29,10 @@ The file served at that address is the skill exactly as shipped, header included
 - Make it your own service: what to keep and what to rename.
 
 ## Changelog
+
+### 1.0.1
+
+The links point at the new address of this site.
 
 ### 1.0.0
 

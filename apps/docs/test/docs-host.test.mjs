@@ -11,7 +11,7 @@ import { buildAgentSurface } from '../scripts/build-agent-surface.mjs'
 import { remarkDocsHost, rewriteDefaultHost } from '../scripts/lib/docs-host-rewrite.mjs'
 import { imageLinesOf, SKILLS, sourceOf } from '../scripts/lib/skills.mjs'
 
-const FROM = 'https://docs.gaia.dev'
+const FROM = 'https://stain-win.github.io'
 const TO = 'http://127.0.0.1:8080'
 const rewrite = (text) => rewriteDefaultHost(text, { from: FROM, to: TO })
 
@@ -43,8 +43,8 @@ test('rewriteDefaultHost is the identity when the hosts match', () => {
 })
 
 test('rewriteDefaultHost treats the origin as text, not as a pattern', () => {
-  const from = 'https://docs.gaia.dev'
-  assert.equal(rewriteDefaultHost('https://docsXgaiaYdev/a', { from, to: TO }), 'https://docsXgaiaYdev/a')
+  const from = 'https://stain-win.github.io'
+  assert.equal(rewriteDefaultHost('https://stain-winXgithubYio/a', { from, to: TO }), 'https://stain-winXgithubYio/a')
   assert.equal(rewriteDefaultHost(`${from}/a`, { from, to: 'https://$&.test' }), 'https://$&.test/a')
 })
 

@@ -10,12 +10,12 @@ import { readFileSync } from 'node:fs'
 export const NAMESPACE = 'production'
 export const SECRET_ID = 'database_url'
 
-const URL_GUIDE = 'https://docs.gaia.dev/integrations/nextjs'
-const URL_CERT_VALID = 'https://docs.gaia.dev/troubleshooting/cert.valid'
-const URL_PERMISSIONS = 'https://docs.gaia.dev/troubleshooting/cert.permissions'
-const URL_LOCKED = 'https://docs.gaia.dev/troubleshooting/database.unlocked'
-const URL_POLICY = 'https://docs.gaia.dev/troubleshooting/policy.access'
-const URL_REACHABLE = 'https://docs.gaia.dev/troubleshooting/daemon.reachable'
+const URL_GUIDE = 'https://stain-win.github.io/integrations/nextjs'
+const URL_CERT_VALID = 'https://stain-win.github.io/troubleshooting/cert.valid'
+const URL_PERMISSIONS = 'https://stain-win.github.io/troubleshooting/cert.permissions'
+const URL_LOCKED = 'https://stain-win.github.io/troubleshooting/database.unlocked'
+const URL_POLICY = 'https://stain-win.github.io/troubleshooting/policy.access'
+const URL_REACHABLE = 'https://stain-win.github.io/troubleshooting/daemon.reachable'
 
 /** Why the server cannot start, what to do and where to read more. */
 export class StartupError extends Error {

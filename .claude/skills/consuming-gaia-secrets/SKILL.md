@@ -2,7 +2,7 @@
 name: consuming-gaia-secrets
 description: Use when registering a service as a Gaia client, giving it a policy, importing its secret, mounting its certificate bundle, or debugging a "permission denied", "no such file or directory" or gRPC access error such as PERMISSION_DENIED when it reads that bundle or its secret; it also holds connect snippets for other stacks, while for connect code in Go, Rust/Actix or Next.js use the matching language skill together with it.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Consuming Gaia Secrets
@@ -16,11 +16,11 @@ CA-signed certificate bundle, a policy that grants it access to its own secrets,
 and one of the three official client libraries pointed at the bundle.
 
 The commands below run in the Docker Compose deployment from
-https://docs.gaia.dev/deployment/docker-compose, whose project directory is
+https://stain-win.github.io/deployment/docker-compose, whose project directory is
 `~/gaia-compose`. If your deployment lives in another directory, change the
 `cd` line. On a systemd host, run the same `gaia` subcommands as the service
 user (`sudo -u gaia gaia ...`) in place of `docker compose run --rm admin`; see
-https://docs.gaia.dev/deployment/systemd.
+https://stain-win.github.io/deployment/systemd.
 
 Run every command yourself. None of them needs a person or a passphrase.
 
@@ -41,7 +41,7 @@ Gaia daemon status: unlocked
 
 If the directory does not exist, the command cannot reach the daemon, or the
 status is `locked`, stop here. This skill does not deploy or unlock Gaia.
-Follow https://docs.gaia.dev/deployment/docker-compose, then come back.
+Follow https://stain-win.github.io/deployment/docker-compose, then come back.
 
 ## Register the service
 
@@ -94,7 +94,7 @@ your user.
 `gaia clients register` refuses a registered name, with or without `--force`. If
 a client's certificate or key is lost for good, the remedy is to revoke the old
 client and register a new name, following
-https://docs.gaia.dev/troubleshooting/cert.valid. Revoking is the operator's
+https://stain-win.github.io/troubleshooting/cert.valid. Revoking is the operator's
 decision, so say what is lost and ask before anyone revokes.
 
 ## Add the secret
@@ -195,11 +195,11 @@ this one. Each builds a tested reference service into `./my-service`, checks the
 bundle files before it connects and names the fix for each startup failure:
 
 - Go: `consuming-gaia-secrets-go`,
-  https://docs.gaia.dev/skills/consuming-gaia-secrets-go
+  https://stain-win.github.io/skills/consuming-gaia-secrets-go
 - Rust and Actix: `consuming-gaia-secrets-rust-actix`,
-  https://docs.gaia.dev/skills/consuming-gaia-secrets-rust-actix
+  https://stain-win.github.io/skills/consuming-gaia-secrets-rust-actix
 - Next.js: `consuming-gaia-secrets-nextjs`,
-  https://docs.gaia.dev/skills/consuming-gaia-secrets-nextjs
+  https://stain-win.github.io/skills/consuming-gaia-secrets-nextjs
 
 For any other framework, install the client library for your language: `go get
 github.com/stain-win/gaia/libs/go/client`, `npm install @stain-win/gaia-client`
@@ -268,11 +268,11 @@ cannot open fails at startup, with the error of the operating system.
 | Failure | Meaning | Fix |
 |---------|---------|-----|
 | `PERMISSION_DENIED` | the policy does not grant `read` on the resolved path | grant `read` on `my-service/production/*` in `seed/my-service-policy.json`, then `docker compose run --rm admin policy set my-service /seed/my-service-policy.json` |
-| `PERMISSION_DENIED` with `client has been revoked` or `client is not registered` | no policy changes this: the daemon refuses the client itself | revoked: stop and ask the operator, who may have revoked it on purpose, and only with their agreement register a new name, because the revoked one stays revoked. Not registered: register the name. Then import the secret and mount the new bundle; https://docs.gaia.dev/troubleshooting/cert.valid |
+| `PERMISSION_DENIED` with `client has been revoked` or `client is not registered` | no policy changes this: the daemon refuses the client itself | revoked: stop and ask the operator, who may have revoked it on purpose, and only with their agreement register a new name, because the revoked one stays revoked. Not registered: register the name. Then import the secret and mount the new bundle; https://stain-win.github.io/troubleshooting/cert.valid |
 | `NOT_FOUND` | the policy permits the read, but the secret does not exist | import that namespace and key with the block under [Add the secret](#add-the-secret) |
-| `FAILED_PRECONDITION` | the daemon is locked; this is not a client bug | `docker compose restart daemon`, which unlocks again from the passphrase file; when `docker compose up -d --wait daemon` returns, restart the service with `docker compose -f compose.yaml -f compose.my-service.yaml restart my-service`; https://docs.gaia.dev/troubleshooting/database.unlocked |
-| `no such file or directory` or `ENOENT` for a bundle file, `that file does not exist` from a reference service, or `bind source path does not exist` from Compose | a wrong mount or variable, or the file, or for the Compose message the whole bundle folder, is gone | correct the mount or the `GAIA_*` path in `compose.my-service.yaml`; if the client was never registered, run the block under [Register the service](#register-the-service); if it was, put the bundle back in `state/creds/my-service/`; https://docs.gaia.dev/troubleshooting/cert.valid |
-| `permission denied` or `EACCES` for a bundle file | the process runs as a user that cannot read the key | run the service as the user that registered the client (`user: "${GAIA_UID}:${GAIA_GID}"`); the key stays 0600; https://docs.gaia.dev/troubleshooting/cert.permissions |
+| `FAILED_PRECONDITION` | the daemon is locked; this is not a client bug | `docker compose restart daemon`, which unlocks again from the passphrase file; when `docker compose up -d --wait daemon` returns, restart the service with `docker compose -f compose.yaml -f compose.my-service.yaml restart my-service`; https://stain-win.github.io/troubleshooting/database.unlocked |
+| `no such file or directory` or `ENOENT` for a bundle file, `that file does not exist` from a reference service, or `bind source path does not exist` from Compose | a wrong mount or variable, or the file, or for the Compose message the whole bundle folder, is gone | correct the mount or the `GAIA_*` path in `compose.my-service.yaml`; if the client was never registered, run the block under [Register the service](#register-the-service); if it was, put the bundle back in `state/creds/my-service/`; https://stain-win.github.io/troubleshooting/cert.valid |
+| `permission denied` or `EACCES` for a bundle file | the process runs as a user that cannot read the key | run the service as the user that registered the client (`user: "${GAIA_UID}:${GAIA_GID}"`); the key stays 0600; https://stain-win.github.io/troubleshooting/cert.permissions |
 
 An empty value means that the client and the daemon do not match, or that the
 secret was imported empty, so treat it as a failure. The JavaScript client
@@ -280,7 +280,7 @@ reports every connection problem as a deadline, so check the address, the CA and
 the daemon, in that order.
 
 The concepts page explains clients, namespaces and policies:
-https://docs.gaia.dev/concepts.
+https://stain-win.github.io/concepts.
 
 ## Check it
 
@@ -310,16 +310,16 @@ There is one exception: never run a printed `gaia clients register` command, wit
 or without `--force`. The certificate checks here look at the administrator's own
 certificate, and a registered name is refused, so the loop would never end. Read
 the result's `message`, which names the `cert.valid` page for both certificate
-checks, and follow https://docs.gaia.dev/troubleshooting/cert.valid instead. A
+checks, and follow https://stain-win.github.io/troubleshooting/cert.valid instead. A
 printed `chmod` is run as before.
 
 | Check id | What it proves | If it fails |
 |----------|----------------|-------------|
-| `daemon.reachable` | the daemon answers at the configured address | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/daemon.reachable |
-| `database.unlocked` | the daemon is unlocked | run its `remediation.command`; https://docs.gaia.dev/troubleshooting/database.unlocked |
-| `cert.valid` | the certificate the command authenticates with exists and has not expired | do not run a printed `gaia clients register`; read `message` and follow https://docs.gaia.dev/troubleshooting/cert.valid |
-| `cert.permissions` | that certificate's private key is owner-only | run a printed `chmod`; do not run a printed `gaia clients register`, follow https://docs.gaia.dev/troubleshooting/cert.valid instead; this check: https://docs.gaia.dev/troubleshooting/cert.permissions |
-| `policy.access` | the client's policy grants it access | run its `remediation.command` (replace only `<policy-file>`); https://docs.gaia.dev/troubleshooting/policy.access |
+| `daemon.reachable` | the daemon answers at the configured address | run its `remediation.command`; https://stain-win.github.io/troubleshooting/daemon.reachable |
+| `database.unlocked` | the daemon is unlocked | run its `remediation.command`; https://stain-win.github.io/troubleshooting/database.unlocked |
+| `cert.valid` | the certificate the command authenticates with exists and has not expired | do not run a printed `gaia clients register`; read `message` and follow https://stain-win.github.io/troubleshooting/cert.valid |
+| `cert.permissions` | that certificate's private key is owner-only | run a printed `chmod`; do not run a printed `gaia clients register`, follow https://stain-win.github.io/troubleshooting/cert.valid instead; this check: https://stain-win.github.io/troubleshooting/cert.permissions |
+| `policy.access` | the client's policy grants it access | run its `remediation.command` (replace only `<policy-file>`); https://stain-win.github.io/troubleshooting/policy.access |
 
 The run above does not check your service's certificate files: `cert.valid` and
 `cert.permissions` look at the certificate the command itself uses, so a service

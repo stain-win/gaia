@@ -90,9 +90,15 @@ function markdownProblem(res, want = 'text/markdown') {
 }
 
 async function main() {
-  const arg = process.argv[2]
-  if (process.argv.length !== 3 || !arg || !/^https?:\/\/[^/\s]+$/.test(arg.replace(/\/+$/, ''))) {
-    console.error('usage: node scripts/verify-site.mjs <baseURL>   (for example http://127.0.0.1:8080)')
+  const args = process.argv.slice(2)
+  // GitHub Pages sends no headers of ours, negotiates no markdown and redirects
+  // no trailing slash. `ownServer` checks are left out there; redirects of
+  // renamed pages are not, because a reader with an old link needs them.
+  const staticHost = args.includes('--static-host')
+  const ownServer = staticHost ? async () => {} : check
+  const [arg, ...rest] = args.filter((value) => value !== '--static-host')
+  if (rest.length !== 0 || !arg || !/^https?:\/\/[^/\s]+$/.test(arg.replace(/\/+$/, ''))) {
+    console.error('usage: node scripts/verify-site.mjs [--static-host] <baseURL>   (for example http://127.0.0.1:8080)')
     process.exit(2)
   }
   const base = arg.replace(/\/+$/, '')
@@ -165,7 +171,7 @@ async function main() {
     ['the 404 page', '/no-such-page-csp-check'],
     ['llms.txt', '/llms.txt'],
   ]) {
-    await check(`${label} carries the same-site Content-Security-Policy and nosniff`, async () => {
+    await ownServer(`${label} carries the same-site Content-Security-Policy and nosniff`, async () => {
       const res = await get(base, urlPath, accept)
       const got = res.csp.split(';').map((d) => d.trim()).filter(Boolean)
       const missing = WANT_CSP.filter((d) => !got.includes(d))
@@ -176,7 +182,18 @@ async function main() {
     })
   }
 
-  await check(`GET ${CLI_PAGE} with Accept: text/markdown is negotiated markdown with Vary: Accept`, async () => {
+  const META_CSP = WANT_CSP.filter((d) => !d.startsWith('frame-ancestors'))
+  for (const urlPath of ['/', CLI_PAGE, '/no-such-page-csp-check']) {
+    await check(`GET ${urlPath} repeats the policy in a meta tag`, async () => {
+      const { body } = await get(base, urlPath)
+      const tag = /<meta http-equiv="Content-Security-Policy" content="([^"]*)"/i.exec(body)?.[1] ?? ''
+      const got = tag.replaceAll('&#x27;', "'").split(';').map((d) => d.trim()).filter(Boolean)
+      if (got.join() !== META_CSP.join()) return `policy ${JSON.stringify(tag)}`
+      return undefined
+    })
+  }
+
+  await ownServer(`GET ${CLI_PAGE} with Accept: text/markdown is negotiated markdown with Vary: Accept`, async () => {
     const res = await get(base, CLI_PAGE, 'text/markdown')
     const problem = markdownProblem(res)
     if (problem) return problem
@@ -195,7 +212,7 @@ async function main() {
     return undefined
   })
 
-  await check(`GET ${CLI_PAGE} with Accept: text/markdown and GET ${CLI_PAGE}.md return the same body`, async () => {
+  await ownServer(`GET ${CLI_PAGE} with Accept: text/markdown and GET ${CLI_PAGE}.md return the same body`, async () => {
     const negotiated = await get(base, CLI_PAGE, 'text/markdown')
     const sibling = await get(base, `${CLI_PAGE}.md`)
     if (negotiated.status !== 200 || sibling.status !== 200) return `statuses ${negotiated.status} and ${sibling.status}, want 200 and 200`
@@ -204,7 +221,7 @@ async function main() {
     return undefined
   })
 
-  await check('GET / with Accept: text/markdown is markdown', async () => markdownProblem(await get(base, '/', 'text/markdown')))
+  await ownServer('GET / with Accept: text/markdown is markdown', async () => markdownProblem(await get(base, '/', 'text/markdown')))
 
   // An unknown URL is the custom 404 page, served with status 404 (UI-SPEC R4).
   await check('GET /no-such-page is the custom 404 page with status 404', async () => {
@@ -216,7 +233,7 @@ async function main() {
   })
 
   // The trailing-slash redirect builds its Location from the request path.
-  await check('trailing-slash URL still redirects to the slashless page', async () => {
+  await ownServer('trailing-slash URL still redirects to the slashless page', async () => {
     const res = await rawGet(base, '/reference/cli/certs-create-ca/')
     if (res.status !== 301) return `status ${res.status}, want 301`
     if (res.location !== '/reference/cli/certs-create-ca') return `Location ${JSON.stringify(res.location)}`
@@ -296,7 +313,7 @@ async function main() {
     // A trailing slash on a dotted slug must still reach the slashless page.
     const dotted = live.find((url) => url.split('/').pop().includes('.'))
     if (dotted) {
-      await check(`GET ${dotted}/ redirects 301 to ${dotted}`, async () => {
+      await ownServer(`GET ${dotted}/ redirects 301 to ${dotted}`, async () => {
         const res = await rawGet(base, `${dotted}/`)
         if (res.status !== 301) return `status ${res.status}, want 301`
         if (res.location !== dotted) return `Location ${JSON.stringify(res.location)}`

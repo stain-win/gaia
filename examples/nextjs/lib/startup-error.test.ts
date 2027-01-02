@@ -8,12 +8,12 @@ import { checkBundle, explain, requireValue, StartupError } from './startup-erro
 
 // The URLs are written out here, not taken from the code under test, so a wrong
 // one there fails.
-const GUIDE = 'https://docs.gaia.dev/integrations/nextjs'
-const CERT_VALID = 'https://docs.gaia.dev/troubleshooting/cert.valid'
-const PERMISSIONS = 'https://docs.gaia.dev/troubleshooting/cert.permissions'
-const LOCKED = 'https://docs.gaia.dev/troubleshooting/database.unlocked'
-const POLICY = 'https://docs.gaia.dev/troubleshooting/policy.access'
-const REACHABLE = 'https://docs.gaia.dev/troubleshooting/daemon.reachable'
+const GUIDE = 'https://stain-win.github.io/integrations/nextjs'
+const CERT_VALID = 'https://stain-win.github.io/troubleshooting/cert.valid'
+const PERMISSIONS = 'https://stain-win.github.io/troubleshooting/cert.permissions'
+const LOCKED = 'https://stain-win.github.io/troubleshooting/database.unlocked'
+const POLICY = 'https://stain-win.github.io/troubleshooting/policy.access'
+const REACHABLE = 'https://stain-win.github.io/troubleshooting/daemon.reachable'
 
 const MARKER = 's3cr3t-marker-value-6f1d'
 

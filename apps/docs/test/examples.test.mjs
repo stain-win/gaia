@@ -188,13 +188,13 @@ export function exampleProblems({ name, files, host, published, specs }) {
   return problems
 }
 
-const HOST = 'https://docs.gaia.dev'
+const HOST = 'https://stain-win.github.io'
 
 const goodFiles = () =>
   new Map(
     Object.entries({
       'compose.gaia.yaml': [
-        '# See https://docs.gaia.dev/integrations/demo.',
+        '# See https://stain-win.github.io/integrations/demo.',
         'services:',
         '  demo:',
         '    build: ./demo',

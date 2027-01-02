@@ -16,12 +16,12 @@ use gaia_client::GaiaError;
 pub const NAMESPACE: &str = "production";
 pub const SECRET_ID: &str = "database_url";
 
-const URL_GUIDE: &str = "https://docs.gaia.dev/integrations/rust-actix";
-const URL_CERT_VALID: &str = "https://docs.gaia.dev/troubleshooting/cert.valid";
-const URL_PERMISSIONS: &str = "https://docs.gaia.dev/troubleshooting/cert.permissions";
-const URL_LOCKED: &str = "https://docs.gaia.dev/troubleshooting/database.unlocked";
-const URL_POLICY: &str = "https://docs.gaia.dev/troubleshooting/policy.access";
-const URL_REACHABLE: &str = "https://docs.gaia.dev/troubleshooting/daemon.reachable";
+const URL_GUIDE: &str = "https://stain-win.github.io/integrations/rust-actix";
+const URL_CERT_VALID: &str = "https://stain-win.github.io/troubleshooting/cert.valid";
+const URL_PERMISSIONS: &str = "https://stain-win.github.io/troubleshooting/cert.permissions";
+const URL_LOCKED: &str = "https://stain-win.github.io/troubleshooting/database.unlocked";
+const URL_POLICY: &str = "https://stain-win.github.io/troubleshooting/policy.access";
+const URL_REACHABLE: &str = "https://stain-win.github.io/troubleshooting/daemon.reachable";
 
 /// The secret, held in memory. It has no `Debug` or `Display`, so it cannot end
 /// up in a log line by accident.
@@ -280,12 +280,12 @@ mod tests {
 
     // The URLs are written out here, not taken from the code above, so a wrong
     // one there fails.
-    const GUIDE: &str = "https://docs.gaia.dev/integrations/rust-actix";
-    const CERT_VALID: &str = "https://docs.gaia.dev/troubleshooting/cert.valid";
-    const PERMISSIONS: &str = "https://docs.gaia.dev/troubleshooting/cert.permissions";
-    const LOCKED: &str = "https://docs.gaia.dev/troubleshooting/database.unlocked";
-    const POLICY: &str = "https://docs.gaia.dev/troubleshooting/policy.access";
-    const REACHABLE: &str = "https://docs.gaia.dev/troubleshooting/daemon.reachable";
+    const GUIDE: &str = "https://stain-win.github.io/integrations/rust-actix";
+    const CERT_VALID: &str = "https://stain-win.github.io/troubleshooting/cert.valid";
+    const PERMISSIONS: &str = "https://stain-win.github.io/troubleshooting/cert.permissions";
+    const LOCKED: &str = "https://stain-win.github.io/troubleshooting/database.unlocked";
+    const POLICY: &str = "https://stain-win.github.io/troubleshooting/policy.access";
+    const REACHABLE: &str = "https://stain-win.github.io/troubleshooting/daemon.reachable";
 
     const FILES: [&str; 3] = ["GAIA_CA_CERT", "GAIA_CLIENT_CERT", "GAIA_CLIENT_KEY"];
 

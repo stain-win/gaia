@@ -33,7 +33,12 @@ export default async function RootLayout({ children }) {
   const pageMap = await getPageMap()
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
-      <Head />
+      <Head>
+        {/* `npm run dev` needs eval and a socket, which the policy forbids. */}
+        {process.env.NODE_ENV === 'production' && (
+          <meta httpEquiv="Content-Security-Policy" content={process.env.DOCS_CSP} />
+        )}
+      </Head>
       <body>
         <Layout
           search={<ErrorSearch />}

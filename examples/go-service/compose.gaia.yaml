@@ -1,5 +1,5 @@
 # Adds the Go reference service to the stack of the Docker Compose guide
-# (https://docs.gaia.dev/deployment/docker-compose) without editing its
+# (https://stain-win.github.io/deployment/docker-compose) without editing its
 # compose.yaml. Copy this folder into the stack's directory and name both files:
 #
 #   docker compose -f compose.yaml -f go-service/compose.gaia.yaml up -d --build --wait go-service
