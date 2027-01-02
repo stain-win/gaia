@@ -67,7 +67,7 @@ LDFLAGS := -s -w \
 
 # --- Commands ---
 
-.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js proto-generate proto-check-drift rehearse-client-break build-js-client docker-dev docs-generate docs-check-drift docs-site docs-image docs-up docs-down docs-verify docs-verify-search guide-binary help
+.PHONY: all build protoc clean test cross-build protoc-client-go protoc-client-rust protoc-client-js proto-generate proto-check-drift rehearse-client-break build-js-client docker-dev docs-generate docs-check-drift docs-site docs-page-dates docs-image docs-up docs-down docs-verify docs-verify-search guide-binary help
 
 # Default command to run everything
 all: protoc build
@@ -130,17 +130,26 @@ docs-check-drift:
 docs-site:
 	npm --prefix apps/docs ci --ignore-scripts && npm --prefix apps/docs run build
 
+# The git dates of the docs pages, for the image build, which has no git history.
+# A shallow clone has no usable dates; the pages then show none.
+docs-page-dates:
+	@if [ "$$(git rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then \
+		git -C apps/docs -c core.quotepath=off log '--format=date %cs' --name-only --relative -- content > apps/docs/page-dates.log; \
+	else : > apps/docs/page-dates.log; fi
+
 # Build the docs container image on its own (docs-up builds it too).
 # The version and commit reach docker through the environment, never through the
 # command text: a git tag name can contain shell metacharacters, and make would
 # paste $(GIT_VERSION) into the shell line.
 docs-image: export DOCS_VERSION := $(GIT_VERSION)
 docs-image: export DOCS_COMMIT := $(GIT_COMMIT)
+docs-image: docs-page-dates
 docs-image:
 	@$(CHECK_DOCS_HOST)
 	docker build -f deploy/docker/Dockerfile.docs --build-arg DOCS_VERSION --build-arg DOCS_COMMIT --build-arg DOCS_HOST -t gaia-docs:local .
 
 # Run the docs container locally, bound to 127.0.0.1 only.
+docs-up: docs-page-dates
 docs-up:
 	docker compose -f deploy/docker/docker-compose.docs.yml up -d --build --wait
 

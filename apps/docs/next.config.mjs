@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import nextra from 'nextra'
 import { remarkDocsHost } from './scripts/lib/docs-host-rewrite.mjs'
+import { pageDates } from './scripts/lib/page-dates.mjs'
 import { docsHost } from './scripts/lib/pages.mjs'
 import { remarkRowAnchors } from './scripts/lib/row-anchors.mjs'
 
@@ -26,5 +27,5 @@ const withNextra = nextra({
 export default withNextra({
   output: 'export',
   images: { unoptimized: true },
-  env: { DOCS_SITE_HOST: host }
+  env: { DOCS_SITE_HOST: host, DOCS_PAGE_DATES: JSON.stringify(pageDates(appDir)) }
 })
