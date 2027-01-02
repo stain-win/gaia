@@ -577,6 +577,38 @@
     "cause": "Either the policy of the client does not allow the read or the list, or the operating system refuses Gaia access to a file that the message names."
   },
   {
+    "id": "doctor-ca-mismatch",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "the certificate <path> does not verify against the CA in <ca-path>: <error>; copy the whole folder that 'gaia clients register -o' wrote again",
+    "cause": "The certificate and the ca.crt in the folder come from different daemons, or the CA has expired."
+  },
+  {
+    "id": "doctor-ca-missing",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "no CA certificate at <path>; copy the whole folder that 'gaia clients register -o' wrote again",
+    "cause": "The folder of the service has no ca.crt, so the service cannot check the daemon that it connects to."
+  },
+  {
+    "id": "doctor-ca-not-a-certificate",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "the CA file <path> holds no certificate; copy the whole folder that 'gaia clients register -o' wrote again",
+    "cause": "The ca.crt in the folder is empty or damaged."
+  },
+  {
+    "id": "doctor-ca-unreadable",
+    "surfaces": [
+      "doctor"
+    ],
+    "message": "could not read the CA certificate: <error>",
+    "cause": "The ca.crt in the folder belongs to another user, or it cannot be read."
+  },
+  {
     "id": "doctor-certificate-expired",
     "surfaces": [
       "doctor"

@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -433,6 +435,7 @@ func bundleNote(otherCheckID string) Procedure {
 		Title: "Check a service's certificate folder",
 		When: "`gaia doctor --bundle <certs-dir>` runs this check and `" + otherCheckID + "` on the folder that " +
 			"`gaia clients register -o` wrote for a service, without contacting the daemon. " +
+			"It also checks that the `ca.crt` in that folder signed the certificate. " +
 			"Releases up to 0.0.2 do not have the `--bundle` option.",
 	}
 }
@@ -735,7 +738,46 @@ func checkBundleCert(bundleDir string) CheckResult {
 			message, docsURL(CheckIDCertValid))
 		result.Remediation.Command = bundleReissueCommand
 	}
+	if result.Status == CheckPass {
+		if problem := bundleCAProblem(certPath); problem != nil {
+			return problem.result(CheckIDCertValid)
+		}
+	}
 	return result
+}
+
+// bundleCAProblem says why the service cannot connect with the ca.crt beside
+// certPath, or returns nil. No command helps: the file to copy is where the
+// bundle was written.
+func bundleCAProblem(certPath string) *bundleProblem {
+	caPath := filepath.Join(filepath.Dir(certPath), "ca.crt")
+	caPEM, err := os.ReadFile(caPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return &bundleProblem{message: fmt.Sprintf("no CA certificate at %s; copy the whole folder that 'gaia clients register -o' wrote again", caPath)}
+	case err != nil:
+		return &bundleProblem{message: fmt.Sprintf("could not read the CA certificate: %v", err)}
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return &bundleProblem{message: fmt.Sprintf("the CA file %s holds no certificate; copy the whole folder that 'gaia clients register -o' wrote again", caPath)}
+	}
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return &bundleProblem{message: fmt.Sprintf("could not read the certificate: %v", err)}
+	}
+	// checkCertValid has parsed this file, so a failure here means that it
+	// changed since. Verify refuses the empty certificate.
+	cert := &x509.Certificate{}
+	if block, _ := pem.Decode(certPEM); block != nil {
+		if parsed, err := x509.ParseCertificate(block.Bytes); err == nil {
+			cert = parsed
+		}
+	}
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return &bundleProblem{message: fmt.Sprintf("the certificate %s does not verify against the CA in %s: %v; copy the whole folder that 'gaia clients register -o' wrote again", certPath, caPath, err)}
+	}
+	return nil
 }
 
 // checkBundleKey is cert.permissions on a service's folder. Like

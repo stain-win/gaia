@@ -37,8 +37,8 @@ func TestRenderErrorsPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("renderErrorsPage: %v", err)
 	}
-	want := "---\ntitle: \"Error messages\"\ndescription: \"Every Gaia error message with its cause and its fix.\"\n---\n" +
-		"\n# Error messages\n\nEvery Gaia error message with its cause and its fix.\n\n## All errors\n\n" +
+	want := "---\ntitle: \"Error messages\"\ndescription: \"Gaia's error messages, each with its cause and its fix.\"\n---\n" +
+		"\n# Error messages\n\nGaia's error messages, each with its cause and its fix.\n\n## All errors\n\n" +
 		"| Message | Printed by | Cause | Fix |\n" +
 		"| --- | --- | --- | --- |\n" +
 		"| `want a\\|b for <name>` [cli-pipe](#cli-pipe) | cli, go | One \\| two. | Pick one. [More about this](/troubleshooting/cert.valid). |\n" +

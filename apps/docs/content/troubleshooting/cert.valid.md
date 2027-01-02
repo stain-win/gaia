@@ -61,7 +61,7 @@ The daemon answers `client has been revoked`. The revocation may be deliberate, 
 
 ## Check a service's certificate folder
 
-`gaia doctor --bundle <certs-dir>` runs this check and `cert.permissions` on the folder that `gaia clients register -o` wrote for a service, without contacting the daemon. Releases up to 0.0.2 do not have the `--bundle` option.
+`gaia doctor --bundle <certs-dir>` runs this check and `cert.permissions` on the folder that `gaia clients register -o` wrote for a service, without contacting the daemon. It also checks that the `ca.crt` in that folder signed the certificate. Releases up to 0.0.2 do not have the `--bundle` option.
 
 ## Machine-readable result
 

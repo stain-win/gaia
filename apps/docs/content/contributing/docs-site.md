@@ -69,7 +69,7 @@ The generator fails when a command has no entry in `since.yaml`, or an element o
 
 ### Add an error message
 
-Every error message a user can meet has a row in `apps/gaia/internal/errorcatalog/errors.yaml`:
+The error table comes from `apps/gaia/internal/errorcatalog/errors.yaml`. It has a row for each defined error and for the other messages that users meet most:
 
 | Field | Holds |
 |-------|-------|
@@ -80,7 +80,7 @@ Every error message a user can meet has a row in `apps/gaia/internal/errorcatalo
 | `fix` | one or two sentences |
 | `docs` | optional: the site path of a longer procedure |
 
-A test compares the table with the sources in both directions: a new message without a row fails, and so does a row whose message no source holds.
+A test compares the table with the sources in both directions: a new defined error without a row fails, and so does a row whose message no source holds. In the command code only the errors made with `NewGaiaError` count as defined, so add a row by hand for another message that users will meet.
 
 ```bash
 (cd apps/gaia && GOWORK=off go test ./internal/errorcatalog/)

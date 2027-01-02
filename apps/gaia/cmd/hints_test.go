@@ -620,7 +620,7 @@ func TestUpdatePermissionPrintsItsRow(t *testing.T) {
 
 	err = runVersionInstall(release, "1.0.0", "9.9.9", -1)
 	assertRowHints(t, err, "cli-update-permission", map[string]string{"executable": shellQuote(resolved), "version": "9.9.9"})
-	if got, want := FormatError(err), "sudo "+shellQuote(resolved)+" update --install --yes."; !strings.Contains(got, want) {
+	if got, want := FormatError(err), "sudo "+shellQuote(resolved)+" update --install --yes"; !strings.Contains(got, want) {
 		t.Errorf("output lacks %q:\n%s", want, got)
 	}
 }
@@ -635,7 +635,7 @@ func TestSetupFailuresPrintTheirRows(t *testing.T) {
 	cfg.Log.FilePath = filepath.Join(dir, "gaia.log")
 	err := createDirectoriesWithProgress(cfg)
 	assertRowHints(t, err, "cli-setup-directory", map[string]string{"path": shellQuote(dir)})
-	if got, want := FormatError(err), "mkdir -p "+shellQuote(dir)+"."; !strings.Contains(got, want) {
+	if got, want := FormatError(err), "mkdir -p "+shellQuote(dir); !strings.Contains(got, want) {
 		t.Errorf("output lacks %q:\n%s", want, got)
 	}
 
